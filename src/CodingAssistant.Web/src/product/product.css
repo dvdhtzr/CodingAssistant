@@ -658,16 +658,33 @@ textarea {
 }
 .hub-spoke-hub {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  width: min(260px, 100%);
+  flex-direction: column;
+  gap: 7px;
+  width: min(300px, 100%);
   margin: 16px auto 0;
   padding: 11px;
   border: 2px solid var(--accent);
   border-radius: 9px;
   background: var(--panel);
   text-align: left;
+}
+.hub-spoke-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.hub-spoke-name {
+  min-width: 0;
+}
+.hub-spoke-model {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  /* Titles wrap to different heights; keep the evidence lines on one baseline. */
+  margin-top: auto;
+  padding-top: 4px;
 }
 .hub-spoke-mark {
   display: grid;
@@ -694,24 +711,37 @@ textarea {
   margin-top: 3px;
   overflow-wrap: anywhere;
 }
+/* The connector shares the spokes' width, columns and gap, so the drop lines land on the
+   centre of each card and the trunk on the centre of the hub. */
 .hub-spoke-connector {
-  height: 28px;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  align-items: end;
-  max-width: 760px;
+  justify-items: center;
+  max-width: 900px;
   margin: 0 auto;
-}
-.hub-spoke-connector span {
-  height: 14px;
-  border-left: 1px solid var(--accent);
-  border-top: 1px solid var(--accent);
-  transform: skewY(-18deg);
   opacity: 0.7;
 }
-.hub-spoke-connector span:last-child {
-  border-right: 1px solid var(--accent);
-  transform: skewY(18deg);
+.hub-spoke-trunk {
+  height: 14px;
+  border-left: 1px solid var(--accent);
+}
+.hub-spoke-branches {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(110px, 1fr));
+  column-gap: 7px;
+}
+.hub-spoke-bar {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--accent);
+  /* Stop at the centre of the outer columns: half a column is (100% - 4 gaps) / 10. */
+  margin-inline: calc(10% - 2.8px);
+}
+.hub-spoke-branches > span:not(.hub-spoke-bar) {
+  grid-row: 2;
+  justify-self: center;
+  height: 14px;
+  border-left: 1px solid var(--accent);
 }
 .hub-spoke-spokes {
   display: grid;
@@ -722,13 +752,26 @@ textarea {
 }
 .hub-spoke-spoke {
   display: flex;
-  gap: 7px;
-  align-items: center;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
   padding: 9px;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--panel);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.ef-station {
+  --role-color: #9bb8d3;
+}
+.hub-spoke-spoke.ef-station[data-active='true'],
+.hub-spoke-hub.ef-station[data-active='true'] {
+  border-color: var(--ef-mint);
+}
+.hub-spoke-spoke .hub-spoke-top .hub-spoke-mark {
+  border-color: var(--role-color);
+  color: var(--role-color);
 }
 .hub-spoke-spoke .hub-spoke-mark {
   width: 27px;
@@ -1206,22 +1249,6 @@ summary:focus-visible,
 .ef-stage span {
   color: var(--muted);
 }
-.ef-stations {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 9px;
-}
-.ef-station {
-  --role-color: #9bb8d3;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  min-height: 112px;
-  padding: 12px;
-  border-radius: 9px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .ef-station[data-tone='violet'] {
   --role-color: #bba1ed;
 }
@@ -1247,35 +1274,6 @@ summary:focus-visible,
 .ef-event[aria-pressed='true'] {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-}
-.ef-agent-top {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  min-width: 0;
-}
-.ef-agent-top strong {
-  display: block;
-  font-size: 12px;
-}
-.ef-agent-top small {
-  display: block;
-  color: var(--muted);
-  font-size: 11px;
-  overflow-wrap: anywhere;
-}
-.ef-avatar {
-  display: grid;
-  place-items: center;
-  width: 33px;
-  height: 33px;
-  flex: none;
-  border: 1px solid var(--role-color);
-  color: var(--role-color);
-  background: #182331;
-  border-radius: 8px;
-  font-size: 11px;
-  font-weight: 700;
 }
 .ef-agent-state {
   font-size: 12px;
@@ -1332,14 +1330,18 @@ summary:focus-visible,
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.ef-width {
-  display: block;
-  margin: 12px 0 4px;
-  font-size: 11px;
+.ef-terminal[data-collapsed='true'] {
+  grid-template-rows: auto;
+  height: auto;
+  min-height: 0;
 }
-.ef-width select {
-  font-size: 12px;
-  padding: 5px;
+.ef-terminal-toggle {
+  font-weight: 700;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
 }
 .ef-terminal {
   background: var(--ef-terminal);
@@ -1427,6 +1429,10 @@ summary:focus-visible,
     grid-template-rows: 60px minmax(0, 1fr) minmax(150px, 26vh);
     overflow: hidden;
   }
+  .ef-studio:not(:has(.ef-terminal)),
+  .ef-studio:has(.ef-terminal[data-collapsed='true']) {
+    grid-template-rows: 60px minmax(0, 1fr) auto;
+  }
   .ef-studio:not(:has(.ef-terminal)) {
     grid-template-rows: 60px minmax(0, 1fr);
   }
@@ -1438,12 +1444,6 @@ summary:focus-visible,
     min-height: 0;
     grid-template-columns: 185px minmax(0, 1fr) 285px;
     overflow: hidden;
-  }
-  .ef-workspace:has(.ef-inspector-compact) {
-    grid-template-columns: 185px minmax(0, 1fr) 225px;
-  }
-  .ef-workspace:has(.ef-inspector-wide) {
-    grid-template-columns: 185px minmax(0, 1fr) 360px;
   }
   .ef-workspace:has(.ef-collapsed) {
     grid-template-columns: 185px minmax(0, 1fr) 100px;
@@ -1478,27 +1478,12 @@ summary:focus-visible,
     margin-bottom: 12px;
   }
 }
-@media (min-width: 1700px) {
-  .ef-stations {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-  .ef-agent-top {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
 @media (max-width: 1050px) {
   .ef-terminal {
     height: 240px;
   }
-  .ef-stations {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 @media (max-width: 700px) {
-  .ef-stations {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .ef-log .ef-event {
     grid-template-columns: 74px 90px minmax(0, 1fr);
     gap: 4px;
@@ -1511,10 +1496,6 @@ summary:focus-visible,
   }
   .ef-filters {
     margin-left: 0;
-  }
-  .ef-agent-top {
-    align-items: flex-start;
-    flex-direction: column;
   }
   .ef-edge {
     flex-wrap: wrap;
@@ -1603,12 +1584,6 @@ summary:focus-visible,
 @media (min-width: 1051px) {
   .ef-workspace {
     grid-template-columns: 78px minmax(0, 1fr) 285px;
-  }
-  .ef-workspace:has(.ef-inspector-compact) {
-    grid-template-columns: 78px minmax(0, 1fr) 225px;
-  }
-  .ef-workspace:has(.ef-inspector-wide) {
-    grid-template-columns: 78px minmax(0, 1fr) 360px;
   }
   .ef-workspace:has(.ef-collapsed) {
     grid-template-columns: 78px minmax(0, 1fr) 100px;

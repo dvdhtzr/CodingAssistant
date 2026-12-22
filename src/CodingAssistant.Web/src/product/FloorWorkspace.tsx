@@ -24,7 +24,6 @@ import type { Activity } from './model';
 import type { JourneyState } from './journeyModel';
 import { stageTitle, statusTitle } from './journeyPresentation';
 import {
-  floorRoles,
   floorFilter,
   floorHandoffs,
   currentMessages,
@@ -58,8 +57,6 @@ type FloorContextValue = {
   clear: () => void;
   collapsed: boolean;
   toggle: () => void;
-  width: string;
-  setWidth: (value: string) => void;
 };
 const FloorContext = createContext<FloorContextValue | null>(null);
 export function useFloor() {
@@ -70,7 +67,6 @@ export function useFloor() {
 export function FloorScope({ children }: { children: ReactNode }) {
   const [selection, setSelection] = useState<Selection | null>(null),
     [collapsed, setCollapsed] = useState(false),
-    [width, setWidth] = useState('normal'),
     [selectionVersion, setSelectionVersion] = useState(0);
   return (
     <FloorContext.Provider
@@ -85,8 +81,6 @@ export function FloorScope({ children }: { children: ReactNode }) {
         clear: () => setSelection(null),
         collapsed,
         toggle: () => setCollapsed((v) => !v),
-        width,
-        setWidth,
       }}
     >
       {children}
@@ -166,53 +160,38 @@ export function EngineeringFloor({
       <div className="ef-stage" aria-label="Current journey stage">
         {stageTitle[journey.stage]} <span>{statusTitle[journey.status]}</span>
       </div>
-      <HubSpokeVisualization />
+      <HubSpokeVisualization
+        station={(role) => {
+          const design = identities[role as FloorRole],
+            saved = team.value?.find((r) => r.role === role);
+          const active = teamFresh ? (saved?.leases.filter((l) => l.state === 'Active') ?? []) : [];
+          const work = roleAssignments(currentRun, messages, role as FloorRole);
+          return {
+            tone: design.tone,
+            active: active.length > 0,
+            pressed: selection?.kind === 'role' && selection.role === role,
+            onSelect: () => select({ kind: 'role', role: role as FloorRole }),
+            model: saved?.model ?? 'Model unavailable',
+            state: !teamFresh
+              ? 'Reading / unavailable'
+              : active.length
+                ? active.length + ' active lease(s)'
+                : 'No active lease in readback',
+            assignment:
+              !fresh || run.loading || assignments.loading || assignments.error || run.error
+                ? 'Assignment readback pending / unavailable'
+                : work.length
+                  ? work.map((t) => t.title).join(' · ')
+                  : 'No running assignment in displayed evidence',
+          };
+        }}
+      />
       {team.error && (
         <p role="alert" className="error">
           Team readback unavailable. Last saved metadata is not live activity.{' '}
           <button onClick={team.reload}>Refresh</button>
         </p>
       )}
-      <div className="ef-stations">
-        {floorRoles.map((role) => {
-          const design = identities[role],
-            saved = team.value?.find((r) => r.role === role);
-          const active = teamFresh ? (saved?.leases.filter((l) => l.state === 'Active') ?? []) : [];
-          const work = roleAssignments(currentRun, messages, role);
-          return (
-            <button
-              className="ef-station"
-              key={role}
-              data-tone={design.tone}
-              data-active={active.length > 0}
-              aria-pressed={selection?.kind === 'role' && selection.role === role}
-              onClick={() => select({ kind: 'role', role })}
-            >
-              <span className="ef-agent-top">
-                <span className="ef-avatar">{design.mark}</span>
-                <span>
-                  <strong>{design.name}</strong>
-                  <small>{saved?.model ?? 'Model unavailable'}</small>
-                </span>
-              </span>
-              <span className="ef-agent-state">
-                {!teamFresh
-                  ? 'Reading / unavailable'
-                  : active.length
-                    ? active.length + ' active lease(s)'
-                    : 'No active lease in readback'}
-              </span>
-              <span className="ef-assignment">
-                {!fresh || run.loading || assignments.loading || assignments.error || run.error
-                  ? 'Assignment readback pending / unavailable'
-                  : work.length
-                    ? work.map((t) => t.title).join(' · ')
-                    : 'No running assignment in displayed evidence'}
-              </span>
-            </button>
-          );
-        })}
-      </div>
       <section className="ef-handoffs">
         <div className="ef-head">
           <h3>Coordinator-mediated collaboration</h3>
@@ -341,8 +320,7 @@ export function FloorInspector({
   activity: ActivityState;
   observatoryEnabled?: boolean;
 }) {
-  const { selection, selectionVersion, select, clear, collapsed, toggle, width, setWidth } =
-    useFloor();
+  const { selection, selectionVersion, select, clear, collapsed, toggle } = useFloor();
   const { projectId } = useProjectScope();
   const team = useProjectQuery('team', readTeam);
   const inspecting = !collapsed && (selection?.kind === 'role' || selection?.kind === 'task');
@@ -366,9 +344,7 @@ export function FloorInspector({
   const inspectTask = (snapshot: TaskInspection) => select({ kind: 'task', snapshot });
   return (
     <aside
-      className={
-        'inspector ef-inspector ef-inspector-' + width + (collapsed ? ' ef-collapsed' : '')
-      }
+      className={'inspector ef-inspector' + (collapsed ? ' ef-collapsed' : '')}
       aria-label="Contextual inspector"
     >
       <div className="ef-head">
@@ -379,14 +355,6 @@ export function FloorInspector({
       </div>
       {!collapsed && (
         <>
-          <label className="ef-width">
-            Inspector width
-            <select value={width} onChange={(e) => setWidth(e.target.value)}>
-              <option value="compact">Compact</option>
-              <option value="normal">Normal</option>
-              <option value="wide">Wide</option>
-            </select>
-          </label>
           {selection && <button onClick={clear}>Clear selection</button>}
           {!selection && (
             <p className="muted">
@@ -605,6 +573,7 @@ export function EngineeringTerminal({ activity }: { activity: ActivityState }) {
   const { projectId } = useProjectScope();
   const [filter, setFilter] = useState<FeedFilter>('All'),
     [frozen, setFrozen] = useState<ActivityState | null>(null),
+    [collapsed, setCollapsed] = useState(false),
     [follow, setFollow] = useState(true);
   const log = useRef<HTMLDivElement>(null);
   const displayed = frozen ?? activity;
@@ -613,28 +582,45 @@ export function EngineeringTerminal({ activity }: { activity: ActivityState }) {
       ? displayed.feed.events.filter((e) => floorFilter(e, filter))
       : [];
   useEffect(() => {
-    if (follow && !frozen && log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [displayed.feed.cursor, filter, follow, frozen]);
+    if (follow && !frozen && !collapsed && log.current)
+      log.current.scrollTop = log.current.scrollHeight;
+  }, [displayed.feed.cursor, filter, follow, frozen, collapsed]);
   const onScroll = useCallback(() => {
     const el = log.current;
     if (el) setFollow(el.scrollHeight - el.clientHeight - el.scrollTop < 20);
   }, []);
   return (
-    <section className="ef-terminal" aria-label="Engineering activity terminal">
+    <section
+      className="ef-terminal"
+      data-collapsed={collapsed}
+      aria-label="Engineering activity terminal"
+    >
       <div className="ef-terminal-head">
-        <strong>⌘ Engineering activity</strong>
+        <button
+          className="ef-terminal-toggle"
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed((v) => !v)}
+        >
+          <span aria-hidden="true">{collapsed ? '▸' : '▾'}</span> ⌘ Engineering activity
+        </button>
         <span className="muted">{frozen ? 'Frozen display' : activity.status}</span>
-        <div className="ef-filters" aria-label="Activity filters">
+        {collapsed && (
+          <span className="muted">
+            {rows.length} shown · {filter}
+          </span>
+        )}
+        <div className="ef-filters" aria-label="Activity filters" hidden={collapsed}>
           {(['All', 'Team', 'Engineering', 'Diagnostics'] as const).map((f) => (
             <button key={f} aria-pressed={f === filter} onClick={() => setFilter(f)}>
               {f}
             </button>
           ))}
         </div>
-        <button onClick={() => setFrozen((old) => (old ? null : activity))}>
+        <button hidden={collapsed} onClick={() => setFrozen((old) => (old ? null : activity))}>
           {frozen ? 'Resume feed' : 'Freeze feed'}
         </button>
         <button
+          hidden={collapsed}
           disabled={!!frozen}
           onClick={() => {
             setFollow(true);
@@ -646,6 +632,7 @@ export function EngineeringTerminal({ activity }: { activity: ActivityState }) {
       </div>
       <div
         className="ef-log"
+        hidden={collapsed}
         ref={log}
         onScroll={onScroll}
         role="region"
@@ -673,7 +660,7 @@ export function EngineeringTerminal({ activity }: { activity: ActivityState }) {
           </button>
         ))}
       </div>
-      <div className="ef-terminal-foot">
+      <div className="ef-terminal-foot" hidden={collapsed}>
         {frozen
           ? 'Display paused only; Host work and readback continue.'
           : 'Saved metadata · bounded latest 500 records'}
