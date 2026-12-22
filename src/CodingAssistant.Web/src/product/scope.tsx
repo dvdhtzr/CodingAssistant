@@ -10,6 +10,7 @@ const Context = createContext<Scope | null>(null);
 // One scoped cache, discarded when project or authenticated client changes.
 // The event epoch invalidates read projections; it is not a server revision.
 export function ProjectScope({ client, projectId, epoch, ledger, children }: Omit<Scope, 'cache' | 'invalidate' | 'claimMutation' | 'mutationState'> & { children: ReactNode }) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a new client or project must start with an empty cache
   const cache = useMemo(() => new Map<string, Entry>(), [client, projectId]);
   const [invalidations,setInvalidations]=useState(0);
   const invalidate=useCallback(()=>setInvalidations(n=>n+1),[]);

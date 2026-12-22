@@ -3,7 +3,7 @@ import {type ProductClient,requestId} from './client';
 import {useProjectQuery} from './scope';
 import {useOwnerAction} from './ownerAction';
 import {record,text,type Plan} from './planningModel';
-import {id,digest,flag,nullable,rows,date,noExecution,operations,policyView,policyCurrent,delegationReview,boundRun,type Run,type Policy} from './engineeringModel';
+import {id,digest,flag,nullable,rows,date,noExecution,operations,policyView,policyCurrent,delegationReview,boundRun,type Run} from './engineeringModel';
 import {safeInteger} from './model';
 import {OperationalGraph,TeamAuthorizationReadback} from './AdvancedTeam';
 import {DelegatedWork} from './DelegatedWork';
@@ -26,7 +26,6 @@ function session(value:unknown,p:string){
   return {id:id(v.id),revision:safeInteger(v.revision,1),binding:binding(v.binding,p),bindingSha256:digest(v.bindingSha256),state:text(v.state,80),
     current:flag(v.current),createdUtc:date(v.createdUtc),updatedUtc:date(v.updatedUtc)};
 }
-type Session=ReturnType<typeof session>;
 export const readSession=async(c:ProductClient,p:string,s:AbortSignal)=>nullable(record(await c.engineering('V9LatestCollaboration',p,s)).session,v=>session(v,p));
 const readAdaptive=async(c:ProductClient,p:string,s:AbortSignal)=>{
   const raw=await c.engineering('V9AdaptiveWorkPlan',p,s);

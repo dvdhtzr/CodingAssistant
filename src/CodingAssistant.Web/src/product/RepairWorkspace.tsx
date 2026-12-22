@@ -4,13 +4,13 @@ import type {ProductClient} from './client';
 import {useProjectQuery} from './scope';
 import {useOwnerAction} from './ownerAction';
 import {record,text} from './planningModel';
-import {id,digest,rows,distinct,sourcePath,sameSource,type Run,type Delivery} from './engineeringModel';
+import {digest,rows,distinct,sourcePath,sameSource,type Run,type Delivery} from './engineeringModel';
 import {safeInteger} from './model';
 import {currentReview,type Review} from './qualityModel';
 import {Issues} from './IssueWorkspace';
-import {classifications,proposal,cycle,recheck,readProposal,readCycles,readRecovery,recoveryRoot,readRecheck,type Proposal,type Cycle} from './repairReadback';
+import {classifications,proposal,cycle,recheck,readProposal,readCycles,readRecovery,recoveryRoot,readRecheck,type Cycle} from './repairReadback';
 
-function FindingTriage({finding,disabled,submit}:{finding:Proposal['findings'][number];disabled:boolean;submit:(classification:string,rationale:string)=>void}){
+function FindingTriage({disabled,submit}:{disabled:boolean;submit:(classification:string,rationale:string)=>void}){
   const [classification,setClassification]=useState(''),[rationale,setRationale]=useState('');
   return <form onSubmit={e=>{e.preventDefault();if(classification&&rationale.trim().length>=12&&!disabled)submit(classification,rationale.trim());}}>
     <label>Classification<select value={classification} onChange={e=>setClassification(e.target.value)} disabled={disabled}><option value="">Select classification</option>{classifications.map(c=><option key={c}>{c}</option>)}</select></label>
@@ -37,6 +37,7 @@ async function readSuccessor(c:ProductClient,p:string,s:AbortSignal,cy:Cycle){
     triageSha256:digest(r.triageSha256),triageRevision:safeInteger(r.triageRevision,1),paths,model:cy.model,modelDigest:digest(r.modelDigest),confirmation};
 }
 function SuccessorPanel({cy,blocked,onBusy,reload,onClose}:{cy:Cycle;blocked:boolean;onBusy:(busy:boolean)=>void;reload:()=>void;onClose:()=>void}){
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- these fields identify the cycle; the object is new on every read
   const read=useCallback((c:ProductClient,p:string,s:AbortSignal)=>readSuccessor(c,p,s,cy),[cy.id,cy.runId,cy.bindingSha256,cy.parentRunId,cy.parentSourceSha256,cy.proposalId,cy.model,cy.paths.join(':')]);
   const q=useProjectQuery('staged-successor:'+cy.id,read);
   const action=useOwnerAction(onBusy,reload);
@@ -141,7 +142,7 @@ export function RepairWorkspace({journey,onBusy,run,delivery,lead,qa,onHistorica
       <details><summary>Exact repair proposal and triage binding</summary><p className="digest">{prop.proposalSha256} · Triage {prop.triageSha256}</p></details>
       {prop.findings.map(f=>{const d=prop.decisions.find(x=>x.path===f.path&&x.index===f.index);return <details key={prop.id+':'+f.path+':'+f.index} open={eligible&&!d&&prop.findings.find(x=>!prop.decisions.some(y=>y.path===x.path&&y.index===x.index))===f}><summary>{f.severity} · {f.path} · {d?.classification??'Needs classification'}</summary>
         <p>{f.requirement}</p><pre className="saved-text">{f.evidence}</pre><p>{f.recommendation}</p><p className="digest">Lease {f.leaseId} · Response {f.responseSha256}</p>
-        {d?<p>{d.classification}: {d.rationale}</p>:<FindingTriage disabled={disabled||!eligible||inFlight} finding={f} submit={(classification,rationale)=>void action.run(async s=>proposal(await action.client.engineering('V9ClassifyRepair',action.projectId,s,{path:{proposalId:prop.id},body:{proposalSha256:prop.proposalSha256,expectedRevision:prop.revision,path:f.path,index:f.index,classification,rationale}}),action.projectId),readback)}/>}</details>;})}
+        {d?<p>{d.classification}: {d.rationale}</p>:<FindingTriage disabled={disabled||!eligible||inFlight} submit={(classification,rationale)=>void action.run(async s=>proposal(await action.client.engineering('V9ClassifyRepair',action.projectId,s,{path:{proposalId:prop.id},body:{proposalSha256:prop.proposalSha256,expectedRevision:prop.revision,path:f.path,index:f.index,classification,rationale}}),action.projectId),readback)}/>}</details>;})}
       <fieldset disabled={disabled||!eligible||inFlight||prop.state!=='Classified'||!!confirm}><legend>Choose exact defect paths (one to three)</legend>
         {prop.candidatePaths.map(path=><label className="choice-row" key={path}><input type="checkbox" checked={paths.includes(path)} disabled={!paths.includes(path)&&paths.length>=3} onChange={e=>setChosen(old=>e.target.checked?[...old.filter(x=>prop.candidatePaths.includes(x)),path]:old.filter(x=>x!==path))}/>{path}</label>)}
         <button className={journey.action==='review-repair'?'primary':undefined} disabled={!paths.length} onClick={()=>setConfirm({binding:prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision,paths:[...paths]})}>Review bounded repair</button>{canStage&&<button disabled={paths.length<2} onClick={()=>setConfirm({binding:prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision,paths:[...paths],staged:true})}>Review staged static-web repair</button>}{alternate&&root&&<button disabled={!paths.length} onClick={()=>setConfirm({binding:prop.proposalSha256+':'+prop.triageSha256+':'+prop.revision,paths:[...paths],alternateRoot:root})}>Review alternate repair strategy</button>}</fieldset>

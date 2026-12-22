@@ -57,8 +57,9 @@ jobs:
       - name: Check that the API types are current
         working-directory: src/CodingAssistant.Web
         run: npm run api-types -- --check --schemas "$RUNNER_TEMP/schemas"
-      - name: Test and build the frontend
+      - name: Lint, test and build the frontend
         working-directory: src/CodingAssistant.Web
         run: |
+          npm run lint
           npm test
           npm run build

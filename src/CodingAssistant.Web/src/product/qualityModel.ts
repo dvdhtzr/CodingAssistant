@@ -1,6 +1,6 @@
 import { record,text } from './planningModel.ts';
 import { safeInteger } from './model.ts';
-import { id,digest,flag,rows,nullable,date,noExecution,sourcePath,distinct,type Delivery,type Run,sameSource } from './engineeringModel.ts';
+import { id,digest,flag,rows,nullable,noExecution,sourcePath,distinct,type Delivery,type Run,sameSource } from './engineeringModel.ts';
 
 export type ReviewKind='lead'|'qa';
 export const verificationLabels:Readonly<Record<string,string>>={

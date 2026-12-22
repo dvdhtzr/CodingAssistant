@@ -10,6 +10,7 @@ export function importRequest(repositoryUrl:string,commitSha:string){
 }
 export function importedPath(raw:unknown){
   const path=text(raw,240);
+  // eslint-disable-next-line no-control-regex -- control characters are what this rejects
   if(!path||path.includes('\\')||/[\x00-\x1f\x7f]/.test(path)||path.split('/').some(p=>!p||p==='.'||p==='..')||/^[A-Za-z]:/.test(path))throw Error('Invalid imported file path');
   return path;
 }

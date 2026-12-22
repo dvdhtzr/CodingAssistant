@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {workGraph,graphRequest,teamAuthorization} from '../src/product/advancedEngineeringModel.ts';
-import {canonicalReferences,referencesDigest,dispositionBody,issuePage} from '../src/product/issueModel.ts';
+import {canonicalReferences,referencesDigest,dispositionBody} from '../src/product/issueModel.ts';
 import {policyView} from '../src/product/engineeringModel.ts';
 const project='a'.repeat(32),hash='c'.repeat(64),time='2026-12-12T00:00:00Z';
 const pkg=(id:string,deps:string[]=[])=>({id,priority:0,mandatoryDependencies:deps,optionalDependencies:[],scope:null,completed:false,suspended:false});

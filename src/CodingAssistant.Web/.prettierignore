@@ -1,0 +1,4 @@
+dist/
+package-lock.json
+# Written by the generators in scripts/.
+src/product/generated/
