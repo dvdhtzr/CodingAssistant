@@ -43,6 +43,7 @@ public static class AgentServices
         services.AddSingleton<ISolutionArchitect, SolutionArchitectAgent>();
         services.AddSingleton<ITechnicalLead, TechnicalLeadAgent>();
         services.AddSingleton<ITechnicalLeadCommunication, TechnicalLeadCommunicationAgent>();
+        services.AddSingleton<IDelegatedTriageAgent, DelegatedTriageAgent>();
         services.AddSingleton<ITechnicalLeadReorganizer, TechnicalLeadReorganizationAgent>();
         services.AddSingleton<ISoftwareEngineer, SoftwareEngineerAgent>();
         services.AddSingleton<ISoftwareRepairer, SoftwareRepairAgent>();
