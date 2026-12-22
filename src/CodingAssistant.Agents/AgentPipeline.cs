@@ -63,10 +63,15 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
     OperationalTrace? observer = null, IProtectedRoundCapture? protectedCapture = null,
     RoleObservationCoverage? roleCoverage = null)
 {
+    private readonly IAgentInvoker _invoker = invoker;
+    private readonly OperationalTrace? _observer = observer;
+    private readonly IProtectedRoundCapture? _protectedCapture = protectedCapture;
+    private readonly RoleObservationCoverage? _roleCoverage = roleCoverage;
+
     private static readonly HashSet<ErrorCode> RetryableTransport =
         [ErrorCode.ModelOutputRejected, ErrorCode.ModelOutputTruncated, ErrorCode.ModelThinkingOnly];
 
-    internal bool ObservesInitialEngineer => observer is not null;
+    internal bool ObservesInitialEngineer => _observer is not null;
 
     public async Task<T> RunAsync<T>(AgentContract<T> contract, AgentCall call, CancellationToken cancellation,
         RoleKnowledgeInvocation? knowledge = null, Action<ObservedAcceptedTransport>? observeAcceptedCandidate = null,
@@ -83,308 +88,45 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
             call = knowledge.Compose(call);
         }
 
-        if (call.SourceCoordination is { } source)
-        {
-            source.RequireCall(call);
-        }
-
+        call.SourceCoordination?.RequireCall(call);
         call.LeadCoordination?.RequireCall(call);
+        return await new Run<T>(this, contract, call, StartTrace(contract, call), knowledge, observeAcceptedCandidate,
+            artifactObservation, acceptReceipt, cancellation).ExecuteAsync();
+    }
 
+    private AgentTraceContext? StartTrace<T>(AgentContract<T> contract, AgentCall call)
+    {
         // Preserve the qualified initial SE capture scope. AO4 adds metadata-only
         // traces for other contracts under separate observation availability.
         var initialEngineer = call.Role == AgentRole.SoftwareEngineer &&
             call.Purpose == AgentPurpose.SoftwareEngineer && contract.Name == "software-engineer.implement";
-        AgentTraceContext? trace = observer is not null && (initialEngineer || roleCoverage is not null)
-            ? new AgentTraceContext(Guid.NewGuid().ToString("N"), 0, 0)
-            : null;
-        if (trace is not null && roleCoverage is not null)
+        if (_observer is null || (!initialEngineer && _roleCoverage is null))
         {
-            trace = trace with
-            {
-                Operation = RoleObservationCoverage.PipelineOperation(call, contract.Name),
-                Path = AgentObservationPath.Pipeline,
-                BatchAdjacentObservations = invoker is AgentInvoker && (!initialEngineer || protectedCapture is null),
-                ContractMaxAttempts = contract.MaxAttempts,
-                ContractMaxConsultations = contract.MaxConsultations,
-                RoleContext = RoleObservationCoverage.Context(call, RoleObservationCoverage.PipelineOperation(call, contract.Name)),
-            };
-            if (!initialEngineer)
-            {
-                trace.ObservationHealth.SuppressCapture();
-            }
+            return null;
         }
 
-        var messages = call.Messages.ToList();
-        var consultations = 0;
-        var manifest = trace is null ? null : call.ContextManifest;
-        void AppendCategory(string category)
+        var trace = new AgentTraceContext(Guid.NewGuid().ToString("N"), 0, 0);
+        if (_roleCoverage is null)
         {
-            if (manifest is not null)
-            {
-                manifest = manifest with { Categories = [.. manifest.Categories, category] };
-            }
-
-            if (trace?.RoleContext is { } categories)
-            {
-                trace = trace with { RoleContext = [.. categories, category] };
-            }
+            return trace;
         }
 
-        Task RecordAsync(OperationalTraceStage stage) => trace is null || observer is null
-            ? Task.CompletedTask
-            : observer.RecordAsync(call, trace, stage);
-
-        Task RecordDecisionAsync(OperationalTraceStage stage, OperationalDecision decision) => trace is null || observer is null
-            ? Task.CompletedTask
-            : observer.RecordDecisionAsync(call, trace, stage, decision);
-
-        if (contract.MaxAttempts < 1)
+        var operation = RoleObservationCoverage.PipelineOperation(call, contract.Name);
+        trace = trace with
         {
-            await RecordAsync(OperationalTraceStage.InvocationStarted);
+            Operation = operation,
+            Path = AgentObservationPath.Pipeline,
+            BatchAdjacentObservations = _invoker is AgentInvoker && (!initialEngineer || _protectedCapture is null),
+            ContractMaxAttempts = contract.MaxAttempts,
+            ContractMaxConsultations = contract.MaxConsultations,
+            RoleContext = RoleObservationCoverage.Context(call, operation),
+        };
+        if (!initialEngineer)
+        {
+            trace.ObservationHealth.SuppressCapture();
         }
 
-        try
-        {
-            for (var attempt = 1; attempt <= contract.MaxAttempts; attempt++)
-            {
-                if (trace is not null)
-                {
-                    trace = trace with { Round = trace.Round + 1, Attempt = attempt };
-                }
-
-                using var roundTiming = Ao4PerformanceDiagnostics.Start("invocation.round");
-                ObservedAcceptedTransport? observed = null;
-                ObservedOrdinaryLease? ordinary = null;
-                var roundCall = call with
-                {
-                    Messages = [.. messages],
-                    Trace = trace,
-                    ContextManifest = manifest,
-                    ObserveAcceptedTransport = roleCoverage is not null && observeAcceptedCandidate is not null
-                        ? value => observed = value : null,
-                    ObserveOrdinaryLease = trace?.Operation is not null && artifactObservation is not null
-                        ? value => ordinary = value : null,
-                };
-                if (trace is not null && observer is not null)
-                {
-                    if (trace.Round == 1)
-                    {
-                        await observer.RecordInitialRoundAsync(call, roundCall, trace);
-                    }
-                    else
-                    {
-                        await observer.RecordAsync(roundCall, trace, OperationalTraceStage.RoundStarted);
-                    }
-                }
-
-                string text;
-                AcceptedAgentReply? receipt = null;
-                try
-                {
-                    if (roundCall.LeadCoordination is { } leadRound)
-                    {
-                        leadRound.RequireCall(roundCall);
-                        await leadRound.RequireCurrentAsync(cancellation);
-                        var bound = invoker as IReceiptBoundAgentInvoker ?? throw new DomainException(ErrorCode.InvalidState);
-                        receipt = await bound.InvokeBoundAsync(roundCall, leadRound.Round.Binding.ModelDigest,
-                            cancellation, leadRound.RequireCurrentAsync);
-                        text = receipt.Text;
-                    }
-                    else if (roundCall.SourceCoordination is { } sourceRound)
-                    {
-                        sourceRound.RequireCall(roundCall);
-                        await sourceRound.RequireCurrentAsync(cancellation);
-                        var bound = invoker as IReceiptBoundAgentInvoker ?? throw new DomainException(ErrorCode.InvalidState);
-                        receipt = await bound.InvokeBoundAsync(roundCall, sourceRound.Round.Authority.ModelDigest,
-                            cancellation, sourceRound.RequireCurrentAsync);
-                        text = receipt.Text;
-                    }
-                    else if (roundCall.Coordination is { } coordination)
-                    {
-                        await coordination.RequireCurrentAsync(cancellation);
-                        var bound = invoker as IReceiptBoundAgentInvoker ?? throw new DomainException(ErrorCode.InvalidState);
-                        receipt = await bound.InvokeBoundAsync(roundCall, coordination.Input.ModelDigest,
-                            cancellation, roundCall.RequireCurrentAsync);
-                        text = receipt.Text;
-                    }
-                    else if (acceptReceipt is not null && knowledge is null)
-                    {
-                        // The caller publishes against the exact lease, so every attempt is pinned to its model.
-                        var bound = invoker as IReceiptBoundAgentInvoker ?? throw new DomainException(ErrorCode.InvalidState);
-                        receipt = await bound.InvokeBoundAsync(roundCall,
-                            roundCall.ExpectedModelDigest ?? throw new DomainException(ErrorCode.InvalidInput),
-                            cancellation, roundCall.RequireCurrentAsync);
-                        text = receipt.Text;
-                    }
-                    else if (knowledge is null)
-                    {
-                        text = await invoker.InvokeAsync(roundCall, cancellation);
-                    }
-                    else
-                    {
-                        var bound = invoker as IReceiptBoundAgentInvoker ?? throw new DomainException(ErrorCode.InvalidState);
-                        receipt = await bound.InvokeBoundAsync(roundCall, knowledge.Context.Scope.ModelDigest,
-                            cancellation, roundCall.RequireCurrentAsync);
-                        text = receipt.Text;
-                    }
-                    await RecordAsync(OperationalTraceStage.TransportReturned);
-                }
-                catch (DomainException rejected) when (RetryableTransport.Contains(rejected.Error))
-                {
-                    await RecordDecisionAsync(OperationalTraceStage.TransportRejected,
-                        OperationalDecision.Transport(rejected.Error, attempt == contract.MaxAttempts ? false : null));
-                    LogRejected(contract.Name, attempt, "transport", rejected.Error.Code);
-                    var recovery = await contract.OnTransportRejection(rejected.Error, attempt);
-                    if (recovery is null || attempt == contract.MaxAttempts)
-                    {
-                        throw;
-                    }
-
-                    messages.Add(new AgentMessage(AgentSpeaker.User, recovery));
-                    AppendCategory("TransportCorrection");
-                    await RecordDecisionAsync(OperationalTraceStage.CorrectionAppended,
-                        new OperationalDecision("Transport", "CorrectionAppended", WillRetry: true));
-                    continue;
-                }
-
-                var evaluation = contract.Evaluate(text, attempt);
-                if (!evaluation.IsCompleted && trace is not null && observer is not null)
-                {
-                    await observer.FlushAsync(call, trace);
-                }
-
-                switch (await evaluation)
-                {
-                    case AgentVerdict<T>.Accept accepted:
-                        if (roundCall.LeadCoordination is { } leadCandidate)
-                        {
-                            await leadCandidate.RequireCurrentAsync(cancellation);
-                            await leadCandidate.AcceptAsync(receipt ?? throw new DomainException(ErrorCode.DelegationNotAuthorized),
-                                cancellation);
-                        }
-
-                        if (roundCall.SourceCoordination is { } sourceCandidate)
-                        {
-                            await sourceCandidate.RequireCurrentAsync(cancellation);
-                            sourceCandidate.Accept(receipt ?? throw new DomainException(ErrorCode.DelegationNotAuthorized));
-                        }
-
-                        if (roundCall.Coordination is { } current)
-                        {
-                            await current.RequireCurrentAsync(cancellation);
-                            current.Accept(receipt ?? throw new DomainException(ErrorCode.DelegationNotAuthorized));
-                        }
-
-                        if (knowledge is not null)
-                        {
-                            if (trace is not null && observer is not null)
-                            {
-                                await observer.FlushAsync(call, trace);
-                            }
-
-                            await knowledge.RequireCurrentAsync(cancellation);
-                            knowledge.Accept(receipt ?? throw new DomainException(ErrorCode.InvalidState));
-                        }
-
-                        acceptReceipt?.Invoke(receipt ?? throw new DomainException(ErrorCode.InvalidState));
-                        await RecordDecisionAsync(OperationalTraceStage.CandidateAccepted,
-                            new OperationalDecision("Validation", "Accepted"));
-                        if (observed is not null && observeAcceptedCandidate is not null)
-                        {
-                            try
-                            {
-                                observeAcceptedCandidate(observed);
-                            }
-                            catch (Exception)
-                            {
-                                // Metadata collection is optional and not contract authority.
-                            }
-                        }
-
-                        if (ordinary is not null && trace is { Operation: not null } && !trace.ObservationHealth.WritesSuppressed)
-                        {
-                            artifactObservation?.Accept(call, trace, ordinary);
-                        }
-
-                        return accepted.Value;
-                    case AgentVerdict<T>.Retry retry:
-                        LogRejected(contract.Name, attempt, "validation", ErrorCode.ModelOutputRejected.Code);
-                        var willRetry = attempt < contract.MaxAttempts;
-                        var rejection = OperationalDecision.Rejected("Validation", retry.RejectionCategory, willRetry);
-                        if (contract.Name == "software-engineer.repair")
-                        {
-                            LogRepairRejection(attempt, rejection.Category ?? "UNCLASSIFIED", willRetry);
-                        }
-                        if (willRetry)
-                        {
-                            messages.Add(new AgentMessage(AgentSpeaker.User, retry.Correction));
-                            AppendCategory("ContractCorrection");
-                            if (trace is not null && observer is not null)
-                            {
-                                await observer.RecordValidationCorrectionAsync(call, trace, rejection);
-                            }
-                        }
-                        else
-                        {
-                            await RecordDecisionAsync(OperationalTraceStage.ValidationRejected, rejection);
-                        }
-
-                        break;
-                    case AgentVerdict<T>.Consult consult:
-                        if (++consultations > contract.MaxConsultations)
-                        {
-                            throw new DomainException(ErrorCode.AtlasToolLimit);
-                        }
-
-                        messages.Add(new AgentMessage(AgentSpeaker.User, consult.HostResult));
-                        AppendCategory("AtlasConsultation");
-                        await RecordDecisionAsync(OperationalTraceStage.ConsultationAppended,
-                            OperationalDecision.Consulted(consult.Inspection, consultations, contract.MaxConsultations));
-                        if (protectedCapture is not null && trace is not null &&
-                            trace.ObservationHealth.CaptureForRound(trace.Round) is { } captured &&
-                            consult.Inspection is { } inspection && consult.ActualResultJson is { } resultJson)
-                        {
-                            try
-                            {
-                                using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                                budget.CancelAfter(TimeSpan.FromSeconds(1));
-                                if (!await protectedCapture.RecordConsultationAsync(roundCall, captured.LeaseId, captured.Policy,
-                                    consultations, inspection, text, resultJson, budget.Token))
-                                {
-                                    trace.ObservationHealth.SuppressCapture();
-                                }
-                            }
-                            catch (Exception)
-                            {
-                                trace.ObservationHealth.SuppressCapture();
-                            }
-                        }
-
-                        attempt--; // A consultation is not a failed attempt.
-                        break;
-                }
-            }
-
-            throw new DomainException(ErrorCode.ModelOutputRejected);
-        }
-        catch (OperationCanceledException)
-        {
-            await RecordAsync(OperationalTraceStage.InvocationCancelled);
-            throw;
-        }
-        catch (DomainException stopped)
-        {
-            await RecordDecisionAsync(OperationalTraceStage.InvocationStopped,
-                new OperationalDecision("Invocation", "Stopped", roleCoverage is not null
-                    ? OperationalDecision.RoleStopCode(stopped.Error) : OperationalDecision.SafeCode(stopped.Error)));
-            throw;
-        }
-        catch
-        {
-            await RecordDecisionAsync(OperationalTraceStage.InvocationStopped,
-                new OperationalDecision("Invocation", "Stopped", "OTHER"));
-            throw;
-        }
+        return trace;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Agent contract {Contract} attempt {Attempt} rejected in {Phase}: {Code}")]

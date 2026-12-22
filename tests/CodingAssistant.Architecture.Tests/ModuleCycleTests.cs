@@ -19,6 +19,20 @@ public sealed partial class ModuleCycleTests
     }
 
     [Fact]
+    public void The_architecture_document_lists_every_application_module()
+    {
+        var document = File.ReadAllText(Path.Combine(Repository.Root, "docs", "ARCHITECTURE.md"));
+        var section = document[document.IndexOf("## 5. Modules", StringComparison.Ordinal)..document.IndexOf("## 6.", StringComparison.Ordinal)];
+        var listed = ModuleRow().Matches(section).Select(match => match.Groups["name"].Value).Order(StringComparer.Ordinal);
+        var modules = Directory.GetDirectories(Path.Combine(Repository.Root, "src", "CodingAssistant.Application"))
+            .Select(directory => Path.GetFileName(directory))
+            .Where(name => name is not ("bin" or "obj"))
+            .Order(StringComparer.Ordinal);
+
+        Assert.Equal(modules, listed);
+    }
+
+    [Fact]
     public void Application_namespaces_match_their_module_folder()
     {
         var root = Path.Combine(Repository.Root, "src", "CodingAssistant.Application");
@@ -102,6 +116,9 @@ public sealed partial class ModuleCycleTests
             return cycle;
         }
     }
+
+    [GeneratedRegex(@"^\| (?<name>[A-Z]\w+) \| (?!Owns)", RegexOptions.CultureInvariant | RegexOptions.Multiline)]
+    private static partial Regex ModuleRow();
 
     [GeneratedRegex("//[^\n]*", RegexOptions.CultureInvariant)]
     private static partial Regex Comment();
