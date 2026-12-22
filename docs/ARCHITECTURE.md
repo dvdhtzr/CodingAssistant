@@ -145,6 +145,7 @@ Every project is organised into the same module namespaces. A module owns its ta
 - **Lifecycle:** Queued → Admitted → Running → Succeeded | Failed | Interrupted | Cancelled. On startup, Running becomes Interrupted.
   - Resume is **never automatic** for coding or execution jobs. It needs explicit owner action, preserving v1 policy.
   - Other job kinds declare their own resume policy.
+- **Next step:** a job that starts another automatic step says so when it succeeds, and the step is saved as Pending with that success. It then ends as Done or Stopped. A pending step counts as unfinished work, so reset and delete wait for it. A step stopped by an error or a restart is recorded in the project history (`JobNextStepStopped`) and is never started again automatically.
 - **No polling between jobs.** A handler awaits another job through its completion signal, not by sleeping on the database.
 - **Overlap with AET stabilization:** this subsumes the durable action lifecycle that AET stabilization R2 (#242) introduces. R2's final semantics are ported in V8.
 
