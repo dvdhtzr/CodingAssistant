@@ -153,10 +153,10 @@ try {
   assert.equal(await workflow.isVisible(), false);
   await page.getByRole('button', { name: 'Restore inspector', exact: true }).click();
   assert.equal(await workflow.isVisible(), true);
-  await page.getByRole('slider', { name: 'Inspector width' }).fill('4');
+  await page.getByRole('button', { name: 'Maximize inspector', exact: true }).click();
   await page.reload();
-  await page.getByRole('slider', { name: 'Inspector width' }).waitFor();
-  assert.equal(await page.getByRole('slider', { name: 'Inspector width' }).inputValue(), '4');
+  await page.getByRole('button', { name: 'Restore inspector', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Restore inspector', exact: true }).click();
   report.layoutPersisted = true;
 
   const firstStarted = performance.now();

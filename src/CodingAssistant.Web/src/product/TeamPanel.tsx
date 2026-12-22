@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { ProductClient } from './client';
 import { useProjectQuery } from './scope';
 import { record, text } from './planningModel';
@@ -77,14 +78,63 @@ export async function readTeam(
   return output;
 }
 
-export function HubSpokeVisualization() {
-  const spokeDetails = [
-    ['SA', 'Solution Architect', 'Architecture'],
-    ['TL', 'Technical Lead', 'Work planning'],
-    ['SE', 'Software Engineer', 'Implementation'],
-    ['LE', 'Lead Software Engineer', 'Source review'],
-    ['QA', 'QA Engineer', 'Acceptance review'],
-  ] as const;
+/** One workstation in the topology. The Engineering Floor supplies saved evidence and selection;
+ * the Team panel renders the same tree without either. */
+export type Station = {
+  tone?: string;
+  active?: boolean;
+  pressed?: boolean;
+  model?: ReactNode;
+  state?: ReactNode;
+  assignment?: ReactNode;
+  onSelect?: () => void;
+};
+const topology = [
+  ['ProductOwner', 'PO', 'Product Owner', 'Coordinator / hub'],
+  ['SolutionArchitect', 'SA', 'Solution Architect', 'Architecture · via Product Owner'],
+  ['TechnicalLead', 'TL', 'Technical Lead', 'Work planning · via Product Owner'],
+  ['SoftwareEngineer', 'SE', 'Software Engineer', 'Implementation · via Product Owner'],
+  ['LeadSoftwareEngineer', 'LE', 'Lead Software Engineer', 'Source review · via Product Owner'],
+  ['QaEngineer', 'QA', 'QA Engineer', 'Acceptance review · via Product Owner'],
+] as const;
+export function HubSpokeVisualization({ station }: { station?: (role: string) => Station }) {
+  function node([role, mark, title, work]: (typeof topology)[number], className: string) {
+    const detail = station?.(role);
+    const body = (
+      <>
+        <span className="hub-spoke-top">
+          <span className="hub-spoke-mark">{mark}</span>
+          <span className="hub-spoke-name">
+            <strong>{title}</strong>
+            <small>{work}</small>
+          </span>
+        </span>
+        {detail?.model !== undefined && <small className="hub-spoke-model">{detail.model}</small>}
+        {detail?.state !== undefined && <span className="ef-agent-state">{detail.state}</span>}
+        {detail?.assignment !== undefined && (
+          <span className="ef-assignment">{detail.assignment}</span>
+        )}
+      </>
+    );
+    if (!detail?.onSelect)
+      return (
+        <div className={className} key={role}>
+          {body}
+        </div>
+      );
+    return (
+      <button
+        className={className + ' ef-station'}
+        key={role}
+        data-tone={detail.tone}
+        data-active={!!detail.active}
+        aria-pressed={!!detail.pressed}
+        onClick={detail.onSelect}
+      >
+        {body}
+      </button>
+    );
+  }
   return (
     <section className="hub-spoke" aria-label="Hub and spoke coordination topology">
       <div className="hub-spoke-heading">
@@ -94,30 +144,18 @@ export function HubSpokeVisualization() {
         </div>
         <span className="hub-spoke-rule">No spoke-to-spoke communication</span>
       </div>
-      <div className="hub-spoke-hub">
-        <span className="hub-spoke-mark">PO</span>
-        <span>
-          <strong>Product Owner</strong>
-          <small>Coordinator / hub</small>
-        </span>
-      </div>
+      {node(topology[0], 'hub-spoke-hub')}
       <div className="hub-spoke-connector" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-        <span />
-        <span />
+        <span className="hub-spoke-trunk" />
+        <div className="hub-spoke-branches">
+          <span className="hub-spoke-bar" />
+          {topology.slice(1).map(([role]) => (
+            <span key={role} />
+          ))}
+        </div>
       </div>
       <div className="hub-spoke-spokes">
-        {spokeDetails.map(([mark, title, work]) => (
-          <div className="hub-spoke-spoke" key={title}>
-            <span className="hub-spoke-mark">{mark}</span>
-            <span>
-              <strong>{title}</strong>
-              <small>{work} · via Product Owner</small>
-            </span>
-          </div>
-        ))}
+        {topology.slice(1).map((entry) => node(entry, 'hub-spoke-spoke'))}
       </div>
     </section>
   );
