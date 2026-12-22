@@ -6,6 +6,7 @@
     <Project Path="src/CodingAssistant.Domain/CodingAssistant.Domain.csproj" />
     <Project Path="src/CodingAssistant.Host/CodingAssistant.Host.csproj" />
     <Project Path="src/CodingAssistant.Infrastructure/CodingAssistant.Infrastructure.csproj" />
+    <Project Path="src/CodingAssistant.Investigation/CodingAssistant.Investigation.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CodingAssistant.Agents.Tests/CodingAssistant.Agents.Tests.csproj" />

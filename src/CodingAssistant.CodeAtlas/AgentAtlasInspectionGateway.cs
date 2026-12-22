@@ -5,8 +5,14 @@ using CodingAssistant.Domain.Engineering;
 namespace CodingAssistant.CodeAtlas;
 
 public sealed record AtlasInspectionRequest(string Name, string Argument);
-public sealed record AtlasInspectionObservation(
-    string Name, string SourceRevision, int ResultCount);
+public sealed record AtlasAgentSymbol(
+    string Id, string Kind, string Name, string Path, int? Line);
+public sealed record AtlasAgentRelationship(
+    string Direction, string Kind, string RelatedSymbolId,
+    string RelatedSymbol, string? EvidencePath, int? EvidenceLine,
+    string Resolution);
+public sealed record AtlasAgentSourceEvidence(
+    string SymbolId, string Path, int StartLine, string Excerpt);
 public sealed record AtlasInspectionResult(
     string Name, string SourceRevision, string Coverage, int ResultCount,
     IReadOnlyList<AtlasAgentSymbol> Symbols,

@@ -20,6 +20,8 @@ public sealed class DependencyRuleTests
         ["CodingAssistant.Agents"] = ["CodingAssistant.Application"],
         ["CodingAssistant.CodeAtlas"] = ["CodingAssistant.Application"],
         ["CodingAssistant.Infrastructure"] = ["CodingAssistant.Application"],
+        // Not part of the application, so no other project may list it here.
+        ["CodingAssistant.Investigation"] = ["CodingAssistant.CodeAtlas"],
         ["CodingAssistant.Host"] =
         [
             "CodingAssistant.Application", "CodingAssistant.Agents",

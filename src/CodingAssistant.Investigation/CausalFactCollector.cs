@@ -1,15 +1,16 @@
 using System.Text.RegularExpressions;
 using CodingAssistant.Domain.Review;
+using static CodingAssistant.CodeAtlas.CodeAtlasEcmaIndexer;
 
 namespace CodingAssistant.CodeAtlas;
 
-public static partial class CodeAtlasEcmaIndexer
+internal static class CausalFactCollector
 {
     private sealed record CausalFunction(string Name, int Open, int Close);
 
     // Syntax observations only. In particular, token order is not a control
     // flow proof across branches, callbacks, loops, aliases or dynamic calls.
-    internal static void CollectCausalFacts(InvestigationSourceContext file,
+    internal static void Collect(InvestigationSourceContext file,
         Action<int, string, string, string, string, int, int> add, List<string> diagnostics)
     {
         if (file.Path.EndsWith(".html", StringComparison.OrdinalIgnoreCase))

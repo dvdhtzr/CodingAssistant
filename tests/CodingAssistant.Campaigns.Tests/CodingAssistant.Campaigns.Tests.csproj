@@ -19,6 +19,7 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <ProjectReference Include="../../src/CodingAssistant.Investigation/CodingAssistant.Investigation.csproj" />
     <ProjectReference Include="../../src/CodingAssistant.Host/CodingAssistant.Host.csproj" />
   </ItemGroup>
 </Project>
