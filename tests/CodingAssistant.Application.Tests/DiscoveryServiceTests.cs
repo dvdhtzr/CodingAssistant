@@ -122,7 +122,7 @@ public sealed class DiscoveryServiceTests
     private SkillService Skills() => new(_projects, _skills, TimeProvider.System);
 
     private DiscoveryService Service(params string[] installed) =>
-        new(new ProjectService(_projects, new FakeJobStore(), TimeProvider.System), _interviews, _owner,
+        new(new ProjectService(_projects, TimeProvider.System), _interviews, _owner,
             new FakeCatalog(installed.Length == 0 ? [Model] : installed), new ModelDefaults { Interview = Model, AllowFixtureProjectChoices = true }, Skills(),
             _notifier, TimeProvider.System);
 

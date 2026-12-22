@@ -9,6 +9,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Infrastructure.Persistence;
+using CodingAssistant.Infrastructure.Storage;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -135,6 +136,21 @@ public sealed class TestHost : WebApplicationFactory<Program>
                 QualificationChatFactory?.Invoke(Chat, provider.GetRequiredService<ILoggerFactory>()) ?? Chat);
             services.AddSingleton<Application.Atlas.IGitHubArchiveDownloader>(Archives);
             QualificationServices?.Invoke(services);
+        });
+    }
+
+    /// <summary>
+    /// A differently configured host on this host's data directory while both are up. The product refuses
+    /// that, because startup recovery would interrupt this host's jobs; use it only when none are unfinished.
+    /// </summary>
+    public WebApplicationFactory<Program> Alongside(Action<IWebHostBuilder> configure)
+    {
+        _ = Services; // Starts this host first, so it creates the private data directory.
+        var separate = Directory.CreateDirectory(Path.Combine(_dataDirectory, "alongside")).FullName;
+        return WithWebHostBuilder(builder =>
+        {
+            configure(builder);
+            builder.ConfigureTestServices(services => services.AddSingleton(_ => new DataDirectoryLease(separate)));
         });
     }
 
