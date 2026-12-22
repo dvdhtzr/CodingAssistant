@@ -40,6 +40,24 @@ internal sealed class FakeJobStore : IJobStore
         return Task.CompletedTask;
     }
 
+    public Task<bool> EndNextStepAsync(JobId id, JobNextStep result, ActivityEvent? activity, CancellationToken cancellation)
+    {
+        if (!_jobs.TryGetValue(id, out var saved) || saved.NextStep != JobNextStep.Pending)
+        {
+            return Task.FromResult(false);
+        }
+
+        var copy = Copy(saved);
+        copy.EndNextStep(result);
+        _jobs[id] = copy;
+        if (activity is not null)
+        {
+            Activity.Enqueue(activity);
+        }
+
+        return Task.FromResult(true);
+    }
+
     public Task<int> InterruptUnfinishedAsync(DateTimeOffset now, CancellationToken cancellation)
     {
         var count = 0;
@@ -49,6 +67,17 @@ internal sealed class FakeJobStore : IJobStore
             copy.Interrupt(now);
             _jobs[copy.Id] = copy;
             count++;
+        }
+
+        foreach (var job in _jobs.Values.Where(j => j.NextStep == JobNextStep.Pending))
+        {
+            var copy = Copy(job);
+            copy.EndNextStep(JobNextStep.Stopped);
+            _jobs[copy.Id] = copy;
+            if (JobActivity.NextStepStopped(copy, "RESTART", now) is { } activity)
+            {
+                Activity.Enqueue(activity);
+            }
         }
 
         return Task.FromResult(count);
@@ -84,9 +113,16 @@ internal sealed class TestHandler(string kind = TestHandler.DefaultKind) : IJobH
     public Func<JobContext, CancellationToken, Task<JobOutcome>> Run { get; init; } =
         (_, _) => Task.FromResult(JobOutcome.Success);
 
+    /// <summary>When set, the job has a next step and this runs as that step.</summary>
+    public Func<JobContext, CancellationToken, Task>? Next { get; init; }
+
     public int Runs;
 
     public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public bool HasNextStep(JobContext job) => Next is not null;
+
+    public Task AfterSucceededAsync(JobContext job, CancellationToken cancellation) => Next!(job, cancellation);
 
     public Task<ErrorCode?> AdmitAsync(JobContext job, CancellationToken cancellation) => Task.FromResult(RefuseWith);
 

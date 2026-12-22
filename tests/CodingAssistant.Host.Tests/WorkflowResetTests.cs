@@ -167,6 +167,32 @@ public sealed partial class VerificationScopeTests
     }
 
     [Fact]
+    public async Task Reset_and_delete_wait_for_a_pending_next_step_and_a_restart_shows_it_as_stopped()
+    {
+        var (project, _, _) = await SeedAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var now = DateTimeOffset.UtcNow;
+        var job = Job.Create("engineering.repair", project, "{}", null, 1, now);
+        job.Admit(now);
+        job.Start(now);
+        job.Succeed(now, hasNextStep: true); // The process stopped before the step could finish.
+        await host.Services.GetRequiredService<IJobStore>().AddAsync(job, null, Token);
+
+        using var reset = await ResetAsync(client, project, "all");
+        using var delete = await client.DeleteAsync($"/api/projects/{project}", Token);
+        Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.Conflict), (reset.StatusCode, delete.StatusCode));
+
+        await host.Services.GetRequiredService<JobRunner>().RecoverAsync(Token);
+
+        var history = await client.GetFromJsonAsync<JsonElement>($"/api/projects/{project}/activity?limit=200", Token);
+        var shown = Assert.Single(history.GetProperty("events").EnumerateArray(),
+            e => e.GetProperty("kind").GetString() == "JobNextStepStopped");
+        Assert.Contains("will not start again by itself", shown.GetRawText(), StringComparison.Ordinal);
+        using var retried = await ResetAsync(client, project, "all");
+        Assert.Equal(HttpStatusCode.OK, retried.StatusCode);
+    }
+
+    [Fact]
     public async Task Reset_is_refused_while_a_model_call_is_in_flight()
     {
         var (project, _, _) = await SeedAsync();
