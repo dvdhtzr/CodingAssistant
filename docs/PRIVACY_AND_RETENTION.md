@@ -12,7 +12,7 @@ Use the normal per-user local application data folder or an explicitly selected 
 
 ## Automatic copy before an upgrade
 
-When a new version changes the database schema, startup first copies the database to `backups/codingassistant-v2-<UTC time>.db` inside the private data directory and checks the copy. If the copy fails, startup stops and nothing is upgraded. The three newest copies are kept, and older ones are deleted. A copy still contains any project that you delete later. To remove that data completely, delete the copies too.
+When a new version changes the database schema, startup first copies the database to `backups/codingassistant-v2-<UTC time>.db` inside the private data directory and checks the copy. If the copy fails, startup stops and nothing is upgraded. Once an upgrade succeeds, the three newest copies are kept and older ones are deleted. While an upgrade keeps failing, every start adds a copy and none is deleted. A copy still contains any project that you delete later. To remove that data completely, delete the copies too.
 
 To go back to a copy, stop the app and check out the version you used before the upgrade. Move `codingassistant-v2.db` and any `-wal` or `-shm` files aside, then copy the chosen backup into their place under the name `codingassistant-v2.db`. Step 3 below on treating restored approvals as historical also applies.
 
