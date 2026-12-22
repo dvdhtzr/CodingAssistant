@@ -101,12 +101,10 @@ public static class QaReviewContract
                     throw Reject("QA_SEVERITY");
                 }
 
-                var requirement = Text(finding.Requirement, 8, 260);
-                if (finding.CriterionId is not null &&
-                    (!criteria.TryGetValue(finding.CriterionId, out var criterion) || requirement != criterion.Requirement))
-                {
-                    throw Reject("QA_CRITERION");
-                }
+                // The approved plan owns a linked criterion's text; the model's copy of it is never used.
+                var requirement = finding.CriterionId is null ? Text(finding.Requirement, 8, 260)
+                    : criteria.TryGetValue(finding.CriterionId, out var criterion) ? criterion.Requirement
+                    : throw Reject("QA_CRITERION");
 
                 // Blocking hypotheses must be grounded. Uncertain omissions belong in manualChecks, not repair targets.
                 if ((finding.SourceExcerpt is not null || finding.Severity is "Critical" or "Major") &&

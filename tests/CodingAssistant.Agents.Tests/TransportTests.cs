@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using CodingAssistant.Agents.Ollama;
+using CodingAssistant.Agents.Review;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Domain;
 using Microsoft.Extensions.AI;
@@ -118,7 +119,7 @@ public sealed class OllamaChatClientTests
         Assert.False(root.GetProperty("think").GetBoolean());
 
         var (qa, qaHandler) = Client(AgentPurpose.QaEngineer);
-        await qa.GetResponseAsync([new ChatMessage(ChatRole.User, "source")], new ChatOptions { Instructions = "QA" }, Token);
+        await qa.GetResponseAsync([new ChatMessage(ChatRole.User, "source")], Asking("QA", ReviewSchemas.Qa(["notes-page:1", "notes-page:2"])), Token);
         using var qaBody = JsonDocument.Parse(qaHandler.Body!);
         var qaSchema = qaBody.RootElement.GetProperty("format");
         Assert.Equal("object", qaSchema.GetProperty("type").GetString());
@@ -134,8 +135,20 @@ public sealed class OllamaChatClientTests
         Assert.False(finding.GetProperty("additionalProperties").GetBoolean());
         Assert.Equal(new[] { "Critical", "Major", "Minor" },
             finding.GetProperty("properties").GetProperty("severity").GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
-        Assert.Equal(2200, qaBody.RootElement.GetProperty("options").GetProperty("num_predict").GetInt32());
+        Assert.Equal(3500, qaBody.RootElement.GetProperty("options").GetProperty("num_predict").GetInt32());
+        Assert.Equal(16384, qaBody.RootElement.GetProperty("options").GetProperty("num_ctx").GetInt32());
+
+        // Only criteria of the approved plan can be named. A finding may name none.
+        Assert.Equal(["notes-page:1", "notes-page:2", null], Criteria(finding));
+        Assert.Equal(["notes-page:1", "notes-page:2"], Criteria(qaProperties.GetProperty("implementationEvidence").GetProperty("items")));
+        Assert.Equal(["notes-page:1", "notes-page:2"], Criteria(qaProperties.GetProperty("crossFileObservations").GetProperty("items")));
+
+        static string?[] Criteria(JsonElement item) => [.. item.GetProperty("properties").GetProperty("criterionId")
+            .GetProperty("enum").EnumerateArray().Select(v => v.GetString())];
     }
+
+    private static ChatOptions Asking(string policy, JsonElement schema) =>
+        new() { Instructions = policy, ResponseFormat = ChatResponseFormat.ForJsonSchema(schema) };
 
     [Fact]
     public async Task Tools_are_refused()
@@ -205,7 +218,7 @@ public sealed class OllamaChatClientTests
     public async Task Lead_review_asks_for_the_exact_contract_schema()
     {
         var (client, handler) = Client(AgentPurpose.LeadSoftwareEngineer);
-        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "source")], new ChatOptions { Instructions = "Lead" }, Token);
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "source")], Asking("Lead", ReviewSchemas.Lead), Token);
         using var body = JsonDocument.Parse(handler.Body!);
         var schema = body.RootElement.GetProperty("format");
         Assert.Equal(JsonValueKind.Object, schema.ValueKind);

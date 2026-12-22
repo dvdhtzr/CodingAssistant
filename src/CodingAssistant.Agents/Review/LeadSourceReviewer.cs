@@ -70,6 +70,7 @@ public sealed partial class LeadSourceReviewer(AgentPipeline pipeline, ILogger<L
             AgentPurpose.LeadSoftwareEngineer, request.Model, request.ReferenceId, request.SourceSha256,
             Policy, Messages(request))
         {
+            ResponseSchema = ReviewSchemas.Lead,
             RequireCurrentAsync = request.RequireCurrentAsync,
             ExpectedModelDigest = request.ExpectedModelDigest,
         };

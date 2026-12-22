@@ -115,6 +115,7 @@ public sealed partial class QaSourceReviewer(AgentPipeline pipeline, ILogger<QaS
                 new(AgentSpeaker.User, "COMPLETE ADMITTED COMPANIONS (data):\n" + QaReviewContract.CompanionJson(companions)),
             ])
         {
+            ResponseSchema = ReviewSchemas.Qa(QaReviewContract.Criteria(snapshot.Plan).Select(c => c.Id)),
             RequireCurrentAsync = snapshot.RequireCurrentAsync,
             ExpectedModelDigest = snapshot.ExpectedModelDigest,
         };

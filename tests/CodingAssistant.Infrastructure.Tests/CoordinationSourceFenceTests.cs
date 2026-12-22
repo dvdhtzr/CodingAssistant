@@ -1,3 +1,4 @@
+using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.CoordinationWorkflows;
@@ -20,6 +21,7 @@ using CodingAssistant.Domain.Review;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Tests.Shared;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CodingAssistant.Infrastructure.Tests;
 
@@ -43,6 +45,8 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
     [InlineData(12)]
     [InlineData(13)]
     [InlineData(14)]
+    [InlineData(15)]
+    [InlineData(16)]
     public async Task Exact_source_confirmation_reserves_once_and_terminal_receipts_fence_continuation(int disposition)
     {
         var now = DateTimeOffset.UtcNow;
@@ -214,7 +218,7 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
             leases.StartCoordinatedAsync(lease, Started(lease, round.AdmissionPayload()), round, changed, Token));
         await leases.StartCoordinatedAsync(lease, Started(lease, round.AdmissionPayload()), round, pins, Token);
 
-        if (disposition >= 11)
+        if (disposition is >= 11 and <= 14)
         {
             Assert.Null(await lifecycle.IdentifyWakeAsync(bound with { Attempt = 1 }, Token));
             if (disposition == 11)
@@ -445,6 +449,13 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
             if (disposition >= 3)
             {
                 leadContext = leadContext with { Attempt = 1 };
+                if (disposition == 15)
+                {
+                    await AssertRejectionRecordedAsync(new LeadReviewHandler(Runner(), new RejectingReviewer(), reviewStore, null!,
+                        NullLogger<LeadReviewHandler>.Instance, null!, leadAdmission), leadContext, "LeadReviewOutputRejected");
+                    return;
+                }
+
                 var work = await leadAdmission.RequireWorkAsync(leadContext, Token);
                 var candidates = new List<CoordinatedLeadCandidate>();
                 foreach (var file in work.Source.Sources.OrderBy(f => f.Path, StringComparer.Ordinal))
@@ -593,6 +604,13 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                 qaJob.Start(DateTimeOffset.UtcNow);
                 await jobStore.SaveAsync(qaJob, null, Token);
                 qaContext = qaContext with { Attempt = 1 };
+
+                if (disposition == 16)
+                {
+                    await AssertRejectionRecordedAsync(new QaReviewHandler(Runner(), new RejectingReviewer(), reviewStore, null!,
+                        leadAdmission), qaContext, "QaReviewOutputRejected");
+                    return;
+                }
 
                 if (disposition == 7)
                 {
@@ -862,9 +880,42 @@ public sealed class CoordinationSourceFenceTests(TestDatabase db) : IClassFixtur
                 new ActivityDetails(ActivityActor.SoftwareEngineer, ReferenceType: "OllamaRequest", ReferenceId: request.Id,
                     SourceSha256: request.SourceSha256, Model: request.Model, PayloadJson: payload));
 
+        SourceReviewJobRunner Runner() => new(new EfLeadReviewStore(db.Contexts), models, new NoNotifier(), TimeProvider.System, roleModels);
+
+        async Task AssertRejectionRecordedAsync(IJobHandler handler, JobContext job, string kind)
+        {
+            var outcome = await handler.RunAsync(job, Token);
+            Assert.Equal(ErrorCode.ModelOutputRejected, outcome.Error);
+            await using var context = await db.Contexts.CreateDbContextAsync(Token);
+            var saved = Assert.Single(await context.ActivityEvents.Where(e => e.ProjectId == project.Id && e.Kind == kind).ToListAsync(Token));
+            Assert.Equal(job.Id.Value, saved.ReferenceId);
+            Assert.EndsWith(""","attempt":2,"category":"FIXTURE_REASON"}""", saved.PayloadJson, StringComparison.Ordinal);
+            Assert.Equal(LeadReviewState.Failed, (await context.LeadReviews.SingleAsync(r => r.Id == job.Id, Token)).State);
+        }
+
         Task<EfEngineeringStore.CoordinatedSourceReservation> ReserveAsync() =>
             store.ReserveCoordinatedSourceAsync(project.Id, grant.Id, 1, grant.BindingSha256,
                 plan.Revision, plan.PlanSha256, preview.Confirmation, pins, now, Token);
+    }
+
+    private sealed class RejectingReviewer : ILeadSourceReviewer, IQaSourceReviewer
+    {
+        public async Task<LeadReviewResult> ReviewAsync(LeadReviewRequest request, CancellationToken cancellation)
+        {
+            await request.OnRejected(2, "FIXTURE_REASON");
+            throw new DomainException(ErrorCode.ModelOutputRejected);
+        }
+
+        public async Task<QaReviewResult> ReviewAsync(QaReviewRequest request, CancellationToken cancellation)
+        {
+            await request.Snapshot.OnRejected(2, "FIXTURE_REASON");
+            throw new DomainException(ErrorCode.ModelOutputRejected);
+        }
+    }
+
+    private sealed class NoNotifier : IActivityNotifier
+    {
+        public Task NotifyAsync(ProjectId projectId, CancellationToken cancellation) => Task.CompletedTask;
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
