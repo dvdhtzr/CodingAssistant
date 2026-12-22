@@ -30,7 +30,11 @@ assert.equal(clean.criterionDiagnostics.length,7);
 assert.ok(clean.criterionDiagnostics.every(c=>c.verification==='NOT_VERIFIED'));
 assert.deepEqual(clean.criterionDiagnostics.map(c=>c.id),Object.keys(criteria));
 // Detect drift from the independently authored original criterion text.
-const original=fs.readFileSync(new URL('../../tests/CodingAssistant.Host.Tests/ActualBehavioralQualificationTests.cs',import.meta.url),'utf8');
+// The fixture file holds the text once the finished campaign tests are in their own project; before that, the test does.
+const authored=['Fixtures/VerificationScopeFixtures.cs','ActualBehavioralQualificationTests.cs']
+  .map(file=>new URL('../../tests/CodingAssistant.Host.Tests/'+file,import.meta.url)).filter(file=>fs.existsSync(file));
+assert.ok(authored.length>0);
+const original=authored.map(file=>fs.readFileSync(file,'utf8')).join('\n');
 for(const text of Object.values(criteria))assert.ok(original.includes('"'+text+'"'),text);
 
 const wrongNative=diagnose(markup.replace('<output id="display">0</output>','<div id="display" role="output">0</div>')
