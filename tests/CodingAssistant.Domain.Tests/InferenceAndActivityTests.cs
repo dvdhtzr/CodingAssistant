@@ -91,6 +91,7 @@ public sealed class ActivityCatalogTests
     public void Catalog_carries_the_v1_kinds_and_the_job_kinds()
     {
         Assert.Equal(141, ActivityCatalog.All.Count);
+        Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("JobNextStepStopped"));
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RoleKnowledgeJobAdmitted"));
         Assert.Equal("Owner admitted exact role knowledge for one job", ActivityCatalog.LabelOf("RoleKnowledgeJobAdmitted"));
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RoleKnowledgeContextUsed"));
