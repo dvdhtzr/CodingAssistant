@@ -76,7 +76,7 @@ Stop the application, then save the copy and start again:
 .\scripts\windows\Start-Rehearsal.ps1 -Action Start
 ```
 
-In one project choose **Reset workflow**, with the scope **Software Engineering**.
+In one project open **Project details** and choose **Reset workflow**, with the scope **Software Engineering**.
 
 - [ ] The page asks you to type a confirmation first.
 - [ ] Source, reviews and repairs of that project are gone. Its plan and activity history are still there.

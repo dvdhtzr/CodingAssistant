@@ -203,6 +203,21 @@ The report is in
 `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-ebfa24ff\report-1` on the owner's machine.
 It is not in the repository.
 
+### Part 1 a seventh time, on the new pages and the GitHub guide - PASSED
+
+`main` moved to `523d869907e187a6a1f2b2ccc2fb386c56ae12c5` on 2026-12-23. It adds the new project pages, the guide to a public
+GitHub project and one database migration, `ProjectGuides`. The complete script ran on this commit in `C:\ca-acceptance`, on
+the same machine and toolchain, from 20:02:46 to 20:08:34 UTC. It passed on the first try. Full validation took 5.6 minutes.
+
+- .NET tests: 2130 in total, 2056 passed, 0 failed, 74 skipped. The skipped tests are the same as in the run of `ebfa24ff`.
+- Web tests: 109 unit tests and 22 browser tests passed.
+- Coverage of files with Windows-only code: 1752 of 3482 lines (50%).
+- The database upgrades match the code. The real data and the checkout were unchanged.
+
+The report is in `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-523d8699\report-1` on the owner's
+machine. It is not in the repository. A later commit without the Risks section of the guides was already planned at that
+time, so this commit is not named as the candidate for parts 2 to 4.
+
 ### Part 2 — one real project: in progress
 
 **Four commits are involved.** The project "Restaurant Bill" was planned and its source was generated on
