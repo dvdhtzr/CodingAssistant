@@ -416,6 +416,7 @@ export function qualityStep(
       return {
         title: `Start the ${name} review`,
         body:
+          (journey.round ? journey.round + ' ' : '') +
           (kind === 'lead'
             ? 'A local model reads the saved source and lists any problems it sees.'
             : 'A local model checks the saved source against the approved acceptance criteria.') +
@@ -426,6 +427,7 @@ export function qualityStep(
       return {
         title: `Run the ${name} review again`,
         body:
+          (journey.round ? journey.round + ' ' : '') +
           (journey.status === 'failed'
             ? 'The last attempt failed. ' + failureText(reviews[kind]?.errorCode ?? null)
             : 'The last attempt was stopped.') +
