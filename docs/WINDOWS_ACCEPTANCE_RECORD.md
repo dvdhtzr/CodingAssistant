@@ -8,8 +8,8 @@ the AEI baseline refers to, so write what happened, not what was meant to happen
 
 **Accepted candidate:** `e2405e64b23a9fb5a26cec2312ba3be0ef0933c7`, the merge of
 [pull request #380](https://github.com/dvdhtzr/CodingAssistant/pull/380) and the head of `main` at the
-time of the run. It contains all of milestones A to E. Parts 2 to 4 use a later commit, `07c92646`; see
-"Part 1 a sixth time" below.
+time of the run. It contains all of milestones A to E. Part 2 went on with later commits, and the current candidate
+is `9bccfa59`; see "Part 1 a ninth time" below.
 
 **Machine and toolchain, as the run reported them:** Windows NT 10.0.26300.0, PowerShell 5.1.26100.10248,
 .NET SDK 10.0.405, Node.js v26.13.0.
@@ -188,7 +188,7 @@ took 4.4 minutes.
 
 dave approved the merge at 17:07:08 UTC, and the pull request was merged at 17:07:23 UTC, before this run started.
 The merge is `07c92646f70135fa7972c9a1a8e1fc8de908db2e`. It has the same git tree as `ebfa24ff`, so the result also
-holds for it. **`07c92646` is the new candidate for parts 2 to 4.**
+holds for it. `07c92646` was the candidate for parts 2 to 4 until `9bccfa59` replaced it; see "Part 1 a ninth time".
 
 - .NET tests: 2096 in total, 2022 passed, 0 failed, 74 skipped. The skipped tests are the same as in the run of
   `80019711`.
@@ -232,12 +232,32 @@ on the first try. Full validation took 4.7 minutes.
 The report is in `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-b010ab65\report-1` on the owner's
 machine. It is not in the repository.
 
+**dave also ran part 1 on `b010ab65`**, from 20:26:41 to 20:31:23 UTC. It passed: 2131 .NET tests, 0 failed, 74 skipped,
+1749 of 3482 lines (50%). dave meant to test `9bccfa59`, but Claude moved the checkout to that commit six seconds after the
+run had started, without noticing the run. The report names `b010ab65`, and the build reused the programs built from
+`b010ab65`, so the .NET result belongs to that commit. A copy of the report is in `part1-b010ab65-dave`, beside the others.
+
+### Part 1 a ninth time, on the merged guide fix - PASSED
+
+[Pull request #391](https://github.com/dvdhtzr/CodingAssistant/pull/391) moved `main` to
+`9bccfa59a061ea895a2b57894390780cb1096348`. Compared with `b010ab65`, a solution file no longer counts as a project in a guide.
+Claude ran the complete script on this commit in `C:\ca-acceptance`, on the same machine and toolchain, from 20:41:31 to
+20:46:12 UTC. Nothing changed in the checkout during the run. It passed on the first try.
+**`9bccfa59` is the new candidate for parts 2 to 4.**
+
+- .NET tests: 2131 in total, 2057 passed, 0 failed, 74 skipped. The skipped tests are the same as in the run of `b010ab65`.
+- Web tests: 109 unit tests and 22 browser tests passed.
+- The database upgrades match the code. The real data and the checkout were unchanged.
+
+The report is in `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-9bccfa59\report-1` on the owner's
+machine. It is not in the repository.
+
 ### Part 2 — one real project: in progress
 
-**Four commits are involved.** The project "Restaurant Bill" was planned and its source was generated on
+**Five commits are involved.** The project "Restaurant Bill" was planned and its source was generated on
 `7a8573ca`. Its reviews failed there. The Lead review finished on `026d5de1`, and the QA review failed there. The
-QA review and the Technical Lead decision finished on `4ad1cb12`. The remaining steps are to run on `07c92646` or
-a later fix, on the same saved project and source. The boxes for those steps stay open until the owner has run
+QA review and the Technical Lead decision finished on `4ad1cb12`. Rounds 1 and 2 ran on `07c92646`. The remaining
+steps are to run on `9bccfa59` or a later fix, on the same saved project. The boxes for those steps stay open until the owner has run
 them.
 
 The project's requirements deliberately include rules that small models often miss: strict number input, and
@@ -537,13 +557,24 @@ evidence for `index.html` was left out by the application (`QaReviewEvidenceLeft
 - **The remedies of finding 3**, recalculated for about 6 million combinations: the tip is one cent off in 289 of them now, in
   none with the percentage in whole hundredths, and in 25,851 with `toFixed`.
 - **"Stopped" may come although the repair is right.** The application does not count Minor findings as progress. By
-  calculation from the code and the saved data, a round 3 that repairs only finding 4 would end that way. This has not
-  been clicked through.
+  calculation from the code and the saved data, a round 3 that repairs only finding 4 would end that way. The trial below
+  confirmed it.
 - No finding of this list is decided.
 
 **Backup before the next version:** dave closed the application cleanly at about 19:16 UTC. Claude then copied the whole data
 folder to `CodingAssistant-Backups\CodingAssistant-Rehearsal-20261223-141627` in dave's user folder. All 4 files are identical
 to the originals, the database check is ok, and the last migration is `20261222040056_JobNextStep`.
+
+**Trial of round 3 on 9bccfa59, on throwaway copies with scripted model replies.** It does not count for part 2.
+
+- **Upgrade:** the application first copied the database to `data\backups`, and that copy has the same contents as the
+  original. After the migration `ProjectGuides`, every table has the same rows as before, plus the new empty table
+  `project_guides` and one more line in the migration history. The integrity check is ok.
+- **Findings 3 and 4 as "Fix it":** the repair changed only `index.html`. After the check the page said "Round 3 has been
+  rechecked. Every finding it looked at is addressed."
+- **Only finding 4 as "Fix it":** the repair and the check went the same way, but the page said "Stopped: a second approach
+  did not get further than the first. Every finding it looked at is addressed." New reviews could still be started, and after
+  one the message was gone. So "Stopped" is misleading here, and it does not block the next step.
 
 Round 3 was clicked through on a throwaway copy with scripted model replies, starting from this state. That does not count for
 part 2.
