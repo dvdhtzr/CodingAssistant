@@ -7,7 +7,7 @@ import type { Review } from '../src/product/qualityModel.ts';
 import type { Proposal } from '../src/product/repairReadback.ts';
 import {
   draftStatus,
-  exactQuestionPolicy,
+  exactPolicy,
   findingRows,
   firstSentence,
   firstUndecided,
@@ -131,8 +131,14 @@ test('a question never needs, or accepts as its own, permission to write code', 
   assert.equal(questionAllowed(policy([...questionOperations]), plan), true);
   assert.equal(questionAllowed(policy([...questionOperations], 'Proposed'), plan), false);
   assert.equal(questionAllowed(policy(['SendMessage', 'ScheduleWork']), plan), false);
-  assert.equal(exactQuestionPolicy(policy([...questionOperations], 'Proposed'), plan), true);
-  assert.equal(exactQuestionPolicy(policy([...questionOperations, 'WriteSource']), plan), false);
+  assert.equal(
+    exactPolicy(policy([...questionOperations], 'Proposed'), plan, questionOperations),
+    true,
+  );
+  assert.equal(
+    exactPolicy(policy([...questionOperations, 'WriteSource']), plan, questionOperations),
+    false,
+  );
 });
 
 test('a refusal is explained and keeps its code', () => {

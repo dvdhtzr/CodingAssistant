@@ -335,7 +335,7 @@ test(
       await page.getByRole('heading', { name: 'Fixture B', exact: true }).waitFor();
       await page.waitForTimeout(1200);
       assert.equal(await page.getByText('Objective A', { exact: true }).count(), 0);
-      await page.getByRole('button', { name: 'Begin discovery', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Start the questions', exact: true }).waitFor();
       assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'), 'journey');
       await page.getByRole('button', { name: 'History', exact: true }).click();
       const history = page.getByRole('main', { name: 'Project workroom' });
@@ -388,6 +388,7 @@ test(
       );
       await page.getByRole('button', { name: 'Resources', exact: true }).click();
       await page.getByRole('button', { name: 'Overview', exact: true }).click();
+      await page.getByText('Manage this project').click();
       await page.getByRole('button', { name: 'Delete project', exact: true }).click();
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       assert.equal(records.has(C), true);
@@ -740,39 +741,38 @@ test(
         return route.fulfill({ status: 404 });
       });
       await page.goto(url + '#project=' + A + '&view=conversation');
-      await page.getByRole('button', { name: 'Begin discovery' }).click();
+      await page.getByRole('button', { name: 'Start the questions' }).click();
       await page.getByLabel('Add', { exact: true }).check();
       await page.getByLabel('Multiply', { exact: true }).check();
-      await page.getByLabel('Custom answer or additional details').fill('Keep history');
+      await page.getByLabel('Your own answer, or more details').fill('Keep history');
       await page.getByRole('button', { name: 'Resources', exact: true }).click();
       await page.getByRole('button', { name: 'History', exact: true }).click();
       await page.getByRole('button', { name: 'Product Owner', exact: true }).click();
       assert.equal(
-        await page.getByLabel('Custom answer or additional details').inputValue(),
+        await page.getByLabel('Your own answer, or more details').inputValue(),
         'Keep history',
       );
       await page.getByRole('button', { name: 'Send answer' }).click();
-      await page.getByRole('button', { name: 'Draft specification', exact: true }).click();
-      await page.getByRole('button', { name: 'Approve specification', exact: true }).click();
-      await page.getByText('SPECIFICATION_CONFLICT', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Write the requirements', exact: true }).click();
+      await page.getByRole('button', { name: 'Approve the requirements', exact: true }).click();
+      await page.getByText(/refused this step \(SPECIFICATION_CONFLICT\)/).waitFor();
       assert.equal(writes.filter((x) => x.suffix === '/interview/approval').length, 1);
-      await page.getByRole('button', { name: 'Approve specification', exact: true }).click();
+      await page.getByRole('button', { name: 'Approve the requirements', exact: true }).click();
       await page.waitForURL('**#project=' + A + '&view=planning');
-      await page
-        .getByRole('heading', { name: 'Architecture & implementation plan', exact: true })
-        .waitFor();
       const decisionRail = page.getByRole('navigation', { name: 'Planning decisions' });
       assert.equal(
         await page
           .locator('#review-plan button')
-          .filter({ hasText: 'Generate implementation plan' })
+          .filter({ hasText: 'Write the plan' })
           .isDisabled(),
         true,
       );
       assert.equal(await page.locator('#review-plan').isVisible(), false);
       for (const topic of ['technology-stack', 'architecture-style']) {
         const section = page.locator('#review-' + topic);
-        await section.getByRole('button', { name: 'Request recommendation', exact: true }).click();
+        await section
+          .getByRole('button', { name: 'Ask for a recommendation', exact: true })
+          .click();
         const recommended = section.locator('.journey-recommended-option');
         await recommended.waitFor();
         assert.equal(await recommended.getByRole('radio').isChecked(), true);
@@ -781,18 +781,18 @@ test(
         const beforeChoice = writes.length;
         await section.getByText('Other options (1)', { exact: true }).click();
         await alternative.check();
-        await section.getByText(/Approve Second option at exact revision/).waitFor();
+        await section.getByRole('button', { name: 'Approve: Second option' }).waitFor();
         await recommended.getByRole('radio').check();
         assert.equal(writes.length, beforeChoice);
         // Deliberate inspection does not submit or replace the current choice.
         await decisionRail.locator('[data-decision-id="specification"]').click();
         await page.locator('#review-specification').waitFor();
         assert.equal(await section.isVisible(), false);
-        await page.getByRole('button', { name: 'Return to current decision', exact: true }).click();
+        await page.getByRole('button', { name: 'Go to the current step', exact: true }).click();
         await recommended.waitFor();
         assert.equal(await recommended.getByRole('radio').isChecked(), true);
         assert.equal(writes.length, beforeChoice);
-        await section.getByRole('button', { name: 'Approve architecture choice' }).click();
+        await section.getByRole('button', { name: 'Approve: First option' }).click();
         await decisionRail
           .locator('[data-decision-id="' + topic + '"]')
           .getByText('Approved', { exact: true })
@@ -802,12 +802,10 @@ test(
           .waitFor();
         assert.equal(await section.isVisible(), false);
       }
-      await page.getByRole('button', { name: 'Generate implementation plan' }).click();
-      await page.getByRole('button', { name: 'Approve implementation plan' }).click();
+      await page.getByRole('button', { name: 'Write the plan', exact: true }).click();
+      await page.getByRole('button', { name: 'Approve the plan' }).click();
       await page.waitForURL('**#project=' + A + '&view=engineering');
-      await page
-        .getByRole('button', { name: 'Start source-only engineering', exact: true })
-        .waitFor();
+      await page.getByRole('button', { name: 'Write the code', exact: true }).waitFor();
       assert.equal(writes.filter((w) => w.suffix === '/engineering-runs').length, 0);
       assert.equal(plan.status, 'Approved');
       assert.deepEqual(unexpected, []);
@@ -1306,11 +1304,12 @@ test(
       await planned.getByText('Source present', { exact: true }).waitFor();
       assert.equal(writes.length, 0);
       await plannedFloor.getByRole('button', { name: 'Engineering controls' }).click();
-      await main
-        .getByRole('button', { name: 'Start source-only engineering', exact: true })
-        .click();
-      assert.equal(writes.length, 0);
-      await main.getByRole('button', { name: 'Confirm start', exact: true }).click();
+      await main.getByRole('button', { name: 'Write the code', exact: true }).click();
+      const step = main.getByRole('region', { name: 'Next step' });
+      await step
+        .getByRole('heading', { name: 'The Software Engineer is writing the code' })
+        .waitFor();
+      await step.getByRole('button', { name: 'Watch the team at work' }).click();
       await page.waitForURL('**#project=' + A + '&view=floor');
       const floor = main.getByRole('region', { name: 'Engineering Floor' });
       await floor.locator('.ef-station').last().waitFor();
@@ -1383,16 +1382,14 @@ test(
       await inspected.getByText(run1, { exact: true }).waitFor();
       assert.equal(writes.length, 1);
       await floor.getByRole('button', { name: 'Engineering controls' }).click();
-      await main.getByText('Current work · Running', { exact: true }).waitFor();
-      await main.getByText('Inspect engineering board', { exact: true }).click();
-      await main.getByText(/Recorded assignment: SoftwareEngineer/).waitFor();
-      await main.getByRole('button', { name: 'Stop engineering run' }).click();
-      await main.getByRole('button', { name: 'Confirm stop', exact: true }).click();
-      await main.getByText('Current work · Interrupted', { exact: true }).waitFor();
-      await main.getByText('Other engineering operations', { exact: true }).click();
-      await main.getByRole('button', { name: 'Start new source-only run' }).click();
-      await main.getByRole('button', { name: 'Confirm start', exact: true }).click();
-      await page.waitForURL('**#project=' + A + '&view=floor');
+      await main.locator('.engineering-workroom .quality-details > summary').click();
+      await main.getByText(/Given to: SoftwareEngineer/).waitFor();
+      await step.getByRole('button', { name: 'Stop writing' }).click();
+      await step.getByRole('heading', { name: 'Writing stopped. Start again?' }).waitFor();
+      await step.getByRole('button', { name: 'Write the code', exact: true }).click();
+      await step.getByRole('heading', { name: 'The code is written' }).waitFor();
+      await page.getByRole('button', { name: 'Resources', exact: true }).click();
+      await page.getByRole('button', { name: 'Engineering Floor', exact: true }).click();
       await inspected.getByText(run1, { exact: true }).waitFor();
       const beforeInspect = writes.length;
       await work.getByRole('button', { name: 'Implement tool Source saved' }).click();
@@ -1416,13 +1413,12 @@ test(
         .getByRole('region', { name: 'Engineering Floor' })
         .getByRole('button', { name: 'Engineering controls' })
         .click();
-      await main.getByText('Current work · Generated', { exact: true }).waitFor();
-      await main.getByText('Source was saved for independent review.', { exact: true }).waitFor();
+      await step.getByRole('heading', { name: 'The code is written' }).waitFor();
       assert.equal(
         new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'),
         'engineering',
       );
-      await main.getByRole('button', { name: 'Inspect source and quality' }).click();
+      await main.getByRole('button', { name: 'Go to Quality & Delivery', exact: true }).click();
       // Everything but the current step and the two reviews now sits in one closed fold.
       const details = main.locator('#quality-details > summary');
       await details.waitFor();
@@ -1522,10 +1518,12 @@ test(
       };
       await page.route('**/api/projects/**', slowReads);
       await page.evaluate(() => {
-        const card = document.querySelector('.quality-next');
+        const card = document.querySelector('[data-page="quality"] .quality-next');
         window.shownSteps = new Set([card.querySelector('h3').textContent]);
         window.stepWatch = new MutationObserver(() =>
-          window.shownSteps.add(document.querySelector('.quality-next h3').textContent),
+          window.shownSteps.add(
+            document.querySelector('[data-page="quality"] .quality-next h3').textContent,
+          ),
         );
         window.stepWatch.observe(card, { childList: true, subtree: true, characterData: true });
       });
@@ -1800,30 +1798,23 @@ test(
       });
       await page.goto(url + '#project=' + A + '&view=conversation');
       await page.getByRole('button', { name: 'Team', exact: true }).click();
-      await page.getByText('Advanced coordination controls', { exact: true }).click();
       const panel = page.getByRole('region', { name: 'Engineering coordination' });
-      await panel.getByText('Coordinate planning proposals', { exact: true }).click();
+      await panel.getByRole('heading', { name: 'You start every step yourself' }).waitFor();
       assert.equal(writes.length, 0);
-      await panel.getByRole('button', { name: 'Preview planning authority' }).click();
-      await panel.getByRole('button', { name: 'Approve coordination grant' }).waitFor();
+      await panel.getByRole('button', { name: 'Show what I would allow' }).click();
+      await panel.getByRole('button', { name: 'Allow this' }).waitFor();
       await page.waitForFunction(() => {
         const buttons = [...document.querySelectorAll('main button.primary:not(:disabled)')].filter(
           (b) => b.getClientRects().length,
         );
-        return (
-          buttons.length === 1 && buttons[0].textContent?.includes('Approve coordination grant')
-        );
+        return buttons.length === 1 && buttons[0].textContent?.includes('Allow this');
       });
       assert.equal(writes.length, 1);
-      await panel.getByRole('button', { name: 'Approve coordination grant' }).click();
-      await panel
-        .getByText('No active job in saved coordination readback', { exact: false })
-        .waitFor();
+      await panel.getByRole('button', { name: 'Allow this' }).click();
+      await panel.getByRole('heading', { name: 'The team goes on by itself' }).waitFor();
       assert.equal(writes.length, 2);
-      await panel.getByRole('button', { name: 'Stop coordination', exact: true }).click();
-      assert.equal(writes.length, 2);
-      await panel.getByRole('button', { name: 'Confirm stop coordination' }).click();
-      await panel.getByText('Owner stopped this grant. Saved evidence is retained.').waitFor();
+      await panel.getByRole('button', { name: 'Stop the team', exact: true }).click();
+      await panel.getByText('You stopped the team. Everything that was saved is kept.').waitFor();
       assert.deepEqual(
         writes.map((x) => x.suffix),
         ['/coordination/preview', '/coordination/approve', '/coordination/revoke'],

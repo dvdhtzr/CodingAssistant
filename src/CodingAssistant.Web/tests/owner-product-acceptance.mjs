@@ -145,10 +145,10 @@ try {
   report.projectIsolation = true;
   const url = '/api/projects/' + a;
   step('discovery and saved conversation');
-  await button('Begin discovery').waitFor();
+  await button('Start the questions').waitFor();
   assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'), 'journey');
   report.guidedSavedProjectLanding = true;
-  await journeyClick(button('Begin discovery'), 'Begin discovery', 'inference-request');
+  await journeyClick(button('Start the questions'), 'Start the questions', 'inference-request');
   const composer = main.locator('.answer-composer');
   await composer.waitFor();
   await composer.getByLabel('First option', { exact: true }).check();
@@ -178,8 +178,8 @@ try {
       .waitFor();
     await composer.locator('textarea').fill(answers[i % answers.length]);
     await journeyClick(
-      button(interview.nextTurnIsFinalAnswer ? 'Save final answer' : 'Send answer'),
-      interview.nextTurnIsFinalAnswer ? 'Save final answer' : 'Send answer',
+      button(interview.nextTurnIsFinalAnswer ? 'Send last answer' : 'Send answer'),
+      interview.nextTurnIsFinalAnswer ? 'Send last answer' : 'Send answer',
       'owner-answer',
     );
   }
@@ -192,16 +192,22 @@ try {
   }
   assert.equal(interview.readyForSpecification, true);
   step('inspect and approve exact specification');
-  await journeyClick(button('Draft specification'), 'Draft specification', 'inference-request');
+  await journeyClick(
+    button('Write the requirements'),
+    'Write the requirements',
+    'inference-request',
+  );
   const drafted = await readUntil(url + '/interview', (v) => v.specification?.status === 'Draft');
-  await main.getByText('Exact specification binding', { exact: true }).click();
+  await main.getByText('Show exactly what this click approves', { exact: true }).click();
   await main.getByText(drafted.specification.sha256, { exact: true }).waitFor();
   report.specificationSha256 = drafted.specification.sha256;
-  await journeyClick(button('Approve specification'), 'Approve specification', 'exact-approval');
+  await journeyClick(
+    button('Approve the requirements'),
+    'Approve the requirements',
+    'exact-approval',
+  );
   await page.waitForURL('**#project=' + a + '&view=planning');
-  await main
-    .getByRole('heading', { name: 'Architecture & implementation plan', exact: true })
-    .waitFor();
+  await main.getByRole('navigation', { name: 'Planning decisions' }).waitFor();
   report.directSpecificationContinuation = true;
   assert.equal((await get(url + '/interview')).specification.status, 'Approved');
   report.discoveryAndSpecification = true;
@@ -209,19 +215,19 @@ try {
   for (const topic of ['technology-stack', 'architecture-style']) {
     const card = main.locator('#review-' + topic);
     await journeyClick(
-      button('Request recommendation', card),
-      'Request recommendation: ' + topic,
+      button('Ask for a recommendation', card),
+      'Ask for a recommendation: ' + topic,
       'inference-request',
     );
     const proposed = await readUntil(url + '/architecture-decisions', (v) =>
       v.decisions?.some((d) => d.topic === topic && d.status === 'Proposed'),
     );
     const exact = proposed.decisions.find((d) => d.topic === topic);
-    await card.getByText('Exact proposal binding', { exact: true }).click();
+    await card.getByText('Show exactly what this click approves', { exact: true }).click();
     await card.getByText(exact.proposalSha256, { exact: true }).waitFor();
     await journeyClick(
-      button('Approve architecture choice', card),
-      'Approve architecture choice: ' + topic,
+      card.getByRole('button', { name: /^Approve: / }),
+      'Approve the choice: ' + topic,
       'exact-approval',
     );
     await main
@@ -235,36 +241,26 @@ try {
     assert.equal(await card.isVisible(), false);
   }
   step('implementation plan approval');
-  await journeyClick(
-    button('Generate implementation plan'),
-    'Generate implementation plan',
-    'inference-request',
-  );
+  await journeyClick(button('Write the plan'), 'Write the plan', 'inference-request');
   const proposedPlan = await readUntil(
     url + '/implementation-plan',
     (v) => v.plan?.status === 'Proposed',
   );
-  await main.getByText('Exact plan binding', { exact: true }).click();
+  await main
+    .locator('#review-plan')
+    .getByText('Show exactly what this click approves', { exact: true })
+    .click();
   await main.getByText('Plan: ' + proposedPlan.plan.planSha256, { exact: true }).waitFor();
-  await journeyClick(
-    button('Approve implementation plan'),
-    'Approve implementation plan',
-    'exact-approval',
-  );
+  await journeyClick(button('Approve the plan'), 'Approve the plan', 'exact-approval');
   await page.waitForURL('**#project=' + a + '&view=engineering');
-  await button('Start source-only engineering').waitFor();
+  await button('Write the code').waitFor();
   report.directPlanContinuation = true;
   const plan = (await get(url + '/implementation-plan')).plan;
   assert.equal(plan.status, 'Approved');
   report.planSha256 = plan.planSha256;
   report.approvedPlanning = true;
   step('source-only engineering');
-  await journeyClick(
-    button('Start source-only engineering'),
-    'Start source-only engineering',
-    'authorization-presentation',
-  );
-  await journeyClick(button('Confirm start'), 'Confirm start', 'exact-authorization');
+  await journeyClick(button('Write the code'), 'Write the code', 'exact-authorization');
   const saved = await readUntil(
     url + '/engineering-runs/latest',
     (v) => v.snapshot?.run?.state === 'Generated',
@@ -274,15 +270,10 @@ try {
   assert.ok(file);
   report.fileSha256 = file.sha256;
   assert.equal(createHash('sha256').update(file.content, 'utf8').digest('hex'), file.sha256);
-  await page.waitForURL('**#project=' + a + '&view=floor');
-  const admittedFloor = main.getByRole('region', { name: 'Engineering Floor' });
-  await admittedFloor.locator('.ef-station').last().waitFor();
-  report.directFloorContinuation = true;
-  await admittedFloor.getByRole('button', { name: 'Engineering controls' }).click();
-  await main.getByRole('heading', { name: 'Latest run · Generated', exact: true }).waitFor();
-  await main.getByText('Inspect engineering board', { exact: true }).click();
-  await button('Freeze displayed run').click();
-  await button('Return to live readback').click();
+  await main.getByRole('heading', { name: 'The code is written', exact: true }).waitFor();
+  await button('Look at the tasks').click();
+  await button('Hold this view').click();
+  await button('Show live updates again').click();
   step('source, Atlas and unverified ZIP');
   await nav('Engineering Floor').click();
   const journey = main.getByRole('region', { name: 'Guided engineering journey' });
@@ -450,6 +441,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
   await chooseProject('V9 Browser Isolation');
   await nav('Project overview').click();
+  await main.getByText('Manage this project').click();
   await button('Delete project').click();
   await button('Cancel').click();
   await button('Delete project').click();

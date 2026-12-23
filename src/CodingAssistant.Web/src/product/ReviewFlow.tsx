@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Steps } from './NextStep';
 import { hostChoice } from './coordinationModel';
 import type { Policy } from './engineeringModel';
 import type { Plan } from './planningModel';
@@ -23,38 +24,9 @@ import {
 export const reviewName = (kind: ReviewKind) => (kind === 'lead' ? 'Lead' : 'QA');
 const count = (n: number, word: string) => n + ' ' + word + (n === 1 ? '' : 's');
 
-export function FlowSteps({ stage, repaired }: { stage: FlowStage | null; repaired: boolean }) {
-  return (
-    <ol className="flow-steps" aria-label="Progress">
-      {flowSteps(stage, repaired).map((s) => (
-        <li key={s.name} data-state={s.state} aria-current={s.state === 'Now' ? 'step' : undefined}>
-          <strong>{s.name}</strong> <span>{s.state}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-export type Option = { label: string; note: string; run: () => void; disabled?: boolean };
-/** Everything else the owner can do now, next to the one main button. */
-export function Options({ options }: { options: readonly Option[] }) {
-  if (!options.length) return null;
-  return (
-    <div className="flow-options">
-      <h4>Or do this instead</h4>
-      <ul>
-        {options.map((o) => (
-          <li key={o.label}>
-            <button disabled={o.disabled} onClick={o.run}>
-              {o.label}
-            </button>
-            <span className="muted">{o.note}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
+export const FlowSteps = ({ stage, repaired }: { stage: FlowStage | null; repaired: boolean }) => (
+  <Steps steps={flowSteps(stage, repaired)} />
+);
 
 export function DecidePanel({
   review,

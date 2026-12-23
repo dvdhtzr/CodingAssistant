@@ -58,11 +58,10 @@ import {
   AskPanel,
   DecidePanel,
   FlowSteps,
-  Options,
   RepairPanel,
   reviewName,
-  type Option,
 } from './ReviewFlow';
+import { Options, reveal, type Option } from './NextStep';
 import { readPlan } from './Planning';
 import { HistoricalIssues } from './IssueWorkspace';
 
@@ -555,14 +554,6 @@ export function Quality({
       Refresh saved evidence
     </button>
   );
-  function reveal(id: string) {
-    const target = document.getElementById(id);
-    if (!target) return;
-    for (let e: HTMLElement | null = target; e; e = e.parentElement)
-      if (e instanceof HTMLDetailsElement) e.open = true;
-    target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: 'start' });
-  }
   // The saved state decides the step. The owner can pick another option while nothing is running.
   const choosable =
     !coordinationOwned &&

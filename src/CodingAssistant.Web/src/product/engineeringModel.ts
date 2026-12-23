@@ -130,79 +130,58 @@ export function runView(value: unknown, project: string, expectedRun?: string): 
 export function latestRun(value: unknown, project: string): Run | null {
   return nullable(record(value).snapshot, (v) => runView(v, project));
 }
-export type RunDiagnosis = { title: string; summary: string; nextStep: string };
+/** Why a run stopped, in words. The saved code stays visible in the run details. */
+export type RunDiagnosis = { title: string; summary: string };
 export function runDiagnosis(run: Run): RunDiagnosis | null {
   if (!['Failed', 'Interrupted'].includes(run.run.state)) return null;
   const scopeRejected = run.events.some((event) => /\bWORK_SCOPE\b/.test(event.detail));
   if (scopeRejected)
     return {
-      title: 'The response was outside the approved task scope.',
-      summary:
-        'The Host rejected the adaptive work-scope response before accepting a source change.',
-      nextStep:
-        'Inspect the saved run and its task scope before deciding whether to resume or return to planning.',
+      title: 'The model wanted to work outside the approved task.',
+      summary: 'That answer was refused before it changed any code.',
     };
   const messages: Record<string, RunDiagnosis> = {
     MODEL_OUTPUT_REJECTED: {
-      title: 'The local model response did not satisfy the source contract.',
-      summary: 'No invalid or partial response was promoted to the project source.',
-      nextStep:
-        'Inspect the saved failure before choosing an explicitly eligible resume or a new plan-bound run.',
+      title: 'The local model gave an answer that is not usable code.',
+      summary: 'Nothing of that answer was saved as code.',
     },
     MODEL_OUTPUT_TRUNCATED: {
-      title: 'The local model response ended before a complete source result was received.',
-      summary:
-        'The incomplete response was retained as failure evidence and was not treated as source.',
-      nextStep:
-        'Inspect the saved run before deciding whether the retained prefix is eligible for resume.',
+      title: 'The answer of the local model ended too early.',
+      summary: 'The incomplete answer was not used as code.',
     },
     MODEL_OUTPUT_ABORTED: {
       title: 'The local model kept repeating itself and Ollama stopped the answer.',
-      summary: 'No partial answer was treated as source.',
-      nextStep: 'Inspect the saved run before deciding whether an eligible resume exists.',
+      summary: 'The incomplete answer was not used as code.',
     },
     MODEL_THINKING_ONLY: {
-      title: 'The local model returned no usable source result.',
-      summary: 'The Host received reasoning-only output and saved no source from it.',
-      nextStep: 'Inspect the saved failure; no automatic retry or execution is implied.',
+      title: 'The local model only thought about it and wrote no code.',
+      summary: 'Nothing of that answer was saved as code.',
     },
     STATIC_VALIDATION_FAILED: {
-      title: 'The proposed source failed static validation.',
-      summary: 'The rejected source was not promoted to the saved project source.',
-      nextStep:
-        'Inspect the saved validation outcome and the exact approved plan before taking another action.',
+      title: 'The new code did not pass the automatic checks.',
+      summary: 'The refused code was not saved in the project.',
     },
     SOURCE_SCOPE_CHANGED: {
-      title: 'The source scope no longer matches the approved scope.',
-      summary: 'The Host fenced the change because its exact scope binding changed.',
-      nextStep:
-        'Return to the saved plan and inspect the binding before considering another admission.',
+      title: 'The task no longer matches the approved plan.',
+      summary: 'The change was refused.',
     },
     SOURCE_CHANGED: {
-      title: 'The retained source changed after the run was bound.',
-      summary:
-        'The Host preserved the run but refused to treat the changed source as the same result.',
-      nextStep: 'Inspect the exact source and plan bindings before continuing.',
+      title: 'The saved code changed while the work was running.',
+      summary: 'The work stopped, and what was saved is kept.',
     },
     INFERENCE_QUEUE_TIMEOUT: {
-      title: 'The local model did not finish within the available time.',
-      summary: 'The run stopped without promoting an unverified or incomplete response.',
-      nextStep: 'Inspect the saved run before deciding whether an eligible resume exists.',
+      title: 'The local model did not finish in time.',
+      summary: 'No incomplete answer was used as code.',
     },
     REQUEST_CANCELLED: {
-      title: 'The engineering run was stopped.',
-      summary: 'The Host fenced late writes and retained the saved work and evidence.',
-      nextStep:
-        'Inspect the retained prefix before resuming or starting another explicitly approved run.',
+      title: 'The work was stopped.',
+      summary: 'The finished tasks are saved.',
     },
   };
   return (
     messages[run.run.errorCode ?? ''] ?? {
-      title: `The engineering run ${run.run.state.toLowerCase()}.`,
-      summary: run.run.errorCode
-        ? `Saved failure category: ${run.run.errorCode}.`
-        : 'The Host retained the stopped run without a detailed category.',
-      nextStep: 'Inspect the saved outcome before taking another action.',
+      title: run.run.state === 'Failed' ? 'The work failed.' : 'The work was interrupted.',
+      summary: run.run.errorCode ? `Saved reason: ${run.run.errorCode}.` : 'No reason was saved.',
     }
   );
 }
@@ -243,6 +222,15 @@ export const operations = [
   'ReviewAcceptance',
   'RequestRepair',
 ] as const;
+/** What each team permission lets the team do. A repair still needs the owner's own approval. */
+export const operationLabel: Record<string, string> = {
+  SendMessage: 'Send advice and messages',
+  ScheduleWork: 'Propose the next piece of work',
+  WriteSource: 'Write code in a repair that you authorize separately',
+  ReviewCode: 'Let the Lead review the code',
+  ReviewAcceptance: 'Let QA check the code against the requirements',
+  RequestRepair: 'Propose a repair',
+};
 export type Policy = Omit<S['PolicyView'], 'revision' | 'planRevision' | 'specificationVersion'> & {
   revision: number;
   planRevision: number;

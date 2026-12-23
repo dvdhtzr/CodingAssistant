@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useProjectQuery } from './scope';
 import { useOwnerAction } from './ownerAction';
+import { StepCard, type Option } from './NextStep';
+import { refusal } from './reviewFlowModel';
 import type { ProductClient } from './client';
 import type { JourneyState } from './journeyModel';
 import {
@@ -27,17 +29,17 @@ const pending = (g: Grant) => g.operations.find((o) => liveJobs.includes(o.jobSt
 export const coordinationPending = (g: Grant | null) =>
   !!g && g.state === 'Approved' && !!pending(g);
 const terminalReasons: Record<string, string> = {
-  OwnerStopped: 'Owner stopped this grant. Saved evidence is retained.',
-  Expired: 'The grant expired. No further work is authorized.',
-  HostRestart: 'The Host restarted. No work is replayed.',
-  ScopeChanged: 'The saved requirements, plan or source changed.',
-  ModelChanged: 'An approved local model identity changed or became unavailable.',
-  ConflictingOperation: 'A competing operation prevented safe continuation.',
-  FailedPredecessor: 'An earlier operation did not succeed.',
+  OwnerStopped: 'You stopped the team. Everything that was saved is kept.',
+  Expired: 'The time you allowed is over. The team does nothing more by itself.',
+  HostRestart: 'The app was restarted. No work is repeated.',
+  ScopeChanged: 'The requirements, the plan or the code changed, so the approval no longer counts.',
+  ModelChanged: 'A local model that you approved changed or is not available.',
+  ConflictingOperation: 'Other work was running at the same time, so the team stopped.',
+  FailedPredecessor: 'An earlier step did not succeed, so the team stopped.',
   UncertainOutcome:
-    'The exact saved outcome could not be established. Inspect the receipts before choosing new work.',
-  BudgetExhausted: 'The one-use operation budget is exhausted.',
-  NeedsOwnerAuthority: 'Further work requires separate owner authority.',
+    'It is not certain how the last step ended. Look at the results before you start new work.',
+  BudgetExhausted: 'The team did everything that you allowed.',
+  NeedsOwnerAuthority: 'The next step needs your own approval.',
 };
 const automaticPlanning = ['draft-specification', 'request-architecture', 'generate-plan'];
 export function coordinationJourney(
@@ -49,7 +51,7 @@ export function coordinationJourney(
     return {
       ...state,
       status: 'uncertain',
-      reason: 'Coordination authority is not yet confirmed. Refresh saved state before dispatch.',
+      reason: 'It is not yet known whether the team may go on by itself.',
       action: 'refresh',
     };
   const grant = activeGrant(status);
@@ -60,7 +62,7 @@ export function coordinationJourney(
       ...state,
       status: 'owner-action',
       role: 'Human owner',
-      reason: 'Review the exact proposed coordination authority before approval or withdrawal.',
+      reason: 'You asked what the team could do by itself. Allow it or decline it under Team.',
       action: null,
     };
   if (grant.state !== 'Approved') return state;
@@ -76,7 +78,7 @@ export function coordinationJourney(
       status: op.jobState === 'Running' ? 'running' : 'queued',
       destination: grant.phase === 'Planning' ? state.destination : 'floor',
       role: roles[op.operation],
-      reason: 'Host coordination: ' + labels[op.operation] + ' · ' + op.jobState + '.',
+      reason: 'The team goes on by itself: ' + labels[op.operation] + ' · ' + op.jobState + '.',
       action: null,
     };
   if (grant.phase === 'SourceAndReview')
@@ -86,16 +88,15 @@ export function coordinationJourney(
       destination: grant.operations.length ? 'floor' : 'engineering',
       role: 'Engineering team',
       reason: grant.operations.length
-        ? 'Waiting for the Host to establish the next durable outcome. No manual dispatch.'
-        : 'Approve the separate exact source-only admission below. No source generation has started.',
+        ? 'The team goes on by itself and waits for the next result.'
+        : 'The team may go on by itself. Writing the code still needs your approval, under Team.',
       action: null,
     };
   if (state.action && automaticPlanning.includes(state.action))
     return {
       ...state,
       status: 'waiting',
-      reason:
-        'Host coordination owns this proposal. Waiting for the durable outcome; no manual dispatch.',
+      reason: 'The team goes on by itself and does this step.',
       action: null,
     };
   return state;
@@ -104,7 +105,7 @@ export function coordinationJourney(
 function GrantDetails({ grant }: { grant: Grant }) {
   return (
     <details className="ef-grant-details">
-      <summary>Exact authority, model pins and saved receipts</summary>
+      <summary>Show the exact fingerprints, models and results</summary>
       <dl className="ef-grant-bindings">
         <dt>Grant</dt>
         <dd className="digest">
@@ -184,8 +185,8 @@ function GrantDetails({ grant }: { grant: Grant }) {
         })}
       </div>
       <p className="muted">
-        Receipt presence is readback, not independent verification. No replay, repair execution,
-        generated-source execution, Knowledge or MCP authority is conferred.
+        A saved result is a record, not proof that the work is good. This approval never runs code,
+        repairs code or repeats work.
       </p>
     </details>
   );
@@ -207,7 +208,6 @@ export function CoordinationPanel({
   const action = useOwnerAction(onBusy, query.reload);
   const [duration, setDuration] = useState(60),
     [source, setSource] = useState<SourcePreview | null>(null);
-  const [stop, setStop] = useState<string | null>(null);
   const current = activeGrant(query.value);
   const latest =
     current ??
@@ -223,7 +223,6 @@ export function CoordinationPanel({
   const preview = async (phase: Phase) => {
     let captured: Grant | null = null;
     setSource(null);
-    setStop(null);
     await action.run(
       async (s) => {
         captured = await action.client.coordinationPreview(
@@ -256,7 +255,6 @@ export function CoordinationPanel({
       )
     ) {
       setSource(null);
-      setStop(null);
     }
   };
   const previewSource = async (g: Grant) => {
@@ -307,196 +305,178 @@ export function CoordinationPanel({
     current.phase === 'SourceAndReview' &&
     current.operations.length === 0;
   const exactPreview = current && matchingSourcePreview(current, source) ? source : null;
+  const running = current?.state === 'Approved';
+  const planning = current ? current.phase === 'Planning' : !sourceEligible;
+  const eligible = sourceEligible || planningEligible;
+  const stop: Option = {
+    label: running ? 'Stop the team' : 'Do not allow it',
+    note: running
+      ? 'Cancels work that is still running. Everything that was saved stays.'
+      : 'You keep starting every step yourself.',
+    disabled,
+    run: () => {
+      if (current) void revoke(current);
+    },
+  };
+  const outcome =
+    latest &&
+    (latest.state === 'Completed'
+      ? latest.phase === 'SourceAndReview'
+        ? latest.operations.some((o) => o.operation.startsWith('Prepare') && o.durableSuccessPair)
+          ? 'The team finished. Repair proposals are ready for your decision under Quality & Delivery.'
+          : 'The team finished writing and reviewing the code. The code has not been run or tested.'
+        : 'The team finished the planning. Writing the code needs its own approval.'
+      : (terminalReasons[latest.stopReason ?? ''] ?? latest.state));
+  const work = planning
+    ? 'write the requirements, recommend how to build it and write the plan'
+    : 'write the code once, let the Lead and QA review it, and prepare repair proposals';
+  const card = !fresh
+    ? { title: 'Reading what the team may do', body: 'One moment.' }
+    : !current
+      ? eligible
+        ? {
+            title: 'You start every step yourself',
+            body: `That is fine, and you can leave it like this. If you want, the team can go on by itself for a while and ${work}. ${
+              planning
+                ? 'You still answer the questions and approve the requirements, the choices and the plan.'
+                : 'You still approve the start, and every repair.'
+            }`,
+          }
+        : {
+            title: 'You start every step yourself',
+            body: 'There is nothing at this point that the team could do by itself.',
+          }
+      : current.state === 'Proposed'
+        ? {
+            title: 'Let the team go on by itself?',
+            body: `Until ${new Date(current.expiresUtc).toLocaleString()} the team may do each of these at most once:`,
+          }
+        : pendingOp
+          ? {
+              title: `The ${roles[pendingOp.operation]} is working`,
+              body: `${labels[pendingOp.operation]} · ${pendingOp.jobState}. You do not have to do anything now.`,
+            }
+          : sourceConfirmation
+            ? {
+                title: 'Let the team write the code?',
+                body: 'You allowed the team to go on by itself. Writing the code still needs your approval.',
+              }
+            : {
+                title: 'The team goes on by itself',
+                body: `No work is running at this moment. The team goes on when the next step is ready, or waits for your decision. This ends ${new Date(current.expiresUtc).toLocaleString()}.`,
+              };
   return (
     <section
-      className="ef-coordination"
+      className="quality ef-coordination"
       aria-label="Engineering coordination"
       id="journey-coordination"
       tabIndex={-1}
     >
-      <div className="ef-head">
-        <h3>Team coordination</h3>
-        <span className="muted">
-          {fresh ? (current?.state ?? 'No active grant') : 'Reading saved authority'}
-        </span>
-      </div>
       {query.error && (
         <p role="alert" className="error">
-          Authority readback unavailable. Refresh before dispatch.{' '}
+          What the team may do could not be read. Nothing can be started until it is.{' '}
           <button onClick={query.reload}>Refresh</button>
         </p>
       )}
       {action.error && (
         <p role="alert" className="error">
-          {action.error}
+          {refusal(action.error)}
         </p>
       )}
       {action.uncertain && (
         <p role="status">
-          Use Reconcile saved operation above before any new decision. No automatic retry.
+          It is not certain what happened to your last click. Check it on the Overview first.
         </p>
       )}
-      {fresh && !current && (
-        <>
-          <p className="muted">
-            Optional bounded automation. Existing projects remain manual until an exact grant is
-            approved.
-          </p>
-          {latest && (
-            <>
-              <p role="status">
-                {latest.state === 'Completed'
-                  ? latest.phase === 'SourceAndReview'
-                    ? latest.operations.some(
-                        (o) => o.operation.startsWith('Prepare') && o.durableSuccessPair,
-                      )
-                      ? 'Repair proposals prepared. Review findings and authorize any repair separately.'
-                      : 'Source preparation completed; independent testing remains required.'
-                    : 'Planning coordination completed. Source approval is separate.'
-                  : (terminalReasons[latest.stopReason ?? ''] ?? latest.state)}
+      <StepCard
+        eyebrow={current ? 'Your approval' : 'Optional'}
+        title={card.title}
+        body={card.body}
+        options={current ? [stop] : []}
+      >
+        {fresh && !current && (
+          <>
+            {outcome && (
+              <p className="flow-advice" role="status">
+                {outcome}
               </p>
-              <GrantDetails grant={latest} />
-            </>
-          )}
-          {(sourceEligible || planningEligible) && (
-            <details>
-              <summary>
-                {sourceEligible
-                  ? 'Coordinate source and independent reviews'
-                  : 'Coordinate planning proposals'}
-              </summary>
-              <p>
-                {sourceEligible
-                  ? 'One confirmed source-only run, independent Lead and QA reviews, and grounded repair proposals.'
-                  : 'Prepare missing requirements, architecture recommendations and plan, one at a time. Your answers and exact approvals remain required.'}
-              </p>
-              <label>
-                Grant lifetime
-                <select
-                  value={duration}
+            )}
+            {eligible && (
+              <div className="button-row">
+                <button
                   disabled={disabled}
-                  onChange={(e) => setDuration(Number(e.target.value))}
+                  onClick={() => void preview(sourceEligible ? 'SourceAndReview' : 'Planning')}
                 >
-                  {[15, 30, 60, 120, 240, 1440].map((n) => (
-                    <option value={n} key={n}>
-                      {n === 1440 ? '24 hours' : n + ' minutes'}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                disabled={disabled}
-                onClick={() => void preview(sourceEligible ? 'SourceAndReview' : 'Planning')}
-              >
-                Preview {sourceEligible ? 'source and review' : 'planning'} authority
-              </button>
-            </details>
-          )}
-        </>
-      )}
-      {current && (
-        <>
-          <p>
-            {current.phase === 'Planning'
-              ? 'Planning proposals only'
-              : 'Source and independent static reviews only'}{' '}
-            · Expires {new Date(current.expiresUtc).toLocaleString()}
-          </p>
-          {current.state === 'Proposed' && (
-            <>
-              <p>
-                Review the exact scope before approval.{' '}
-                {current.phase === 'Planning'
-                  ? 'Requirements, architecture choices and plan still need your approval.'
-                  : 'Source generation will still need its own exact confirmation.'}
-              </p>
-              <ul className="ef-grant-budget">
-                {current.allowedOperations.map((o) => (
-                  <li key={o}>{labels[o]} · at most once</li>
-                ))}
-              </ul>
-              <GrantDetails grant={current} />
-              <button className="primary" disabled={disabled} onClick={() => void approve(current)}>
-                Approve coordination grant
-              </button>
-            </>
-          )}
-          {current.state === 'Approved' && (
-            <>
-              <p role="status">
-                {pendingOp
-                  ? roles[pendingOp.operation] +
-                    ' · ' +
-                    labels[pendingOp.operation] +
-                    ' · ' +
-                    pendingOp.jobState
-                  : sourceConfirmation
-                    ? 'Waiting for separate source-only confirmation.'
-                    : 'No active job in saved coordination readback; awaiting the next eligible Host transition or owner decision.'}
-              </p>
-              <p className="muted">
-                {current.allowedOperations.length - current.operations.length} unused conditional
-                operation slots. No generated source execution.
-              </p>
-              {sourceConfirmation &&
-                (!exactPreview ? (
-                  <button
-                    className="primary"
+                  Show what I would allow
+                </button>
+                <label className="choice-row">
+                  for at most
+                  <select
+                    aria-label="How long the team may go on"
+                    value={duration}
                     disabled={disabled}
-                    onClick={() => void previewSource(current)}
+                    onChange={(e) => setDuration(Number(e.target.value))}
                   >
-                    Review exact source admission
-                  </button>
-                ) : (
-                  <div className="confirmation">
-                    <p>
-                      Generate source for approved plan r{exactPreview.planRevision}, then perform
-                      independent static reviews? No build, tests or repair writes are authorized.
-                    </p>
-                    <p className="digest">
-                      Plan {exactPreview.planSha256}
-                      <br />
-                      Admission {exactPreview.admissionSha256}
-                    </p>
-                    <button
-                      className="primary"
-                      disabled={disabled}
-                      onClick={() => void confirmSource(current, exactPreview)}
-                    >
-                      Confirm source-only generation
-                    </button>
-                    <button disabled={action.busy} onClick={() => setSource(null)}>
-                      Cancel confirmation
-                    </button>
-                  </div>
-                ))}
-              <GrantDetails grant={current} />
-            </>
-          )}
-          {stop === current.bindingSha256 ? (
-            <div className="confirmation">
-              <p>
-                Stop this exact grant and cancel outstanding work? Saved artifacts remain; no
-                automatic replay.
-              </p>
-              <button className="danger" disabled={disabled} onClick={() => void revoke(current)}>
-                Confirm stop coordination
-              </button>
-              <button disabled={action.busy} onClick={() => setStop(null)}>
-                Keep grant
-              </button>
-            </div>
-          ) : (
-            <button
-              className="danger"
-              disabled={disabled}
-              onClick={() => setStop(current.bindingSha256)}
-            >
-              Stop coordination
+                    {[15, 30, 60, 120, 240, 1440].map((n) => (
+                      <option value={n} key={n}>
+                        {n === 1440 ? '24 hours' : n + ' minutes'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+          </>
+        )}
+        {current?.state === 'Proposed' && (
+          <>
+            <ul>
+              {current.allowedOperations.map((o) => (
+                <li key={o}>{labels[o]}</li>
+              ))}
+            </ul>
+            <p>
+              {planning
+                ? 'You still approve the requirements, the choices and the plan yourself.'
+                : 'You still approve the start of the writing, and every repair. No code is run.'}
+            </p>
+            <button className="primary" disabled={disabled} onClick={() => void approve(current)}>
+              Allow this
             </button>
-          )}
-        </>
-      )}
+          </>
+        )}
+        {sourceConfirmation &&
+          (!exactPreview ? (
+            <button
+              className="primary"
+              disabled={disabled}
+              onClick={() => void previewSource(current)}
+            >
+              Show what will be written
+            </button>
+          ) : (
+            <>
+              <p>
+                The Software Engineer writes the code for the approved plan, revision{' '}
+                {exactPreview.planRevision}. Then the Lead and QA review it. Nothing is run, and no
+                repair is made.
+              </p>
+              <button
+                className="primary"
+                disabled={disabled}
+                onClick={() => void confirmSource(current, exactPreview)}
+              >
+                Write the code
+              </button>
+              <details>
+                <summary>Show exactly what this click approves</summary>
+                <p className="digest">Plan: {exactPreview.planSha256}</p>
+                <p className="digest">Start: {exactPreview.admissionSha256}</p>
+              </details>
+            </>
+          ))}
+        {fresh && latest && <GrantDetails grant={latest} />}
+      </StepCard>
     </section>
   );
 }

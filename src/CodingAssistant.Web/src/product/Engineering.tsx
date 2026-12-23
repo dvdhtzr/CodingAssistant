@@ -1,5 +1,5 @@
 import type { JourneyState } from './journeyModel';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, type ReactNode } from 'react';
 import { type ProductClient } from './client';
 import { useProjectQuery } from './scope';
 import { useOwnerAction } from './ownerAction';
@@ -12,11 +12,14 @@ import {
   matchingAssignment,
   policyView,
   nullable,
-  runDiagnosis,
   type Run,
 } from './engineeringModel';
 import { record, type Plan } from './planningModel';
-import { DelegationAndCollaboration } from './TeamAuthorization';
+import { DelegationAndCollaboration, readSession } from './TeamAuthorization';
+import { engineeringStep, taskState, written } from './engineeringStep';
+import { StepCard, reveal, type Option } from './NextStep';
+import { closeSession } from './repairActions';
+import { refusal } from './reviewFlowModel';
 import { captureTask, planForRun, type TaskInspection } from './floorModel';
 
 export const readRun = async (c: ProductClient, p: string, s: AbortSignal) =>
@@ -52,19 +55,19 @@ function MessageHistory({ run, agent }: { run: Run; agent: boolean }) {
   const visible = q.value?.filter((m) => !onlyRun || m.runId === run.run.id) ?? [];
   return (
     <section className="next-step">
-      <h3>{agent ? 'Agent communications' : 'Engineering assignment history'}</h3>
+      <h3>{agent ? 'Messages between the team members' : 'Which task went to whom'}</h3>
       <p className="muted">
         {agent
-          ? 'Saved proposals carry no dispatch or write authority.'
-          : 'Saved assignment and completion metadata; no invented message text.'}
+          ? 'These are saved proposals. They start nothing by themselves.'
+          : 'What was handed out, and when it was finished.'}
       </p>
       <label className="choice-row">
         <input type="checkbox" checked={onlyRun} onChange={(e) => setOnlyRun(e.target.checked)} />
-        Current displayed run only
+        Only for the code on this page
       </label>
       {q.error && <p role="alert">{q.error}</p>}
-      {q.loading && <p role="status">Reading saved messages…</p>}
-      {!visible.length && q.value && <p>No matching messages in this page.</p>}
+      {q.loading && <p role="status">Reading the saved messages…</p>}
+      {!visible.length && q.value && <p>Nothing here.</p>}
       {visible.map((m) => (
         <details key={m.sequence}>
           <summary>
@@ -87,19 +90,17 @@ function MessageHistory({ run, agent }: { run: Run; agent: boolean }) {
       ))}
       <div className="button-row">
         <button disabled={q.loading || after === 0} onClick={() => setAfter(0)}>
-          First page
+          Back to the first ones
         </button>
         <button
           disabled={q.loading || !!q.error || !q.value?.length}
           onClick={() => setAfter(q.value!.at(-1)!.sequence)}
         >
-          Read next page
+          Show the next ones
         </button>
         <button onClick={q.reload}>Refresh</button>
       </div>
-      <p className="muted">
-        Cursor: {after}. A bounded page is not proof of complete conversation history.
-      </p>
+      <p className="muted">This shows one part of the list at a time, from number {after + 1}.</p>
     </section>
   );
 }
@@ -123,21 +124,24 @@ function TaskBoard({
   return (
     <section className="next-step">
       <div className="section-heading">
-        <h3>Engineering board</h3>
+        <h3>Task board</h3>
         <button onClick={() => setFreeze((old) => (old ? null : run))}>
-          {freeze ? 'Return to live readback' : 'Freeze displayed run'}
+          {freeze ? 'Show live updates again' : 'Hold this view'}
         </button>
       </div>
       {freeze && (
         <p className="muted">
-          Frozen browser snapshot at {freeze.run.updatedUtc}. This does not stop Host work.
+          This is how it was at {new Date(freeze.run.updatedUtc).toLocaleString()}. The work itself
+          goes on.
         </p>
       )}
-      {!linked && <p className="error">Run is not bound to the current approved plan.</p>}
+      {!linked && (
+        <p className="error">This code was written for another plan than the approved one.</p>
+      )}
       <div className="task-board">
         {['Pending', 'Running', 'Completed', 'Failed', 'Interrupted'].map((state) => (
           <section className="task-column" key={state}>
-            <h4>{state}</h4>
+            <h4>{taskState(state)}</h4>
             {displayed.tasks
               .filter((t) => t.state === state)
               .map((task) => {
@@ -172,10 +176,10 @@ function TaskBoard({
                     </small>
                     {assignment ? (
                       <p className="muted">
-                        Recorded assignment: {assignment.toAgent} · #{assignment.sequence}
+                        Given to: {assignment.toAgent} · #{assignment.sequence}
                       </p>
                     ) : (
-                      <p className="muted">Assignment not in displayed evidence.</p>
+                      <p className="muted">No assignment on this page.</p>
                     )}
                     {item && (
                       <p className="muted">Depends on: {item.dependsOn.join(', ') || 'None'}</p>
@@ -199,40 +203,68 @@ function TaskBoard({
         ))}
       </div>
       {q.error && (
-        <p role="alert">Assignment readback unavailable. Task states are still saved run data.</p>
+        <p role="alert">The assignments could not be read. The task states are correct.</p>
       )}
-      <p className="muted">Completed means source work saved, not tests passed.</p>
+      <p className="muted">Written means that the code is saved. It has not been tested.</p>
     </section>
+  );
+}
+
+function TaskProgress({ run }: { run: Run }) {
+  return (
+    <>
+      <p role="status">
+        <strong>
+          {written(run)} of {run.tasks.length} tasks written
+        </strong>
+      </p>
+      <ol className="step-tasks">
+        {run.tasks.map((t) => (
+          <li key={t.id} data-state={t.state}>
+            {t.title} <span className="muted">· {taskState(t.state)}</span>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
 export function Engineering({
   journey,
+  shownJourney,
   onBusy,
   onQuality,
   onPlanning,
+  onTeam,
+  onFloor,
   onKnowledge,
-  onAdmitted,
   onInspectTask,
   manualDispatchBlocked = false,
+  coordinationOwned = false,
 }: {
   onInspectTask?: (snapshot: TaskInspection) => void;
   manualDispatchBlocked?: boolean;
+  /** An approved coordination controls the work, so the owner starts nothing by hand here. */
+  coordinationOwned?: boolean;
   journey: JourneyState;
+  /** The last settled journey, for wording only. */
+  shownJourney: JourneyState;
   onBusy: (busy: boolean) => void;
   onQuality: () => void;
   onPlanning: () => void;
+  onTeam: () => void;
+  onFloor: () => void;
   onKnowledge?: () => void;
-  onAdmitted: () => void;
 }) {
   const latest = useProjectQuery('latest-run', readRun),
-    planning = useProjectQuery('implementation-plan', readPlan);
-  const [confirm, setConfirm] = useState<{ kind: 'start' | 'resume' | 'stop'; key: string } | null>(
-    null,
-  );
+    planning = useProjectQuery('implementation-plan', readPlan),
+    talk = useProjectQuery('collaboration', readSession);
+  // Writing everything again is a separate step. It counts only for the run that was on screen.
+  const [again, setAgain] = useState<string | null>(null);
   const action = useOwnerAction(onBusy, () => {
     latest.reload();
     planning.reload();
+    talk.reload();
   });
   const readback = (s: AbortSignal) =>
     Promise.all([
@@ -241,7 +273,6 @@ export function Engineering({
     ]);
   const run = latest.value,
     plan = planning.value?.plan ?? null;
-  const diagnosis = run ? runDiagnosis(run) : null;
   const readError = latest.error || planning.error;
   const disabled =
     latest.loading || planning.loading || !!readError || action.busy || action.uncertain;
@@ -252,258 +283,303 @@ export function Engineering({
     planning.value?.architecture.readyForSourceGeneration === true &&
     planning.value.architecture.architectureSha256 === plan.architectureSha256;
   const active = run?.run.state === 'Running';
-  function key(kind: 'start' | 'resume' | 'stop') {
-    return kind === 'stop'
-      ? (run?.run.id ?? '')
-      : (plan?.planSha256 ?? '') + ':' + (run?.run.id ?? 'none') + ':' + (run?.run.state ?? 'none');
+  // While the project is read again the last known step stays in place, but it starts nothing.
+  const settled = !['waiting', 'uncertain'].includes(journey.status);
+  const canWrite = settled && !disabled && !manualDispatchBlocked && approved && !active;
+  // No saved run is an answer too, so only the first read counts as reading.
+  const reading = (!latest.value && latest.loading && !latest.last) || !planning.value;
+  const unread = readError && !planning.value;
+  const step = unread
+    ? {
+        target: 'refresh' as const,
+        title: 'Refresh the saved state',
+        body: 'The saved plan or code could not be read.',
+      }
+    : reading
+      ? { target: null, title: 'Reading the saved project', body: 'One moment.' }
+      : engineeringStep(shownJourney, run, plan, approved, coordinationOwned);
+  const restart =
+    !!again && again === run?.run.id && ['quality', 'resume'].includes(step.target ?? '');
+
+  function stop() {
+    if (disabled || !active || !run) return;
+    const runId = run.run.id;
+    void action.run(
+      async (s) =>
+        runView(
+          await action.client.engineering('V9CancelEngineering', action.projectId, s, {
+            path: { runId },
+          }),
+          action.projectId,
+          runId,
+        ),
+      readback,
+    );
   }
-  function request(kind: 'start' | 'resume' | 'stop') {
-    setConfirm({ kind, key: key(kind) });
+  function write(resume: boolean) {
+    if (!canWrite || !plan || (resume && !resumable(run, plan))) return;
+    const exact = plan;
+    const resumeRunId = resume ? run!.run.id : null;
+    let admitted: string | null = null;
+    setAgain(null);
+    void action.run(
+      async (s) => {
+        const saved = runView(
+          await action.client.engineering('V9StartEngineering', action.projectId, s, {
+            body: {
+              planRevision: exact.revision,
+              planSha256: exact.planSha256,
+              resumeRunId,
+            },
+          }),
+          action.projectId,
+        );
+        admitted = saved.run.id;
+      },
+      readback,
+      ([fresh, freshPlanning]) =>
+        !!admitted &&
+        !!fresh &&
+        fresh.run.id === admitted &&
+        fresh.run.planSha256 === exact.planSha256 &&
+        fresh.run.planRevision === exact.revision &&
+        boundRun(fresh, freshPlanning.plan),
+    );
   }
-  function dispatch() {
-    if (
-      disabled ||
-      !confirm ||
-      confirm.key !== key(confirm.kind) ||
-      (manualDispatchBlocked && confirm.kind !== 'stop')
-    )
-      return;
-    const kind = confirm.kind;
-    setConfirm(null);
-    if (kind === 'stop' && active && run)
-      void action.run(
-        async (s) =>
-          runView(
-            await action.client.engineering('V9CancelEngineering', action.projectId, s, {
-              path: { runId: run.run.id },
-            }),
-            action.projectId,
-            run.run.id,
-          ),
-        readback,
-      );
-    if (
-      kind !== 'stop' &&
-      approved &&
-      plan &&
-      !active &&
-      (kind === 'start' || resumable(run, plan))
-    ) {
-      let admitted: string | null = null;
-      void action
-        .run(
-          async (s) => {
-            const saved = runView(
-              await action.client.engineering('V9StartEngineering', action.projectId, s, {
-                body: {
-                  planRevision: plan.revision,
-                  planSha256: plan.planSha256,
-                  resumeRunId: kind === 'resume' ? run!.run.id : null,
-                },
-              }),
-              action.projectId,
-            );
-            admitted = saved.run.id;
-            return saved;
-          },
-          readback,
-          ([fresh, freshPlanning]) =>
-            !!admitted &&
-            !!fresh &&
-            fresh.run.id === admitted &&
-            fresh.run.planSha256 === plan.planSha256 &&
-            fresh.run.planRevision === plan.revision &&
-            boundRun(fresh, freshPlanning.plan),
-        )
-        .then((saved) => {
-          if (saved) onAdmitted();
-        });
-    }
-  }
-  return (
-    <section className="engineering-workroom">
-      <div className="section-heading">
-        <h2>Engineering workspace</h2>
-        <button disabled={action.busy} onClick={() => void action.reconcile(readback)}>
-          Refresh saved engineering
-        </button>
-      </div>
-      <p className="muted">
-        Source-only engineering · no generated application is built, run or tested.
+  const refresh = (
+    <button disabled={action.busy} onClick={() => void action.reconcile(readback)}>
+      Refresh saved state
+    </button>
+  );
+  const readPlanOption: Option = {
+    label: 'Read the plan again',
+    note: 'Shows every task and how it will be checked.',
+    run: onPlanning,
+  };
+  const watch: Option = {
+    label: 'Watch the team at work',
+    note: 'Opens the Engineering Floor.',
+    run: onFloor,
+  };
+  const reviews: Option = {
+    label: 'Go to the reviews',
+    note: 'Opens Quality & Delivery.',
+    run: onQuality,
+  };
+  const rewrite: Option = {
+    label: 'Write all the code again',
+    note: 'Starts at the first task. You can still go back.',
+    disabled: !canWrite,
+    run: () => setAgain(run!.run.id),
+  };
+  const knowledge: Option[] = onKnowledge
+    ? [
+        {
+          label: 'Give the engineer background knowledge first',
+          note: 'Optional. It does not change the plan.',
+          run: onKnowledge,
+        },
+      ]
+    : [];
+  const stopOption: Option = {
+    label: 'Stop writing',
+    note: 'The finished tasks stay saved.',
+    disabled,
+    run: stop,
+  };
+  const options: Option[] = restart
+    ? [{ label: 'Go back', note: 'Keep the code as it is.', run: () => setAgain(null) }]
+    : step.target === 'running'
+      ? [stopOption, watch]
+      : step.target === 'start'
+        ? [readPlanOption, ...knowledge]
+        : step.target === 'again'
+          ? [readPlanOption, ...knowledge]
+          : step.target === 'resume'
+            ? [rewrite, readPlanOption]
+            : step.target === 'session'
+              ? [
+                  { ...reviews, note: 'Leaves the talk open.' },
+                  {
+                    label: 'Look at the talk',
+                    note: 'Opens it in the details below.',
+                    run: () => reveal('journey-authorization'),
+                  },
+                ]
+              : step.target === 'quality' && run && !active && !/repair/i.test(run.run.phase)
+                ? [
+                    {
+                      label: 'Look at the tasks',
+                      note: 'Opens the task board in the details below.',
+                      run: () => reveal('engineering-board'),
+                    },
+                    rewrite,
+                  ]
+                : active
+                  ? [watch]
+                  : [];
+  const approves = plan && (
+    <details>
+      <summary>Show exactly what this click approves</summary>
+      <p>
+        One run of the local Software Engineer for the approved plan, revision {plan.revision}. It
+        saves code and runs nothing.
       </p>
+      <p className="digest">Plan: {plan.planSha256}</p>
+      {step.target === 'resume' && !restart && run && (
+        <p className="digest">Goes on from: {run.run.id}</p>
+      )}
+    </details>
+  );
+  return (
+    <section className="quality engineering-workroom">
+      <div className="section-heading">
+        <h2>Engineering</h2>
+        {step.target !== 'refresh' && refresh}
+      </div>
       {readError && (
         <p role="alert" className="error">
-          {readError} New admission disabled.
+          {readError} Nothing can be started until it is read.
         </p>
       )}
       {action.error && (
         <p role="alert" className="error">
-          {action.error}
+          {refusal(action.error)}
         </p>
       )}
-      {action.busy && <p role="status">Waiting for local Host readback…</p>}
-      {approved ? (
-        <p>Current approved plan · revision {plan!.revision}</p>
-      ) : (
-        <div className="next-step">
-          <p>Engineering requires an approved current implementation plan.</p>
-          <button disabled={action.busy} onClick={onPlanning}>
-            Review planning
-          </button>
-        </div>
-      )}
-      {plan && (
-        <details>
-          <summary>Identifiers for this plan</summary>
-          <code className="digest">{plan.planSha256}</code>
-        </details>
-      )}
-      <div className="button-row" id="journey-engineering" tabIndex={-1}>
-        {!manualDispatchBlocked && !run && (
-          <button
-            className={journey.action === 'start-source' ? 'primary' : undefined}
-            disabled={disabled || !approved || active || !!confirm}
-            onClick={() => request('start')}
-          >
-            Start source-only engineering
-          </button>
-        )}
-        {!manualDispatchBlocked && resumable(run, plan) && (
-          <button
-            className={journey.action === 'resume-source' ? 'primary' : undefined}
-            disabled={disabled || !!confirm}
-            onClick={() => request('resume')}
-          >
-            Resume from saved source
-          </button>
-        )}
-        {!manualDispatchBlocked && run && !active && (
-          <details>
-            <summary>Other engineering operations</summary>
-            <p>
-              A new source-only run is distinct from resuming retained work. Inspect saved evidence
-              before choosing this operation.
-            </p>
-            <button
-              disabled={disabled || !approved || active || !!confirm}
-              onClick={() => request('start')}
-            >
-              Start new source-only run
-            </button>
-          </details>
-        )}
-        {active && (
-          <button disabled={disabled || !!confirm} onClick={() => request('stop')}>
-            Stop engineering run
-          </button>
-        )}
-      </div>
-      {confirm && (
-        <div className="confirmation">
-          <p>
-            {confirm.kind === 'stop'
-              ? 'Stop this exact run? The Host will fence late writes.'
-              : confirm.kind === 'resume'
-                ? 'Resume from this exact latest stopped run? The Host validates the retained prefix and source.'
-                : 'Admit a new source-only run using the exact approved plan? This invokes the configured local Software Engineer. It does not permit executing generated source.'}
+      <StepCard
+        id="journey-engineering"
+        eyebrow={restart ? 'Your choice' : 'Next step'}
+        title={restart ? 'Write all the code again?' : step.title}
+        body={
+          restart
+            ? 'The Software Engineer starts at the first task of the approved plan. The code you have stays saved, but it is no longer the current code. The reviews and repairs start again on the new code.'
+            : step.body
+        }
+        options={options}
+      >
+        {!restart && step.why && (
+          <p className="flow-advice" role="status">
+            {step.why}
           </p>
-          <p className="digest">{confirm.key}</p>
+        )}
+        {run && ['running', 'resume'].includes(step.target ?? '') && !restart && (
+          <TaskProgress run={run} />
+        )}
+        {(restart || step.target === 'start' || step.target === 'again') && (
+          <button className="primary" disabled={!canWrite} onClick={() => write(false)}>
+            {restart ? 'Write all the code again' : 'Write the code'}
+          </button>
+        )}
+        {!restart && step.target === 'resume' && (
+          <button className="primary" disabled={!canWrite} onClick={() => write(true)}>
+            Go on writing
+          </button>
+        )}
+        {!restart && step.target === 'plan' && (
+          <button className="primary" disabled={action.busy} onClick={onPlanning}>
+            Go to the plan
+          </button>
+        )}
+        {!restart && step.target === 'team' && (
+          <button className="primary" disabled={action.busy} onClick={onTeam}>
+            Go to Team
+          </button>
+        )}
+        {!restart && step.target === 'quality' && (
+          <button className="primary" disabled={action.busy} onClick={onQuality}>
+            Go to Quality & Delivery
+          </button>
+        )}
+        {!restart && step.target === 'session' && (
           <button
             className="primary"
-            disabled={disabled || confirm.key !== key(confirm.kind)}
-            onClick={dispatch}
+            disabled={!settled || disabled || talk.loading || !!talk.error || !talk.value}
+            onClick={() => {
+              const shown = talk.value;
+              if (shown)
+                void action.run(
+                  (s) => closeSession(action.client, action.projectId, s, shown),
+                  readback,
+                );
+            }}
           >
-            Confirm {confirm.kind}
+            Close the talk
           </button>
-          <button disabled={action.busy} onClick={() => setConfirm(null)}>
-            Cancel
-          </button>
-        </div>
-      )}
-      {!run && !latest.loading && !latest.error && <p>No saved engineering run.</p>}
-      {run && (
-        <>
-          <section
-            className="planning-card engineering-current"
-            aria-label="Current engineering work"
-          >
-            <h3>Current work · {run.run.state}</h3>
-            <p>
-              {run.tasks.filter((task) => task.state === 'Completed').length} of {run.tasks.length}{' '}
-              tasks complete · {run.files.length} retained source files
-            </p>
-            {diagnosis ? (
-              <div className="engineering-diagnosis" role="status">
-                <strong>{diagnosis.title}</strong>
-                <p>{diagnosis.summary}</p>
-                <p>{diagnosis.nextStep}</p>
-              </div>
-            ) : (
+        )}
+        {step.target === 'refresh' && refresh}
+        {(restart || ['start', 'again', 'resume'].includes(step.target ?? '')) && approves}
+      </StepCard>
+      <details className="quality-fold quality-details">
+        <summary>
+          Details <small>Tasks, history, messages and team permissions</small>
+        </summary>
+        {run ? (
+          <>
+            <section id="engineering-board" tabIndex={-1}>
+              <TaskBoard
+                key={run.run.id}
+                run={run}
+                plan={plan}
+                planRead={!planning.loading && !planning.error ? planning.value : null}
+                onInspectTask={onInspectTask}
+              />
+            </section>
+            <details className="quality-fold">
+              <summary>
+                What happened, in order <small>{run.events.length} saved events</small>
+              </summary>
+              {run.events.slice(-100).map((e) => (
+                <article className="message" key={e.sequence}>
+                  <strong>
+                    #{e.sequence} · {e.kind}
+                  </strong>
+                  <p>{e.detail}</p>
+                  <small>{new Date(e.createdUtc).toLocaleString()}</small>
+                </article>
+              ))}
+              {run.events.length > 100 && <p>These are the latest 100 events.</p>}
+            </details>
+            <Fold title="Messages" note="Assignments and proposals between the team members">
+              <MessageHistory key={'engineering-' + run.run.id} run={run} agent={false} />
+              <MessageHistory key={'agents-' + run.run.id} run={run} agent />
+            </Fold>
+            <details className="quality-fold">
+              <summary>
+                Technical details of this run <small>Model, state and fingerprints</small>
+              </summary>
               <p>
-                {run.run.state === 'Generated'
-                  ? 'Source was saved for independent review.'
-                  : 'The local Host is retaining the current run state.'}
+                {run.run.state} · {run.run.phase} · {run.run.model} · last saved{' '}
+                {new Date(run.run.updatedUtc).toLocaleString()}
               </p>
-            )}
-            <p className="muted">Last saved {new Date(run.run.updatedUtc).toLocaleString()}</p>
-            <button onClick={onQuality} disabled={action.busy}>
-              Inspect source and quality
-            </button>
-          </section>
-          <details>
-            <summary>Technical run details</summary>
-            <p>
-              {run.run.phase} · {run.run.model}
-            </p>
-            <p className="digest">Run: {run.run.id}</p>
-            {run.run.errorCode && <p className="digest">Saved category: {run.run.errorCode}</p>}
-          </details>
-          <details>
-            <summary>Inspect engineering board</summary>
-            <TaskBoard
-              key={run.run.id}
-              run={run}
-              plan={plan}
-              planRead={!planning.loading && !planning.error ? planning.value : null}
-              onInspectTask={onInspectTask}
-            />
-          </details>
-          <details>
-            <summary>Run event timeline ({run.events.length})</summary>
-            {run.events.slice(-100).map((e) => (
-              <article className="message" key={e.sequence}>
-                <strong>
-                  #{e.sequence} · {e.kind}
-                </strong>
-                <p>{e.detail}</p>
-                <small>{e.createdUtc}</small>
-              </article>
-            ))}
-            {run.events.length > 100 && <p>Showing the latest 100 recorded events.</p>}
-          </details>
-          <details>
-            <summary>Engineering assignments and agent communications</summary>
-            <MessageHistory key={'engineering-' + run.run.id} run={run} agent={false} />
-            <MessageHistory key={'agents-' + run.run.id} run={run} agent />
-          </details>
-        </>
-      )}
-      <details>
-        <summary>Advanced team authorization, collaboration and work graph</summary>
-        <DelegationAndCollaboration onBusy={onBusy} plan={approved ? plan : null} run={run} />
-      </details>
-      {onKnowledge && !manualDispatchBlocked && (
-        <details>
-          <summary>Implementation references</summary>
-          <p className="muted">
-            Optional saved knowledge can inform implementation without changing the approved plan or
-            granting execution.
-          </p>
-          <button disabled={action.busy} onClick={onKnowledge}>
-            Select Knowledge for implementation
-          </button>
+              <p className="digest">Run: {run.run.id}</p>
+              <p className="digest">Plan: {run.run.planSha256}</p>
+              {run.run.errorCode && <p className="digest">Saved reason: {run.run.errorCode}</p>}
+            </details>
+          </>
+        ) : (
+          <p className="muted">There is no code yet.</p>
+        )}
+        <details className="quality-fold">
+          <summary>
+            What the team may do on its own{' '}
+            <small>Optional. The normal steps do not need it.</small>
+          </summary>
+          <DelegationAndCollaboration onBusy={onBusy} plan={approved ? plan : null} run={run} />
         </details>
-      )}
+      </details>
     </section>
+  );
+}
+/** Reads its content only once it is opened. */
+function Fold({ title, note, children }: { title: string; note: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="quality-fold" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        {title} <small>{note}</small>
+      </summary>
+      {open && children}
+    </details>
   );
 }

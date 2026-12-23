@@ -23,13 +23,7 @@ import {
   coordinationPending,
 } from './CoordinationPanel';
 import { activeGrant } from './coordinationGrantModel';
-import {
-  journeyAnchor,
-  landingDestination,
-  nextActionLabel,
-  stageTitle,
-  statusTitle,
-} from './journeyPresentation';
+import { journeyAnchor, landingDestination } from './journeyPresentation';
 import type { JourneyState } from './journeyModel';
 import { CreateProject, DeleteProject, ResetWorkflow } from './ProjectForms';
 import { Conversation } from './Conversation';
@@ -733,11 +727,12 @@ function ProjectWorkroom({
       {showJourneyGuide && (
         <JourneyGuide
           state={shownJourney}
-          destination={destination}
           activity={activity}
           reload={journey.reload}
           continueTo={continueTo}
           onFloor={() => navigateFrom('floor')}
+          onTeam={() => navigateFrom('team')}
+          onHistory={() => navigateFrom('activity')}
           uncertain={mutationState === 'uncertain'}
           reconciling={recovery.localBusy}
           reconcile={() => void recovery.reconcile((s) => client.project(project.id, s))}
@@ -745,12 +740,12 @@ function ProjectWorkroom({
         />
       )}
       {destination === 'home' && (
-        <Overview
-          project={project}
-          journey={shownJourney}
-          activity={activity}
-          onContinue={() => continueTo(shownJourney)}
-        />
+        <section className="overview" aria-label="Project overview">
+          <div className="overview-lead">
+            <h2>What you asked for</h2>
+            <p className="objective">{project.objective}</p>
+          </div>
+        </section>
       )}
       {!available(destination, features) && (
         <p role="status">
@@ -760,25 +755,14 @@ function ProjectWorkroom({
       {destination === 'team' && (
         <>
           <h2>Team</h2>
-          <p className="muted">
-            The Product Owner is the coordination hub. Spokes do not communicate directly with one
-            another.
-          </p>
+          <CoordinationPanel
+            query={coordination}
+            sourceEligible={sourceEligible}
+            planningEligible={planningEligible}
+            onBusy={onBusy}
+            onFloor={() => navigateFrom('floor')}
+          />
           <TeamPanel />
-          <details className="team-advanced">
-            <summary>Advanced coordination controls</summary>
-            <p className="muted">
-              These controls operate on the existing approved coordination contract. They are
-              secondary to the team roster and recorded evidence.
-            </p>
-            <CoordinationPanel
-              query={coordination}
-              sourceEligible={sourceEligible}
-              planningEligible={planningEligible}
-              onBusy={onBusy}
-              onFloor={() => navigateFrom('floor')}
-            />
-          </details>
           <TeamConversation activity={activity} />
         </>
       )}
@@ -786,8 +770,8 @@ function ProjectWorkroom({
         <>
           <h2>History</h2>
           <p className="muted">
-            Durable workflow records and advanced inspection. These are saved receipts, not peer
-            chat or proof of a verified build.
+            Everything that was saved for this project, newest first. Select a line to see its
+            details.
           </p>
           <ActivityList activity={activity} />
           {features.observatoryEnabled && <ObservationHistory />}
@@ -795,38 +779,40 @@ function ProjectWorkroom({
       )}
       {(destination === 'home' || !enabledDestinations.has(destination)) && (
         <>
-          <p className="muted">Created {new Date(project.createdUtc).toLocaleString()}</p>
-          {!enabledDestinations.has(destination) && <p>That workspace is not yet integrated.</p>}
-          <DeleteProject
-            client={client}
-            project={project}
-            onBusy={onBusy}
-            onDeleted={onDeleted}
-            refreshProjects={refreshProjects}
-            blocked={mutationState !== 'idle'}
-          />
+          {!enabledDestinations.has(destination) && <p>This page is not available yet.</p>}
+          <details className="quality-fold">
+            <summary>
+              Manage this project{' '}
+              <small>Created {new Date(project.createdUtc).toLocaleDateString()}</small>
+            </summary>
+            <DeleteProject
+              client={client}
+              project={project}
+              onBusy={onBusy}
+              onDeleted={onDeleted}
+              refreshProjects={refreshProjects}
+              blocked={mutationState !== 'idle'}
+            />
+          </details>
         </>
       )}
       {['conversation', 'planning'].includes(destination) && (
         <div className="ef-collaborate-heading">
-          <div>
-            <h2>Product Owner</h2>
-            <p className="muted">Requirements discussion, saved proposal, and exact approval</p>
-          </div>
+          <h2>Product Owner</h2>
           <nav aria-label="Product Owner views">
             <button
               aria-current={destination === 'conversation' ? 'page' : undefined}
               disabled={mutationState !== 'idle'}
               onClick={() => navigateFrom('conversation')}
             >
-              Requirements conversation
+              1. Questions and requirements
             </button>
             <button
               aria-current={destination === 'planning' ? 'page' : undefined}
               disabled={mutationState !== 'idle'}
               onClick={() => navigateFrom('planning')}
             >
-              Architecture & plan
+              2. Choices and plan
             </button>
           </nav>
         </div>
@@ -834,7 +820,7 @@ function ProjectWorkroom({
       {(visited.has('conversation') || destination === 'conversation') && (
         <div hidden={destination !== 'conversation'}>
           <Conversation
-            journey={coordinatedState}
+            journey={shownJourney}
             manualDispatchBlocked={!coordinationFresh || planningOwned || sourceOwned}
             coordinationPending={pendingCoordination || sourceOwned}
             onBusy={onBusy}
@@ -853,7 +839,6 @@ function ProjectWorkroom({
       {(visited.has('planning') || destination === 'planning') && (
         <div hidden={destination !== 'planning'}>
           <Planning
-            journey={coordinatedState}
             manualDispatchBlocked={!coordinationFresh || planningOwned || sourceOwned}
             coordinationPending={pendingCoordination || sourceOwned}
             entryRevision={planningEntry}
@@ -865,7 +850,6 @@ function ProjectWorkroom({
             onBusy={onBusy}
             onConversation={() => navigate('conversation')}
             onEngineering={() => navigateFrom('engineering')}
-            onQuality={() => navigate('quality')}
             knowledgeEnabled={knowledgeEnabled}
             onKnowledge={() => openKnowledge('plan/generate')}
           />
@@ -875,9 +859,12 @@ function ProjectWorkroom({
         <div hidden={destination !== 'engineering'}>
           <Engineering
             journey={coordinatedState}
+            shownJourney={shownJourney}
             onInspectTask={(snapshot) => select({ kind: 'task', snapshot })}
             manualDispatchBlocked={!coordinationFresh || sourceOwned || planningOwned}
-            onAdmitted={() => navigateFrom('floor')}
+            coordinationOwned={sourceOwned || planningOwned}
+            onTeam={() => navigate('team')}
+            onFloor={() => navigate('floor')}
             onBusy={onBusy}
             onQuality={() => navigate('quality')}
             onPlanning={() => navigate('planning')}
@@ -898,7 +885,7 @@ function ProjectWorkroom({
         <EmbeddedCapability kind="mcp" onBusy={onBusy} />
       )}
       {(visited.has('quality') || destination === 'quality') && (
-        <div hidden={destination !== 'quality'}>
+        <div data-page="quality" hidden={destination !== 'quality'}>
           <Quality
             journey={coordinatedState}
             shownJourney={shownJourney}
@@ -914,83 +901,6 @@ function ProjectWorkroom({
           />
         </div>
       )}
-    </section>
-  );
-}
-
-function Overview({
-  project,
-  journey,
-  activity,
-  onContinue,
-}: {
-  project: Project;
-  journey: JourneyState;
-  activity: ActivityState;
-  onContinue: () => void;
-}) {
-  const action = nextActionLabel(journey);
-  const blocked = ['blocked', 'failed', 'stopped'].includes(journey.status);
-  return (
-    <section className="overview" aria-label="Project overview">
-      <div className="overview-lead">
-        <p className="eyebrow">Project objective</p>
-        <p className="objective">{project.objective}</p>
-      </div>
-      <div className="overview-grid">
-        <article>
-          <span className="overview-label">Current stage</span>
-          <strong>{stageTitle[journey.stage]}</strong>
-          <small>{statusTitle[journey.status]}</small>
-        </article>
-        <article>
-          <span className="overview-label">Recommended next action</span>
-          <strong>{action ?? 'Review saved project state'}</strong>
-          <small>{journey.role}</small>
-        </article>
-        <article>
-          <span className="overview-label">What is in the way</span>
-          <strong>{blocked ? 'Needs attention' : 'Nothing'}</strong>
-          {/* The guide above already gives the reason. Repeating it here said the same
-              thing twice, and said it under a heading it did not belong to. */}
-          {blocked && <small>{journey.reason}</small>}
-        </article>
-      </div>
-      <section className="overview-path" aria-label="Approval and readiness path">
-        <h2>Readiness path</h2>
-        <div className="overview-steps">
-          <span
-            className={
-              journey.stage === 'discovery' || journey.stage === 'requirements' ? 'current' : ''
-            }
-          >
-            Requirements
-          </span>
-          <span className={['architecture', 'plan'].includes(journey.stage) ? 'current' : ''}>
-            Plan
-          </span>
-          <span
-            className={
-              ['implementation', 'review', 'recovery', 'delivery'].includes(journey.stage)
-                ? 'current'
-                : ''
-            }
-          >
-            Source
-          </span>
-          <span
-            className={['review', 'recovery', 'delivery'].includes(journey.stage) ? 'current' : ''}
-          >
-            Quality & delivery
-          </span>
-        </div>
-      </section>
-      <div className="overview-actions">
-        <button className="primary" onClick={onContinue}>
-          Open recommended work
-        </button>
-        <span className="muted">Activity: {activity.status}</span>
-      </div>
     </section>
   );
 }
@@ -1013,14 +923,13 @@ function ActivityList({
   return (
     <div className="activity-list">
       <p className="muted" role="status">
-        {activity.status}
-        {activity.checkedUtc ? ' · ' + new Date(activity.checkedUtc).toLocaleTimeString() : ''}
+        {activity.status === 'Degraded' ? 'The live connection is down' : activity.status}
+        {activity.checkedUtc
+          ? ' · last read ' + new Date(activity.checkedUtc).toLocaleTimeString()
+          : ''}
       </p>
       {!compact && (
         <>
-          <p className="muted">
-            Host-recorded workflow evidence; no raw prompts or unrestricted transcripts.
-          </p>
           <div className="history-filters" aria-label="History filters">
             {filterLabels.map((label) => (
               <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>
@@ -1036,9 +945,11 @@ function ActivityList({
             ? compact
               ? 'No recorded activity.'
               : filter === 'Resets'
-                ? 'No recorded reset events in this browser window.'
-                : `No recorded ${filter.toLowerCase()} events in this browser window.`
-            : 'Waiting for saved activity.'}
+                ? 'Nothing was reset.'
+                : filter === 'All'
+                  ? 'Nothing has happened yet.'
+                  : `Nothing under ${filter} yet.`
+            : 'Reading the history…'}
         </p>
       )}
       {rows.map((event) => (
@@ -1051,9 +962,7 @@ function ActivityList({
         </article>
       ))}
       {!compact && activity.feed.omitted > 0 && (
-        <p className="muted">
-          Earlier events outside this browser window remain in durable history.
-        </p>
+        <p className="muted">This list shows the latest events. The earlier ones stay saved.</p>
       )}
     </div>
   );
