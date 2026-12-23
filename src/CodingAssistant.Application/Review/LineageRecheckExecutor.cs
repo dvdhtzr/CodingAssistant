@@ -112,7 +112,8 @@ public sealed class LineageRecheckExecutor(IRepairRecheckStore store, IReceiptBo
             var reference = LineageRecheckProtocol.ReferenceFor(job.Id, work.Binding, source, lineage, finding);
             var evidence = JsonSerializer.Serialize(new
             {
-                finding,
+                // Not the owner's classification: this recheck judges every finding on its own.
+                finding = new { finding.ReviewId, finding.FindingIndex, finding.Finding },
                 files = work.Child.Sources.Select(f => new { f.Path, f.Sha256, f.Content }),
                 verification = "GENERATED_NOT_TESTED",
             }, new JsonSerializerOptions(JsonSerializerDefaults.Web));

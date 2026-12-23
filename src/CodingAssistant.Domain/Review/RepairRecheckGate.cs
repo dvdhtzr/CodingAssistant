@@ -23,6 +23,23 @@ public static class RepairRecheckGate
     public static bool SettledByOwner(string? classification) =>
         classification is not null && !string.Equals(classification, Defect, StringComparison.Ordinal);
 
+    /// <summary>
+    /// The one gate for an ordinary recheck. The handler that asks the model and the store that saves the result
+    /// both use it, so they cannot disagree about a finding.
+    /// </summary>
+    public static string Evaluate(EngineeringFinding finding, string? ownerClassification,
+        IReadOnlyList<EngineeringSourceFile> repairedFiles, IReadOnlyList<string> authorizedPaths) =>
+        SettledByOwner(ownerClassification) ? OwnerRejected : Evaluate(finding, repairedFiles, authorizedPaths);
+
+    /// <summary>The verdict that belongs to a gate, or null when a model has to give one.</summary>
+    public static string? FixedVerdict(string gate) => gate switch
+    {
+        Passed => null,
+        OutOfScope => "NotChecked",
+        OwnerRejected => "RejectedByOwner",
+        _ => "NotAddressed",
+    };
+
     public static string Evaluate(EngineeringFinding finding, IReadOnlyList<EngineeringSourceFile> repairedFiles,
         IReadOnlyList<string> authorizedPaths)
     {
