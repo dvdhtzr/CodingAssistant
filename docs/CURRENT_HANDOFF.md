@@ -45,8 +45,9 @@ first question to both reviews with real models, and a guide of a real repositor
 
 The branch `claude/project-thread-g8yzxw`, merged at the same time, adds "Open a GitHub project": the owner pastes the address of one
 public commit, the app reads facts from it without a model, and a local model writes a guide in which every
-statement names a file and lines that the app checked. It has been tested with a fixed archive and scripted
-model replies only. No real repository, no real model and no full validation run yet. The branch is not merged.
+statement names a file and lines that the app checked. The app also
+looks up the newest commit from a repository's address. In the trial with one real repository and a real
+model, the descriptions were mostly right, but none of the listed risks was useful and several were wrong.
 
 A code review finished on 2026-12-22. Its improvement plan has six milestones, A to F, listed in the [roadmap](ROADMAP.md). A to E are merged into `main`. Pull request 384 (M1 run tracking) was merged on 2026-12-23. Stages 1 and 2 of the unattended run, pull requests 385 and 386, were merged into `main` on the owner's instruction, without a clean validation run; 387, stage 3, is still open and now targets `main`. F, acceptance on Windows, is prepared and has not been run; it is the only step left in the plan. Nothing else merges into `main` without the owner's explicit approval.
 
