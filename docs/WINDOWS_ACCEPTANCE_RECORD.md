@@ -512,6 +512,10 @@ evidence for `index.html` was left out by the application (`QaReviewEvidenceLeft
   been clicked through.
 - No finding of this list is decided.
 
+**Backup before the next version:** dave closed the application cleanly at about 19:16 UTC. Claude then copied the whole data
+folder to `CodingAssistant-Backups\CodingAssistant-Rehearsal-20261223-141627` in dave's user folder. All 4 files are identical
+to the originals, the database check is ok, and the last migration is `20261222040056_JobNextStep`.
+
 Round 3 was clicked through on a throwaway copy with scripted model replies, starting from this state. That does not count for
 part 2.
 
