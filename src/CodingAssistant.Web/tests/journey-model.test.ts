@@ -763,7 +763,7 @@ test('rejected findings do not hold up the end of the cycle, and unconfirmed rep
     blockingFindings: i ? 0 : 1,
     acceptedReports: 1,
   }));
-  const at = (issue: ReturnType<typeof concern>) =>
+  const at = (issue: ReturnType<typeof concern>, more: object = {}) =>
     deriveJourney(p, {
       ...ready,
       lead,
@@ -777,7 +777,11 @@ test('rejected findings do not hold up the end of the cycle, and unconfirmed rep
           'QUALIFIED_VERIFICATION_REQUIRED',
         ],
       },
-      recovery: { ...ready.recovery, issues: { ...ready.recovery.issues!, issues: [issue] } },
+      recovery: {
+        ...ready.recovery,
+        issues: { ...ready.recovery.issues!, issues: [issue] },
+        ...more,
+      },
     });
 
   const done = at(concern('NonBlockingImprovement'));
@@ -793,4 +797,64 @@ test('rejected findings do not hold up the end of the cycle, and unconfirmed rep
     assert.equal(at(open).action, 'prepare-finding-proposal');
   for (const other of ['NeedsVerification', 'SpecificationAmbiguity', 'PlanChangeRequired'])
     assert.equal(at(concern(other)).action, 'inspect-recovery');
+
+  // The last recheck decides too: a repair it did not confirm holds the end up, a rejected finding does not.
+  const after = (gate: string, verdict: string) =>
+    at(concern('NonBlockingImprovement'), {
+      cycles: [
+        {
+          id: '1'.repeat(32),
+          runId: rid,
+          parentRunId: '2'.repeat(32),
+          proposalId: '3'.repeat(32),
+          model: 'fixture:7b',
+          paths: ['index.html'],
+          parentSourceSha256: l,
+          sourceSha256: h,
+          bindingSha256: h,
+          jobState: 'Succeeded',
+          runStatus: 'Generated',
+          phase: 'RepairGenerated',
+          errorCode: null,
+          current: true,
+          createdUtc: t,
+          stagedProtocol: null,
+          grantId: null,
+        },
+      ],
+      root: {
+        proposalId: '3'.repeat(32),
+        value: {
+          outcomes: ['Progress'],
+          cycleInFlight: false,
+          alternateStrategyUsed: false,
+          action: 'Continue',
+          reason: 'None',
+          stopped: null,
+          latestRunId: rid,
+          latestSourceSha256: h,
+        },
+      },
+      recheck: {
+        cycleId: '1'.repeat(32),
+        value: {
+          id: '5'.repeat(32),
+          state: 'Succeeded',
+          findings: [
+            {
+              reviewId: '4'.repeat(32),
+              index: 0,
+              path: 'index.html',
+              origin: 'LeadSoftwareEngineer',
+              gate,
+              verdict,
+              state: 'Open',
+            },
+          ],
+        },
+      },
+    });
+  assert.equal(after('Passed', 'Addressed').status, 'source-only-complete');
+  assert.equal(after('OwnerRejected', 'RejectedByOwner').status, 'source-only-complete');
+  assert.match(after('Passed', 'NotAddressed').reason, /did not confirm 1 finding as fixed/);
 });
