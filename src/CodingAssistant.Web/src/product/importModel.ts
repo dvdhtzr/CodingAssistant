@@ -51,3 +51,30 @@ export function imports(raw: unknown, project: string) {
   distinct(values.map((v) => v.repositoryUrl + '@' + v.commitSha));
   return values;
 }
+
+/// Each reason the reader can leave a file out of an import, in plain words.
+const leftOutReasons: Readonly<Record<string, string>> = {
+  EXCLUDED_BUILD_OR_DEPENDENCY_DIRECTORY: 'in a dependency or build output folder',
+  EXCLUDED_UNSUPPORTED_FILE_TYPE: 'of a file type this reader does not read',
+  EXCLUDED_OVER_FILE_LIMIT: 'past the limit of 750 files',
+  EXCLUDED_TOO_LARGE: 'larger than 192 KB on its own, or past the 10 MB total',
+  EXCLUDED_NOT_UTF8_TEXT: 'not UTF-8 text',
+};
+export function leftOut(diagnostics: readonly string[]) {
+  const reasons = diagnostics.flatMap((d) => {
+    const colon = d.indexOf(':'),
+      code = colon < 0 ? d : d.slice(0, colon),
+      reason = leftOutReasons[code];
+    if (!reason || !/^[0-9]{1,7}$/.test(d.slice(colon + 1))) return [];
+    const count = safeInteger(d.slice(colon + 1));
+    return count > 0
+      ? [{ code, count, words: count + (count === 1 ? ' file, ' : ' files, ') + reason }]
+      : [];
+  });
+  distinct(reasons.map((r) => r.code));
+  return {
+    reasons,
+    total: reasons.reduce((sum, r) => sum + r.count, 0),
+    nothingReadable: diagnostics.includes('NO_INDEXABLE_SOURCE'),
+  };
+}
