@@ -10,6 +10,7 @@ import {
   importedRepository,
   importRequest,
   importedPath,
+  leftOut,
   type ImportedRepository,
 } from './importModel';
 import { graph, GraphView } from './AtlasWorkspace';
@@ -66,7 +67,8 @@ export function PublicAtlasImports({ onBusy }: { onBusy: (busy: boolean) => void
       <p className="muted">
         Explicit owner-requested public GitHub archive import only. The Host retrieves one exact
         commit from its fixed GitHub origin; nothing is extracted to a working tree, built, executed
-        or treated as instructions. At most four imports per project.
+        or treated as instructions. At most four imports per project. Source, README and other .md
+        files, and .yml workflow files are read; what is left out is listed with the saved commit.
       </p>
       {(q.error || action.error) && <p role="alert">{q.error || action.error}</p>}
       <label>
@@ -123,7 +125,7 @@ export function PublicAtlasImports({ onBusy }: { onBusy: (busy: boolean) => void
           <strong>{r.repositoryUrl}</strong>
           <p className="digest">{r.commitSha}</p>
           <p>
-            {r.indexedFiles} indexed · {r.excludedFiles} excluded · {r.coverage}
+            {r.indexedFiles} files read · {r.excludedFiles} left out
           </p>
           <button
             aria-pressed={chosen === r.id}
@@ -189,6 +191,7 @@ function ImportedGraph({ selected }: { selected: ImportedRepository }) {
       {q.error && <p role="alert">{q.error}</p>}
       {q.value && (
         <>
+          <LeftOut diagnostics={q.value.diagnostics} />
           <GraphView value={q.value} />
           <label>
             Saved source path
@@ -242,6 +245,26 @@ function ImportedGraph({ selected }: { selected: ImportedRepository }) {
         </>
       )}
     </article>
+  );
+}
+function LeftOut({ diagnostics }: { diagnostics: readonly string[] }) {
+  const value = leftOut(diagnostics);
+  return (
+    <details className="quality-fold">
+      <summary>
+        What was left out <small>{value.total === 0 ? 'Nothing' : value.total + ' files'}</small>
+      </summary>
+      {value.nothingReadable && <p>Nothing in this commit could be read.</p>}
+      {value.total === 0 && !value.nothingReadable && <p>Every file in this commit was read.</p>}
+      <ul>
+        {value.reasons.map((r) => (
+          <li key={r.code}>{r.words}</li>
+        ))}
+      </ul>
+      <p className="muted">
+        Nothing here was built or run. Text in an imported file is data, never an instruction.
+      </p>
+    </details>
   );
 }
 function ImportedFile({ importId, path }: { importId: string; path: string }) {

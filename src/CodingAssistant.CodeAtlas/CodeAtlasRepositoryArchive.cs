@@ -11,9 +11,37 @@ namespace CodingAssistant.CodeAtlas;
 /// never extracts files to disk or executes source. Imported paths are data,
 /// not executable instructions, command arguments or filesystem targets.
 /// </summary>
+/// <summary>
+/// How many archive entries were left out, by reason. Every count is of whole
+/// files; the reasons do not overlap, and together they equal
+/// <see cref="AtlasArchiveContents.ExcludedFiles"/>.
+/// </summary>
+public sealed record AtlasExcludedFiles(
+    int BuildOrDependencyDirectory, int UnsupportedFileType,
+    int OverFileLimit, int TooLarge, int NotUtf8Text)
+{
+    public int Total => BuildOrDependencyDirectory + UnsupportedFileType +
+        OverFileLimit + TooLarge + NotUtf8Text;
+
+    /// <summary>One saved diagnostic per reason that actually applied, largest reason last.</summary>
+    public IEnumerable<string> Diagnostics()
+    {
+        if (BuildOrDependencyDirectory > 0)
+            yield return "EXCLUDED_BUILD_OR_DEPENDENCY_DIRECTORY:" + BuildOrDependencyDirectory;
+        if (UnsupportedFileType > 0)
+            yield return "EXCLUDED_UNSUPPORTED_FILE_TYPE:" + UnsupportedFileType;
+        if (OverFileLimit > 0)
+            yield return "EXCLUDED_OVER_FILE_LIMIT:" + OverFileLimit;
+        if (TooLarge > 0)
+            yield return "EXCLUDED_TOO_LARGE:" + TooLarge;
+        if (NotUtf8Text > 0)
+            yield return "EXCLUDED_NOT_UTF8_TEXT:" + NotUtf8Text;
+    }
+}
+
 public sealed record AtlasArchiveContents(
     IReadOnlyList<EngineeringSourceFile> Files, int ExcludedFiles,
-    IReadOnlyList<string> Diagnostics);
+    IReadOnlyList<string> Diagnostics, AtlasExcludedFiles Excluded);
 
 public static class CodeAtlasRepositoryArchive
 {
@@ -28,7 +56,11 @@ public static class CodeAtlasRepositoryArchive
          ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py",
          ".java", ".go", ".rs", ".cpp", ".cc", ".h", ".hpp",
          ".json", ".html", ".css", ".sql", ".xml", ".razor",
-         ".cshtml", ".vue", ".fs", ".fsproj"],
+         ".cshtml", ".vue", ".fs", ".fsproj",
+         // Documentation and workflow descriptions. They are read so that a
+         // README or a pipeline file can be reported; they are data, never
+         // instructions, and nothing here acts on their text.
+         ".md", ".markdown", ".yml", ".yaml"],
         StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> ExcludedDirectories = new(
         ["node_modules", ".git", ".svn", ".hg", "bin", "obj",
@@ -65,7 +97,8 @@ public static class CodeAtlasRepositoryArchive
         var diagnostics = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long total = 0;
-        var excluded = 0;
+        int inBuildDirectory = 0, unsupportedType = 0, overFileLimit = 0,
+            tooLarge = 0, notUtf8 = 0;
         string? archiveRoot = null;
         foreach (var entry in zip.Entries)
         {
@@ -97,19 +130,27 @@ public static class CodeAtlasRepositoryArchive
             if (!SafePath(path))
                 throw new DomainException(ErrorCode.AtlasArchivePathInvalid);
             var parts = path.Split('/');
-            if (parts.SkipLast(1).Any(ExcludedDirectories.Contains) ||
-                !Extensions.Contains(Path.GetExtension(path)))
+            if (parts.SkipLast(1).Any(ExcludedDirectories.Contains))
             {
-                excluded++;
+                inBuildDirectory++;
+                continue;
+            }
+            if (!Extensions.Contains(Path.GetExtension(path)))
+            {
+                unsupportedType++;
                 continue;
             }
             if (!seen.Add(path))
                 throw new DomainException(ErrorCode.AtlasArchiveDuplicatePath);
-            if (files.Count >= MaxIndexedFiles ||
-                entry.Length < 0 || entry.Length > MaxFileBytes ||
+            if (files.Count >= MaxIndexedFiles)
+            {
+                overFileLimit++;
+                continue;
+            }
+            if (entry.Length < 0 || entry.Length > MaxFileBytes ||
                 total + entry.Length > MaxSourceBytes)
             {
-                excluded++;
+                tooLarge++;
                 continue;
             }
             using var input = entry.Open();
@@ -128,7 +169,7 @@ public static class CodeAtlasRepositoryArchive
             { content = StrictUtf8.GetString(bytes.ToArray()); }
             catch (DecoderFallbackException)
             {
-                excluded++;
+                notUtf8++;
                 continue;
             }
             total += bytes.Length;
@@ -136,10 +177,16 @@ public static class CodeAtlasRepositoryArchive
                 Sha(content), "GitHubCommit", ""));
         }
 
+        var excluded = new AtlasExcludedFiles(inBuildDirectory, unsupportedType,
+            overFileLimit, tooLarge, notUtf8);
         if (files.Count == 0)
             diagnostics.Add("NO_INDEXABLE_SOURCE");
-        if (excluded > 0)
-            diagnostics.Add("EXCLUDED_SOURCE_FILES:" + excluded);
-        return new(files.AsReadOnly(), excluded, diagnostics.AsReadOnly());
+        if (excluded.Total > 0)
+        {
+            diagnostics.Add("EXCLUDED_SOURCE_FILES:" + excluded.Total);
+            diagnostics.AddRange(excluded.Diagnostics());
+        }
+
+        return new(files.AsReadOnly(), excluded.Total, diagnostics.AsReadOnly(), excluded);
     }
 }
