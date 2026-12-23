@@ -218,8 +218,9 @@ amounts in whole cents.
   gave these approvals in the application. Still open: dave to confirm that no step needed a manual fix.
 - [x] Source generation finishes. 7 of 7 tasks completed, with one model call each, of 42 to 101 seconds.
 - [x] The Lead and QA reviews finish. Both finished on the same source, after the failures described below.
-- [ ] A confirmed defect leads to a repair proposal, and no repair starts before the owner approves it.
-- [ ] After approval, the repair and its independent recheck finish.
+- [x] A confirmed defect leads to a repair proposal, and no repair starts before the owner approves it.
+- [x] After approval, the repair and its independent recheck finish. Both finished in round 1, which fixed two of its
+  three findings; see "Round 1" below.
 - [ ] No step needed a manual fix to a file or the database.
 
 **First Lead review: FAILED** on 2026-12-22 at 16:15:43 UTC with `LOCAL_MODEL_UNAVAILABLE`, after one model
@@ -387,9 +388,60 @@ database.
 
 The decision's text repeats a wrong Lead finding: it says that `index.html` has an injection problem.
 
-**State when dave closed the application at 16:44 UTC:** no finding is classified, and there is no repair. dave had asked
-for a clearer page, which led to pull request #390. The next step, on `07c92646`, is to decide on the 12 findings of
-the saved plan.
+**State when dave closed the application at 16:44 UTC:** no finding was classified, and there was no repair. dave had asked
+for a clearer page, which led to pull request #390. The next step was to decide on the 12 findings of the saved
+plan, on `07c92646`.
+
+#### Round 1 on 07c92646, run by the owner
+
+All times are UTC on 2026-12-23.
+
+- 17:22:57: dave saved the decisions on the 12 findings: "Fix it" for 7, 8 and 9, "Not a problem" for the others.
+- 17:23:07 to 17:24:46: the approved repair of `tests.html` ran, with one accepted answer from `qwen2.5-coder:14b`.
+- 17:24:55 to 17:25:07: the recheck ran, with one accepted answer from `qwen3.5:9b`. 7 and 9 were called addressed,
+  8 was not.
+- 17:27:27 to 17:28:02: a new Lead review of the repaired source ran. It has 11 findings.
+
+Claude compared the files by reading them; nothing was run. `index.html` is byte for byte the same.
+
+| # | Recheck | What the source shows |
+|---|---|---|
+| 7 | Addressed | Fixed: `validateInput` now exists (lines 63 to 82) |
+| 8 | Not addressed | Fixed: `calculateSplit` now exists (lines 84 to 100). The quoted line `if (validateInput()) {` rightly stayed |
+| 9 | Addressed | **Not fixed.** Line 147 now wants exactly 3 elements with `aria-live="polite"`, and the file has none, so the check still always fails |
+
+- **The recheck was wrong on 8 and 9.** On 8 the model was not asked: a finding counts as open while its quoted line is
+  still in the file. On 9 the quoted line was gone, and the model accepted the replacement.
+- **"Round 1 did not make progress" is misleading** when the repair was right and only the quoted line stays. That
+  is what happened with 8. The rule was not changed.
+- The repair also corrected three reversed checks (now lines 109, 117 and 127), which no finding had named. Before, a
+  correctly rejected input was reported as a failed test.
+- The new `calculateSplit` copies the cents defect of `index.html`: line 85 does not round to whole cents.
+- The page never reaches "All tests passed", because of line 147.
+
+**The new Lead review:** 2 findings are real, 1 is real but badly explained, 1 is debatable and 7 are wrong.
+
+| # | Severity | Place | Claim | Verdict |
+|---|---|---|---|---|
+| 1 | Critical | `index.html` 151 | Script injection | Wrong: only computed numbers are shown there |
+| 2 | Critical | `index.html` 109 | `1e3` is accepted | Wrong: the pattern rejects it |
+| 3 | Major | `index.html` 132 | Cents are not exact | Real, with a partly wrong reason; its remedy names the right rounding |
+| 4 | Major | `index.html` 165 | Focus always goes to Bill | Debatable: the plan allows the first input |
+| 5 | Major | `index.html` 173 | Enter key handling is incomplete | Wrong: it says itself that it works |
+| 6 | Minor | `index.html` 105 | Empty input needs its own check | Wrong: the pattern already rejects it |
+| 7 | Critical | `tests.html` 68 | `1e3` and `.5` are accepted | Wrong: both are rejected; its remedy would accept empty text |
+| 8 | Critical | `tests.html` 147 | No `aria-live` element for the check | Real |
+| 9 | Major | `tests.html` 77 | `2.5` people may pass | Wrong: the pattern rejects it |
+| 10 | Major | `tests.html` 85 | `1e3` may reach the calculation | Wrong: line 71 stops it. The rounding defect on this line is not named |
+| 11 | Minor | `tests.html` 147 | A fixed count of 3 is wrong | Real, same line as 8 |
+
+Of the two known defects in `index.html`, finding 3 covers the rounding on line 132. Line 156, which prints a position
+instead of the number of people, is still not covered by any review. The specification asks for it (AC-04), but no
+acceptance criterion of the approved plan names it.
+
+Rounds 2 and 3 were then clicked through on throwaway copies with scripted model replies. That does not count for part 2.
+Two more observations: the "different approach" that the page promises after a round without progress is only a label, no
+model is told about it; and the owner's reasons are saved but not sent to the repair model.
 
 Before this trial, milestone B's repair loop had only ever run against scripted model replies. If the reviews
 find no defect, plant one, as the checklist directs: a part 2 that never triggers an escalation leaves the
