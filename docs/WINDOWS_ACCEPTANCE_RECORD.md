@@ -485,7 +485,32 @@ real but useless, 1 is debatable and 4 are wrong.
 | 6 | Critical | `tests.html` 53 | No `aria-live` element | Real for the test page's own check; the same as finding 8 of round 2 |
 | 7 | Critical | `tests.html` 89 | The calculation is not part of the app | Wrong: the app is `index.html` |
 
-It did not report line 156 of `index.html` or line 134 of `tests.html`. No finding of this list is decided.
+It did not report line 156 of `index.html` or line 134 of `tests.html`. No finding of this list was decided, because dave
+ran the QA review again. Each new QA review replaces the list on the page; the older ones stay in the database.
+
+**Second QA review of the same source: FINISHED**, from 18:13:35 to 18:14:50 UTC, with two accepted answers. It has 8 findings:
+4 for `index.html` and 4 for `tests.html`. It did not report line 156 or line 134 either. It was replaced before any decision.
+
+**Third QA review of the same source: FINISHED**, from 18:16:06 to 18:17:02 UTC, with two accepted answers. One piece of
+evidence for `index.html` was left out by the application (`QaReviewEvidenceLeftOut`). It has 8 findings. **It reports line 156.**
+
+| # | Severity | Place | Claim | Verdict |
+|---|---|---|---|---|
+| 1 | Critical | `index.html` 109 | `1e3` may be accepted | Wrong: the finding itself says that the pattern rejects it |
+| 2 | Major | `index.html` 72 | Errors need `role="alert"` | Debatable: they already have `aria-live="polite"` |
+| 3 | Major | `index.html` 136 | The tip is not calculated in whole numbers | Real, but rare. Of its two remedies only the first is right, see below |
+| 4 | Minor | `index.html` 156 | People are listed one by one instead of "$12.35 x 3" | Real: the known defect, although marked Minor |
+| 5 | Critical | `tests.html` | The app's input fields are missing | Wrong: this is the test page |
+| 6 | Critical | `tests.html` | The "Calculate" button is missing | Wrong: it is in `index.html` |
+| 7 | Critical | `tests.html` | Error messages are not shown at the fields | Wrong: they are in `index.html` |
+| 8 | Critical | `tests.html` 85 | The calculation is not part of the app | Wrong: it is in `index.html` |
+
+- **The remedies of finding 3**, recalculated for about 6 million combinations: the tip is one cent off in 289 of them now, in
+  none with the percentage in whole hundredths, and in 25,851 with `toFixed`.
+- **"Stopped" may come although the repair is right.** The application does not count Minor findings as progress. By
+  calculation from the code and the saved data, a round 3 that repairs only finding 4 would end that way. This has not
+  been clicked through.
+- No finding of this list is decided.
 
 Round 3 was clicked through on a throwaway copy with scripted model replies, starting from this state. That does not count for
 part 2.
