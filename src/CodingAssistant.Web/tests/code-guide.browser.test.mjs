@@ -53,7 +53,6 @@ const parts = [
     'Where to change what',
     [say('To change what a recipe holds, look at the Recipe class.', 'app.py', 1, 3)],
   ],
-  ['Risks', 'Risks', []],
   [
     'Questions',
     'Open questions',
@@ -63,7 +62,7 @@ const parts = [
   kind,
   heading,
   answered: true,
-  leftOut: kind === 'Risks' ? 2 : 0,
+  leftOut: kind === 'Questions' ? 2 : 0,
   statements,
 }));
 const guide = (status, count) => ({
@@ -108,7 +107,7 @@ async function withPage(run) {
         import: saved,
         facts,
         leftOut: ['EXCLUDED_UNSUPPORTED_FILE_TYPE:3'],
-        sectionCount: 5,
+        sectionCount: 4,
         guide: state.guide,
       });
       if (path === '') return route.fulfill({ json: state.imported ? [saved] : [] });
@@ -177,12 +176,13 @@ test('a pasted commit becomes a project, its facts, and a guide to download', as
     await shot(page, '2-facts');
 
     await next.getByRole('button', { name: 'Write the guide' }).click();
-    await next.getByText('Writing part 2 of 5: How it is built up').waitFor();
+    await next.getByText('Writing part 2 of 4: How it is built up').waitFor();
     assert.deepEqual(state.posts[2].body, { sourceRevision: saved.sourceRevision });
-    state.guide = guide('Completed', 5);
+    state.guide = guide('Completed', 4);
     await next.getByRole('heading', { name: 'Your guide is ready' }).waitFor();
     const text = page.getByRole('region', { name: 'Guide', exact: true });
     await text.getByText('2 sentences were left out').waitFor();
+    assert.equal(await text.getByText('Risks').count(), 0);
     await text.getByText('app.py, lines 2 to 4').click();
     await text.getByText('steps = []').waitFor();
     await shot(page, '3-guide');

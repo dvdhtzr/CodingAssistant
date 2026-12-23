@@ -40,7 +40,7 @@ const page = (guide: unknown) => ({
     documents: none,
   },
   leftOut: [],
-  sectionCount: 5,
+  sectionCount: 4,
   guide,
 });
 const guide = (over = {}) => ({
@@ -107,7 +107,7 @@ test('a guide page is read only for its own import, with its parts in order', ()
   assert.throws(() => guidePage(page(guide({ status: 'Approved' })), project, importId));
   const part = guide().sections[0];
   assert.throws(() =>
-    guidePage(page(guide({ sections: [{ ...part, kind: 'Risks' }] })), project, importId),
+    guidePage(page(guide({ sections: [{ ...part, kind: 'Questions' }] })), project, importId),
   );
   for (const wrong of [{ path: '../secret' }, { startLine: 0 }, { endLine: 1 }])
     assert.throws(() =>
@@ -120,8 +120,8 @@ test('a guide page is read only for its own import, with its parts in order', ()
 });
 
 test('progress and reasons are in plain words', () => {
-  assert.equal(writing(1), 'Writing part 2 of 5: How it is built up');
-  assert.equal(writing(5), 'Writing part 5 of 5: Open questions');
+  assert.equal(writing(1), 'Writing part 2 of 4: How it is built up');
+  assert.equal(writing(4), 'Writing part 4 of 4: Open questions');
   assert.equal(placeWords('a.cs', 3, 3), 'a.cs, line 3');
   assert.equal(guideSteps(null)[2].state, 'Now');
   assert.equal(reasonWords(null), 'It was stopped.');

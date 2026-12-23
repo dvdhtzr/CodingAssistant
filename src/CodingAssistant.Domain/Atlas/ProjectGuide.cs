@@ -50,8 +50,9 @@ public sealed class ProjectGuide
 
     public DateTimeOffset UpdatedUtc { get; private set; }
 
-    /// <summary>The parts saved so far, in reading order.</summary>
-    public IReadOnlyList<GuideSection> Sections => JsonSerializer.Deserialize<GuideSection[]>(SectionsJson, Json) ?? [];
+    /// <summary>The parts saved so far, in reading order. A part that guides no longer have is not shown.</summary>
+    public IReadOnlyList<GuideSection> Sections =>
+        [.. (JsonSerializer.Deserialize<GuideSection[]>(SectionsJson, Json) ?? []).Where(s => Enum.IsDefined(s.Kind))];
 
     public static ProjectGuide Start(AtlasImport import, string model, string? modelDigest, DateTimeOffset now) => new()
     {
@@ -73,7 +74,7 @@ public sealed class ProjectGuide
     public void Save(GuideSection section, DateTimeOffset now)
     {
         var sections = Sections;
-        if (Status != ProjectGuideStatus.Running || (int)section.Kind != sections.Count)
+        if (Status != ProjectGuideStatus.Running || Array.IndexOf(Enum.GetValues<GuideSectionKind>(), section.Kind) != sections.Count)
         {
             throw new DomainException(Domain.ErrorCode.InvalidState);
         }

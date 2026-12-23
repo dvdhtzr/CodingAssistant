@@ -96,7 +96,7 @@ public sealed class ProjectGuideTests
     public void A_guide_saves_its_parts_once_and_in_order_and_ends_once()
     {
         var guide = ProjectGuide.Start(Import(), "local:9b", null, Now);
-        Assert.Throws<DomainException>(() => guide.Save(new GuideSection(GuideSectionKind.Risks, [], 0, true), Now));
+        Assert.Throws<DomainException>(() => guide.Save(new GuideSection(GuideSectionKind.Questions, [], 0, true), Now));
         Assert.Throws<DomainException>(() => guide.Finish(Now));
 
         guide.Save(Check(new GuideStatement("Orders are kept here.", Order.Path, 2, 4)), Now);
@@ -120,6 +120,23 @@ public sealed class ProjectGuideTests
         guide.Finish(Now);
 
         Assert.Equal((ProjectGuideStatus.Failed, "MODEL_OUTPUT_REJECTED"), (guide.Status, guide.ErrorCode));
+    }
+
+    [Fact]
+    public void A_risks_part_saved_by_an_earlier_version_is_not_shown_and_the_others_keep_their_names()
+    {
+        var import = Import();
+        var guide = ProjectGuide.Start(import, "local:9b", null, Now);
+        static string Part(int kind, string text) =>
+            $$"""{"kind":{{kind}},"statements":[{"text":"{{text}}","path":"src/Order.cs","startLine":2,"endLine":4}],"leftOut":0,"answered":true}""";
+        typeof(ProjectGuide).GetProperty(nameof(ProjectGuide.SectionsJson))!.SetValue(guide,
+            "[" + string.Join(',', Part(0, "Keeps orders."), Part(1, "One class."), Part(2, "To change it."), Part(3, "A wrong warning."), Part(4, "Is it used?")) + "]");
+
+        var text = GuideDocument.Markdown(import, ProjectFactCollector.Collect([Order]), guide);
+
+        Assert.Equal(Enum.GetValues<GuideSectionKind>(), guide.Sections.Select(s => s.Kind));
+        Assert.Contains("## Open questions\n\n- Is it used?", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("wrong warning", text, StringComparison.Ordinal);
     }
 
     [Fact]

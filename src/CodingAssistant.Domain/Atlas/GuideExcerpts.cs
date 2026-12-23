@@ -42,8 +42,6 @@ public static partial class GuideExcerpts
                 [.. entries.Take(4).Select(e => Around(byPath[e.Path], e.Line, HeadLines)), .. projects.Take(6).Select(Head),
                     .. OnePerFolder(code).Select(Head)],
             GuideSectionKind.Changes => [.. OnePerFolder(code).Select(Head), .. code.OrderByDescending(f => f.Lines.Count).Select(Head)],
-            GuideSectionKind.Risks =>
-                [.. code.SelectMany(f => Windows(f, RiskWords())), .. code.OrderByDescending(f => f.Lines.Count).Take(4).Select(Head)],
             GuideSectionKind.Questions =>
                 [.. code.SelectMany(f => Windows(f, QuestionWords())), .. documents.Take(2).Select(Head),
                     .. entries.Take(3).Select(e => Around(byPath[e.Path], e.Line, HeadLines)), .. OnePerFolder(code).Select(Head)],
@@ -139,10 +137,6 @@ public static partial class GuideExcerpts
     [GeneratedRegex(@"(^|/)(package-lock\.json|[^/]*\.(min\.(js|css)|designer\.cs|g\.cs|d\.ts))$|(^|/)(vendor|third_party|Migrations)/",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex Generated();
-
-    [GeneratedRegex(@"\b(TODO|FIXME|HACK|XXX|password|secret|api_?key|eval\(|exec\(|innerHTML|dangerouslySetInnerHTML|subprocess|Process\.Start|FromSqlRaw|ExecuteSqlRaw|pickle\.loads|verify\s*=\s*False)|catch\s*(\(\s*Exception[^)]*\))?\s*\{?\s*\}|except\s*:",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
-    private static partial Regex RiskWords();
 
     [GeneratedRegex(@"\b(TODO|FIXME|HACK|XXX|deprecated|obsolete|temporary|workaround|not implemented|NotImplemented)",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]

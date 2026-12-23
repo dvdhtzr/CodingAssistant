@@ -120,7 +120,6 @@ public sealed class ProjectGuideAgent(AgentPipeline pipeline) : IProjectGuideWri
         GuideSectionKind.Purpose => "Say what this project does and who would use it. Start with the single most important sentence.",
         GuideSectionKind.Structure => "Say how the project is built up: the main parts, what each part does, where the program starts, and how the parts work together.",
         GuideSectionKind.Changes => "Say where to change what. Each statement starts with 'To change' and names a likely change, then says what to look at in the cited lines.",
-        GuideSectionKind.Risks => "Name real risks that the cited lines show, such as unsafe input handling, swallowed errors, stored secrets or very large files. Say why each matters. Do not list style preferences.",
         GuideSectionKind.Questions => "Name open questions that the cited lines raise and that the owner should settle before changing the project, such as unfinished work or unclear behavior. Write each as a question.",
         _ => throw new DomainException(ErrorCode.InvalidInput),
     };

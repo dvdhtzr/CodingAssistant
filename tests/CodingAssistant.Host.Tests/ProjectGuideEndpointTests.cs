@@ -115,7 +115,7 @@ public sealed class ProjectGuideEndpointTests(TestHost host) : IClassFixture<Tes
         Assert.NotEqual(0, page.GetProperty("leftOut").GetArrayLength());
         Assert.Equal("Completed", guide.GetProperty("status").GetString());
         var sections = guide.GetProperty("sections").EnumerateArray().ToArray();
-        Assert.Equal(["Purpose", "Structure", "Changes", "Risks", "Questions"], sections.Select(s => s.GetProperty("kind").GetString()));
+        Assert.Equal(["Purpose", "Structure", "Changes", "Questions"], sections.Select(s => s.GetProperty("kind").GetString()));
         Assert.All(sections, s => Assert.Equal("Sample/Order.cs",
             Assert.Single(s.GetProperty("statements").EnumerateArray()).GetProperty("path").GetString()));
         Assert.All(sections, s => Assert.Equal(1, s.GetProperty("leftOut").GetInt32())); // The made-up file is never shown as a fact.

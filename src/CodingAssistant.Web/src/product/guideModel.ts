@@ -55,7 +55,7 @@ const factList = (raw: unknown) => {
 };
 export type FactList = ReturnType<typeof factList>;
 
-const kinds = ['Purpose', 'Structure', 'Changes', 'Risks', 'Questions'];
+const kinds = ['Purpose', 'Structure', 'Changes', 'Questions'];
 const statuses = ['Running', 'Completed', 'Failed', 'Interrupted'] as const;
 const section = (raw: unknown) => {
   const s = record(raw);
@@ -123,13 +123,7 @@ export type GuidePage = ReturnType<typeof guidePage>;
 export const placeWords = (path: string, start: number, end: number) =>
   path + (start === end ? ', line ' + start : ', lines ' + start + ' to ' + end);
 
-const parts = [
-  'What it does',
-  'How it is built up',
-  'Where to change what',
-  'Risks',
-  'Open questions',
-];
+const parts = ['What it does', 'How it is built up', 'Where to change what', 'Open questions'];
 /** The part being written now, in the owner's words. */
 export const writing = (done: number) =>
   `Writing part ${Math.min(done + 1, parts.length)} of ${parts.length}: ${parts[Math.min(done, parts.length - 1)]}`;

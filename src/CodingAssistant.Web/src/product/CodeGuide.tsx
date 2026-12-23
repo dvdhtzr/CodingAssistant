@@ -265,7 +265,7 @@ function NextStep({
       {guide && <p role="status">{reasonWords(guide.errorCode)}</p>}
       <p>
         A model on this computer reads parts of the code and writes what it does, how it is built
-        up, where to change what, risks and open questions. Every sentence names a file and lines.
+        up, where to change what and open questions. Every sentence names a file and lines.
       </p>
       <button className="primary" disabled={disabled} onClick={onStart}>
         {guide ? 'Write the guide again' : 'Write the guide'}

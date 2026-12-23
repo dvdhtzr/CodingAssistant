@@ -1,13 +1,15 @@
 namespace CodingAssistant.Domain.Atlas;
 
-/// <summary>The fixed parts of a project guide, in reading order. Each part is one model answer.</summary>
+/// <summary>
+/// The fixed parts of a project guide, in reading order. Each part is one model answer. The numbers are saved, so 3 is
+/// never used again: it was a "Risks" part, removed because a trial showed its warnings were not reliable.
+/// </summary>
 public enum GuideSectionKind
 {
-    Purpose,
-    Structure,
-    Changes,
-    Risks,
-    Questions,
+    Purpose = 0,
+    Structure = 1,
+    Changes = 2,
+    Questions = 4,
 }
 
 /// <summary>One sentence of the guide and the lines it is about. The place is checked; the sentence is the model's.</summary>
@@ -39,7 +41,6 @@ public static class GuideRules
         GuideSectionKind.Purpose => "What it does",
         GuideSectionKind.Structure => "How it is built up",
         GuideSectionKind.Changes => "Where to change what",
-        GuideSectionKind.Risks => "Risks",
         GuideSectionKind.Questions => "Open questions",
         _ => throw new DomainException(ErrorCode.InvalidInput),
     };
