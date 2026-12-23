@@ -64,7 +64,16 @@ test('the quality page names one next step and where its control is', () => {
 
   assert.equal(
     qualityStep(journey({ stage: 'recovery', action: 'review-triage' }), none).target,
-    'repair',
+    'decide',
+  );
+  assert.equal(
+    qualityStep(journey({ stage: 'recovery', status: 'running', role: 'Software Engineer' }), none)
+      .title,
+    'The repair is running',
+  );
+  assert.equal(
+    qualityStep(journey({ stage: 'recovery', status: 'running', role: 'QA Engineer' }), none).title,
+    'The check is running',
   );
   assert.equal(
     qualityStep(journey({ status: 'uncertain', action: 'refresh' }), none).target,

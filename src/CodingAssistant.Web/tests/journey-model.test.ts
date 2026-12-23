@@ -528,6 +528,49 @@ test('the final interview acknowledgement is not an unnecessary decision when th
   );
 });
 
+test('an open question to the Technical Lead does not hide the step after two finished reviews', () => {
+  const h2 = 'c'.repeat(64);
+  const policy = {
+    current: true,
+    status: 'Approved',
+    planSha256: h2,
+    planRevision: 1,
+    specificationSha256: h2,
+    specificationVersion: 1,
+    architectureSha256: h2,
+    policySha256: h2,
+    revision: 1,
+    operations: ['SendMessage'],
+  } as unknown as NonNullable<Extract<JourneyEvidence, { kind: 'ready' }>['policy']>;
+  const collaboration = {
+    id: '9'.repeat(32),
+    revision: 1,
+    current: true,
+    state: 'AwaitingDecision',
+    bindingSha256: h2,
+    createdUtc: t,
+    updatedUtc: t,
+    binding: {
+      projectId: p,
+      runId: rid,
+      planSha256: h2,
+      sourceSha256: h2,
+      lineageSha256: l,
+      policyRevision: 1,
+      policySha256: h2,
+    },
+  };
+  const open = { ...ready, policy, collaboration };
+  assert.equal(deriveJourney(p, open).action, 'inspect-collaboration');
+  assert.equal(deriveJourney(p, { ...open, lead }).action, 'inspect-collaboration');
+  assert.notEqual(deriveJourney(p, { ...open, lead, qa }).action, 'inspect-collaboration');
+  // A restart of the application marks the session as interrupted.
+  const interrupted = { ...open, collaboration: { ...collaboration, state: 'Interrupted' } };
+  assert.notEqual(deriveJourney(p, { ...interrupted, lead, qa }).action, 'inspect-collaboration');
+  // It must still belong to the approved permission and the current source.
+  assert.equal(deriveJourney(p, { ...open, lead, qa, policy: null }).status, 'uncertain');
+});
+
 test('focused collaboration follows actual saved requirements and required approvals', () => {
   const saved = interview.specification!;
   assert.equal(planningFocus(null, decisions), 'specification');
