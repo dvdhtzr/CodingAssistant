@@ -39,13 +39,16 @@ validation result and the trial with real models, and was merged into `main` on 
 The branch `claude/project-thread-9s1o21`, restarted from that merge, gives Overview, Product Owner,
 Team and Engineering the same style: one next step, one main button, the other options beside it and
 the rest under Details. Every approval still sends the exact saved versions. The host is unchanged.
-Its frontend checks pass on sample data; full validation and a run with real models have not been
-done. It is not merged, and it waits for the rest of the Windows acceptance and the owner's yes.
+Together with the GitHub project guide below, it was merged into `main` on 2026-12-23 at `523d8699`,
+on the owner's approval. On exactly that commit, full validation passed, a new project ran from the
+first question to both reviews with real models, and a guide of a real repository was written.
 
-The branch `claude/project-thread-g8yzxw` adds "Open a GitHub project": the owner pastes the address of one
-public commit, the app reads facts from it without a model, and a local model writes a guide in which every
-statement names a file and lines that the app checked. It has been tested with a fixed archive and scripted
-model replies only. No real repository, no real model and no full validation run yet. The branch is not merged.
+The branch `claude/project-thread-g8yzxw`, merged at the same time, adds "Open a GitHub project": the owner
+pastes the address of a public repository or of one commit, the app reads facts from that exact commit without
+a model, and a local model writes a guide in which every statement names a file and lines that the app checked.
+In the trial with one real repository and a real model, the descriptions were mostly right, but none of the
+listed risks was useful and several were wrong. The owner had the Risks section removed; that was merged into
+`main` on 2026-12-23 at `b010ab65`, after full validation and one more real guide on exactly that commit.
 
 A code review finished on 2026-12-22. Its improvement plan has six milestones, A to F, listed in the [roadmap](ROADMAP.md). A to E are merged into `main`. Pull request 384 (M1 run tracking) was merged on 2026-12-23. Stages 1 and 2 of the unattended run, pull requests 385 and 386, were merged into `main` on the owner's instruction, without a clean validation run; 387, stage 3, is still open and now targets `main`. F, acceptance on Windows, is prepared and has not been run; it is the only step left in the plan. Nothing else merges into `main` without the owner's explicit approval.
 

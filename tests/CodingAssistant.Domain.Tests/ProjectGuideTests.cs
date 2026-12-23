@@ -21,6 +21,7 @@ public sealed class ProjectGuideTests
         var facts = ProjectFactCollector.Collect(
         [
             Order,
+            new("Shop.slnx", "<Solution>\n  <Project Path=\"src/Shop.csproj\" />\n</Solution>"),
             new("src/Shop.csproj", "<Project>\n  <PackageReference Include=\"Dapper\" Version=\"2.1.0\" />\n</Project>"),
             new("src/Program.cs", "using System;\n\nvar builder = WebApplication.CreateBuilder(args);"),
             new("tests/OrderTests.cs", "public class OrderTests {}"),
@@ -32,6 +33,7 @@ public sealed class ProjectGuideTests
 
         Assert.Equal(["C#", "Markdown"], facts.Languages.Select(l => l.Name));
         Assert.Contains(facts.Projects.Items, p => p is { Name: "Shop", Path: "src/Shop.csproj" });
+        Assert.Equal(2, facts.Projects.Total); // The solution file is not a project of its own.
         Assert.Contains(facts.Projects.Items, p => p is { Name: "shop-web", Path: "web/package.json" });
         Assert.Equal([("src/Program.cs", 3), ("web/package.json", 4)], facts.EntryPoints.Items.Select(e => (e.Path, e.Line)));
         Assert.Equal([("Dapper", 2), ("requests", 2), ("react", 7)], facts.Dependencies.Items.Select(d => (d.Name, d.Line)));

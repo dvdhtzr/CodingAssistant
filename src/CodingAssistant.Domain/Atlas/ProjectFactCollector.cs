@@ -127,9 +127,7 @@ public static partial class ProjectFactCollector
 
         switch (Extension(file.Path).ToLowerInvariant())
         {
-            case ".sln" or ".slnx":
-                projects.Add(new(Path.GetFileNameWithoutExtension(file.Name), "Solution", file.Path, 1));
-                break;
+            // A solution file only lists projects. Counting it as one made guides name one project too many.
             case ".csproj" or ".fsproj":
                 projects.Add(new(Path.GetFileNameWithoutExtension(file.Name),
                     file.Lines.Any(l => TestSdk().IsMatch(l)) ? ".NET test project" : ".NET project", file.Path, 1));
