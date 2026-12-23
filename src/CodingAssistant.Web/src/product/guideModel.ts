@@ -147,7 +147,9 @@ const reasons: Readonly<Record<string, string>> = {
   ATLAS_IMPORT_INPUT_INVALID:
     'This is not the address of one exact commit in a public GitHub project.',
   ATLAS_REPOSITORY_NOT_ACCESSIBLE:
-    'GitHub has no public project with this commit. Check the address, and that the project is public.',
+    'GitHub has no public project or commit at this address. Check it, and that the project is public.',
+  ATLAS_NEWEST_COMMIT_UNKNOWN:
+    'GitHub did not say which version is the newest. Try again later, or paste the address of one commit.',
   ATLAS_REPOSITORY_DOWNLOAD_FAILED: 'The download from GitHub did not finish. You can try again.',
   ATLAS_ARCHIVE_SIZE_INVALID: 'This project is larger than the app can read (16 MB packed).',
   ATLAS_ARCHIVE_ENTRY_LIMIT: 'This project has more files than the app can read.',

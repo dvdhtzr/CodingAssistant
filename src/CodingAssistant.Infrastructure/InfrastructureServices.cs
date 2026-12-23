@@ -108,6 +108,7 @@ public static class InfrastructureServices
         services.AddSingleton<IAdaptiveWorkPlanEvidenceReader, EfAdaptiveWorkPlanEvidenceReader>();
         services.AddSingleton<IHtmlArtifactStore, EfHtmlArtifactStore>();
         services.TryAddSingleton<IGitHubArchiveDownloader>(_ => new GitHubArchiveDownloader());
+        services.TryAddSingleton<IGitHubNewestCommit>(_ => new GitHubNewestCommit());
         return services;
     }
 

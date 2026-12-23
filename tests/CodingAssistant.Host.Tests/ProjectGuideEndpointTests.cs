@@ -64,6 +64,24 @@ public sealed class ProjectGuideEndpointTests(TestHost host) : IClassFixture<Tes
     }
 
     [Fact]
+    public async Task The_newest_commit_is_looked_up_without_opening_anything()
+    {
+        var client = host.CreateAuthenticatedClient();
+        const string find = "/api/github/newest-commit?repositoryUrl=";
+        var before = host.Archives.Downloads;
+
+        var found = await client.GetFromJsonAsync<JsonElement>(find + Repository + ".git", Token);
+
+        Assert.Equal((Repository, FixtureArchiveDownloader.Newest),
+            (found.GetProperty("repositoryUrl").GetString(), found.GetProperty("commitSha").GetString()));
+        Assert.Equal(before, host.Archives.Downloads);
+        await Refused(await client.GetAsync(find + "https://example.com/a/b", Token), HttpStatusCode.BadRequest, "ATLAS_IMPORT_INPUT_INVALID");
+        await Refused(await client.GetAsync("/api/github/newest-commit", Token), HttpStatusCode.BadRequest, "ATLAS_IMPORT_INPUT_INVALID");
+        Assert.False((await client.GetAsync(find + "https://github.com/example/Missing", Token)).IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.CreateClient().GetAsync(find + Repository, Token)).StatusCode);
+    }
+
+    [Fact]
     public async Task A_commit_that_cannot_be_opened_leaves_no_project()
     {
         var client = host.CreateAuthenticatedClient();

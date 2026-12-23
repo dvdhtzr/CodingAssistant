@@ -151,7 +151,10 @@ test('a pasted commit becomes a project, its facts, and a guide to download', as
     const open = page.getByRole('button', { name: 'Open project', exact: true });
     const address = page.getByLabel('Address on GitHub');
     await address.fill('https://github.com/example/recipe-box');
-    assert.equal(await open.isDisabled(), true); // A project address alone does not name a version.
+    await page.getByText('the newest version of').waitFor();
+    await shot(page, '0-newest');
+    await address.fill('https://github.com/example/recipe-box/tree/main');
+    assert.equal(await open.isDisabled(), true); // A branch can change, so it does not name a version.
     await page.getByLabel('Commit', { exact: true }).waitFor();
     await address.fill('https://github.com/example/recipe-box/commit/' + sha);
     await page.getByText(sha).waitFor();
@@ -159,10 +162,7 @@ test('a pasted commit becomes a project, its facts, and a guide to download', as
 
     state.refuse = 'ATLAS_REPOSITORY_NOT_ACCESSIBLE';
     await open.click();
-    await page
-      .getByRole('alert')
-      .getByText('GitHub has no public project with this commit')
-      .waitFor();
+    await page.getByRole('alert').getByText('GitHub has no public project or commit').waitFor();
     state.refuse = null;
     await open.click();
 
@@ -192,6 +192,41 @@ test('a pasted commit becomes a project, its facts, and a guide to download', as
     const file = await waiting;
     assert.equal(file.suggestedFilename(), 'recipe-box-3f9c1e7a5b2d-guide.md');
     assert.match(await readFile(await file.path(), 'utf8'), /Not built or run/);
+  });
+});
+
+test('a project address alone opens its newest commit, looked up once', async () => {
+  await withPage(async (page, url, state) => {
+    let lookups = 0;
+    await page.route('**/api/github/newest-commit**', async (route) => {
+      lookups++;
+      assert.equal(
+        new URL(route.request().url()).searchParams.get('repositoryUrl'),
+        saved.repositoryUrl,
+      );
+      if (lookups === 1)
+        return route.fulfill({ status: 503, json: { error: 'ATLAS_NEWEST_COMMIT_UNKNOWN' } });
+      return route.fulfill({
+        json: { repositoryUrl: saved.repositoryUrl, commitSha: saved.commitSha },
+      });
+    });
+    await page.goto(url);
+    await page.getByRole('banner').getByRole('button', { name: 'Open a GitHub project' }).click();
+    await page.getByLabel('Address on GitHub').fill(saved.repositoryUrl);
+    const open = page.getByRole('button', { name: 'Open project', exact: true });
+    await open.click();
+    await page.getByRole('alert').getByText('did not say which version is the newest').waitFor();
+    assert.equal(state.posts.length, 0);
+    state.refuse = 'ATLAS_REPOSITORY_DOWNLOAD_FAILED';
+    await open.click();
+    await page.getByRole('alert').getByText('did not finish').waitFor();
+    state.refuse = null;
+    await open.click();
+    await page.getByRole('heading', { name: 'Get a guide to this code' }).waitFor();
+    await page.getByText(sha).waitFor();
+    assert.equal(lookups, 2); // Trying the download again keeps the commit that was found.
+    assert.deepEqual(state.posts[0].body, state.posts[1].body);
+    assert.equal(state.posts[0].body.commitSha, sha);
   });
 });
 

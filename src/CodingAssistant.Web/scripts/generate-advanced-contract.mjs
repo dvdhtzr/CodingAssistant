@@ -354,6 +354,15 @@ export const advancedOperations = [
     requestFields: ['repositoryUrl', 'commitSha'],
   },
   {
+    id: 'V9NewestGitHubCommit',
+    method: 'get',
+    path: '/api/github/newest-commit',
+    status: '200',
+    pathParams: [],
+    query: ['repositoryUrl'],
+    responseFields: ['repositoryUrl', 'commitSha'],
+  },
+  {
     id: 'V9OpenGitHubProject',
     method: 'post',
     path: '/api/projects/open-github',

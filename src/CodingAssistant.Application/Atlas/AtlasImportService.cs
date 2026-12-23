@@ -17,6 +17,12 @@ public interface IGitHubArchiveDownloader
     Task<byte[]> DownloadAsync(GitHubCommit commit, CancellationToken cancellation);
 }
 
+/// <summary>Asks GitHub which commit is the newest on a public repository's default branch (Infrastructure; fixed origin).</summary>
+public interface IGitHubNewestCommit
+{
+    Task<string> FindAsync(string owner, string repo, CancellationToken cancellation);
+}
+
 /// <summary>What the Code Atlas makes of a downloaded archive.</summary>
 public sealed record AtlasImportBuild(IReadOnlyList<(string Path, string Sha256, string Content)> Files, string SourceRevision,
     string Coverage, int ExcludedFiles, string GraphJson);
@@ -53,7 +59,7 @@ public interface IAtlasImportStore
 public sealed class AtlasImportService(
     ProjectService projects,
     IAtlasImportStore store,
-    IGitHubArchiveDownloader downloader,
+    IGitHubArchiveDownloader downloader, IGitHubNewestCommit newest,
     IAtlasImportBuilder builder,
     TimeProvider clock)
 {
@@ -100,6 +106,14 @@ public sealed class AtlasImportService(
         }
 
         return await SaveAsync(projectId, await DownloadAsync(commit, cancellation), cancellation);
+    }
+
+    /// <summary>The newest commit of a public repository, by its exact hash. Nothing is downloaded or saved.</summary>
+    public async Task<GitHubCommit> NewestAsync(string? repositoryUrl, CancellationToken cancellation)
+    {
+        var (owner, repo) = GitHubCommit.ParseRepository(repositoryUrl);
+        var address = "https://github.com/" + owner + "/" + repo;
+        return GitHubCommit.Parse(address, await newest.FindAsync(owner, repo, cancellation));
     }
 
     /// <summary>

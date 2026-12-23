@@ -18,26 +18,36 @@ export function OpenGitHubProject({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // The same commit keeps its request ID, so trying again can never make a second project.
-  const attempt = useRef<{ key: string; requestId: string } | null>(null);
+  const attempt = useRef<{ key: string; requestId: string; commitSha: string } | null>(null);
   const found = githubAddress(address);
   const typed = typedCommit.trim();
   const commitSha = found?.commitSha ?? (/^[a-f0-9]{40}$/.test(typed) ? typed : null);
-  const ready = found && commitSha ? { repositoryUrl: found.repositoryUrl, commitSha } : null;
+  // A project address alone means its newest version; a branch or short commit still needs an exact one.
+  const newest = !!found && !commitSha && !found.branch;
+  const ready = !!found && (!!commitSha || newest);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || !ready) return;
-    const key = ready.repositoryUrl + '@' + ready.commitSha;
-    if (attempt.current?.key !== key) attempt.current = { key, requestId: requestId() };
+    if (busy || !found || !ready) return;
+    const { repositoryUrl } = found;
+    const key = repositoryUrl + '@' + (commitSha ?? 'newest');
     setBusy(true);
     onBusy(true);
     setError('');
     let opened: string | null = null;
     try {
+      const { signal } = new AbortController();
+      if (attempt.current?.key !== key)
+        attempt.current = {
+          key,
+          requestId: requestId(),
+          commitSha: commitSha ?? (await client.newestCommit(repositoryUrl, signal)).commitSha,
+        };
+      const exact = attempt.current;
       opened = (
         await client.openGitHub(
-          { requestId: attempt.current.requestId, ...ready },
-          new AbortController().signal,
+          { requestId: exact.requestId, repositoryUrl, commitSha: exact.commitSha },
+          signal,
         )
       ).projectId;
     } catch (failure) {
@@ -57,8 +67,8 @@ export function OpenGitHubProject({
       <p className="eyebrow">Open a GitHub project</p>
       <h1 id="open-heading">Which project do you want to understand?</h1>
       <p>
-        Paste the address of a commit in a public GitHub project. The app downloads that one commit
-        and reads it. It does not build, run or change it.
+        Paste the address of a public GitHub project. The app downloads one exact version and reads
+        it. It does not build, run or change it.
       </p>
       <form onSubmit={(e) => void submit(e)}>
         <label htmlFor="github-address">Address on GitHub</label>
@@ -70,7 +80,7 @@ export function OpenGitHubProject({
           autoComplete="off"
           spellCheck={false}
           onChange={(e) => setAddress(e.target.value)}
-          placeholder="https://github.com/owner/project/commit/…"
+          placeholder="https://github.com/owner/project"
           required
         />
         {address.trim() && !found && (
@@ -79,7 +89,7 @@ export function OpenGitHubProject({
             owner and a project.
           </p>
         )}
-        {found && !found.commitSha && (
+        {found?.branch && (
           <>
             <label htmlFor="github-commit">Commit</label>
             <input
@@ -93,18 +103,24 @@ export function OpenGitHubProject({
               placeholder="40 letters and digits"
             />
             <p className="muted">
-              {found.branch
-                ? 'This address names a branch or a short commit, which can change its meaning. '
-                : 'The app needs one exact version. '}
-              On GitHub, open the list of commits, choose the newest one, and copy its address or
-              its full number.
+              This address names a branch or a short commit. Paste the project address alone for its
+              newest version, or give the full number of one commit.
             </p>
           </>
         )}
-        {ready && found && (
+        {found && ready && (
           <p role="status">
-            This opens <strong>{found.name}</strong> at commit{' '}
-            <code className="digest">{ready.commitSha}</code>
+            This opens{' '}
+            {commitSha ? (
+              <>
+                <strong>{found.name}</strong> at commit <code className="digest">{commitSha}</code>
+              </>
+            ) : (
+              <>
+                the newest version of <strong>{found.name}</strong>. The app saves and shows its
+                exact commit.
+              </>
+            )}
           </p>
         )}
         {error && (
