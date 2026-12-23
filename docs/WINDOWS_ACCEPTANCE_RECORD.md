@@ -637,11 +637,30 @@ Windows PowerShell event log.
 
 No decision was made on them.
 
-### Part 4 — upgrade, reset and restore, on a copy: not run
+### Part 4 — upgrade, reset and restore, on a copy: run by the owner on 9bccfa59, one confirmation still open
 
-- [ ] Existing projects open and look right.
-- [ ] A database change leaves a copy in `data\backups` from before the upgrade.
-- [ ] Reset leaves a usable project.
+All times are UTC on 2026-12-23. dave ran `CopyLive`, `Save` and `Restore` on a copy of the real data. Claude compared counts and
+checksums per table and project, from private copies that were deleted afterwards. The real data has one project, so dave
+created a second one in the copy before `Save`.
+
+- [x] Existing projects open and look right. dave, 21:26: "yup. works like gangbusters". All records of the project were in the
+  copy, and the database check was ok.
+- [x] A database change leaves a copy in `data\backups` from before the upgrade. Two migrations ran on the first start. They
+  added one empty table and one empty column. The backup of 21:24:25 has the same contents as the real data.
+- [x] The page asks for a typed confirmation first. The confirmation text contains the scope and the project.
+- [x] Source, reviews and repairs of that project are gone; its plan and activity history remain. The reset with the scope
+  Software Engineering ran at 21:30:07. It removed the 3 source files, their run and its job. This project had no reviews or
+  repairs; their removal was only seen in the trial below.
+- [x] The other project did not change, and source generation can be started again. dave, 21:30: "it works". The saved data has
+  the approved plan and no job or run in the way. The generation itself was not started.
+- [ ] After `Restore`, the project is as it was before the reset. `Restore` ran at 21:31:01. The data matched the saved copy,
+  except for one unapproved team preview from 21:31:42, after the restart. The page creates it when "Show what I would allow"
+  is pressed. Still open: dave to confirm that the project looks as before.
+
+The files of the real data had the same checksums before and after.
+
+**Easy to miss:** the reset list starts on "QA / Quality". dave's first two resets (21:27:35 and 21:28:50) ran with that scope
+and removed nothing, because the project had no reviews. The page did not say so, and the reset looked finished.
 
 **Trial by Claude on 2026-12-23, on a throwaway copy of the "Restaurant Bill" backup.** It does not count for part 4,
 because part 4 needs dave's real projects. It used 9bccfa59 on another port with a scripted stand-in for Ollama, and `Save`
@@ -658,5 +677,5 @@ and `Restore` from a copy of the script with another folder and port check. `Cop
 
 ### Outcome
 
-Milestone F is **not accepted yet**: parts 1, 2 and 3 passed, and part 4 has not run.
+Milestone F is **not accepted yet**: parts 1, 2 and 3 passed, and one box of part 4 is open.
 The trial in part 2 does not count towards acceptance.
