@@ -6,9 +6,13 @@ namespace CodingAssistant.CodeAtlas;
 
 public sealed class SourceSmokeScopeInspector : ISourceSmokeScopeInspector
 {
-    public SourceSmokeScopeBinding? Inspect(VerificationSource source)
+    public SourceSmokeScopeBinding? Inspect(VerificationSource source) => Bind(source, StaticWebVerificationScope.Preview(source));
+
+    public SourceSmokeScopeBinding? InspectForWebTests(VerificationSource source) =>
+        Bind(source, StaticWebVerificationScope.Preview(source, eitherChoice: true));
+
+    private static SourceSmokeScopeBinding? Bind(VerificationSource source, StaticWebVerificationScopePreview scope)
     {
-        var scope = StaticWebVerificationScope.Preview(source);
         return scope is
         {
             Status: "SCOPE_CANDIDATE",

@@ -27,7 +27,9 @@ public static class StaticWebVerificationScope
         ".html", ".css", ".js", ".json",
     };
 
-    public static StaticWebVerificationScopePreview Preview(VerificationSource source)
+    /// <param name="source">The saved run with its approved plan.</param>
+    /// <param name="eitherChoice">Also accept a project whose approved architecture style, and not its technology choice, is static web.</param>
+    public static StaticWebVerificationScopePreview Preview(VerificationSource source, bool eitherChoice = false)
     {
         var state = source.State;
         var run = state.Run;
@@ -67,7 +69,7 @@ public static class StaticWebVerificationScope
             problems.Add("APPROVED_ARCHITECTURE_MISMATCH");
         }
 
-        if (!architecture.StaticWeb)
+        if (!architecture.StaticWeb && !(eitherChoice && architecture.StaticWebByStyle))
         {
             problems.Add("NOT_STATIC_WEB_PROFILE");
         }
