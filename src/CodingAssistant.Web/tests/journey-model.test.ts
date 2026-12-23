@@ -9,7 +9,7 @@ import {
 } from '../src/product/collaborationPresentation.ts';
 import { interviewView, decisionView, planReadView } from '../src/product/planningModel.ts';
 import { runView, deliveryView } from '../src/product/engineeringModel.ts';
-import { deliveryDetails, reviewView } from '../src/product/qualityModel.ts';
+import { deliveryDetails, reviewView, qualityStep } from '../src/product/qualityModel.ts';
 
 const p = 'a'.repeat(32),
   rid = 'b'.repeat(32),
@@ -550,4 +550,119 @@ test('focused collaboration follows actual saved requirements and required appro
   assert.equal(conversationFocus(null, false, 1, state), 'question');
   assert.equal(collaborationLanding({ ...state, destination: 'planning' }), 'planning');
   assert.equal(collaborationLanding({ ...state, destination: 'quality' }), 'conversation');
+});
+
+test('a rechecked repair names its round, counts what is open and leads to the next round', () => {
+  const cycle = {
+    id: '1'.repeat(32),
+    runId: rid,
+    parentRunId: '2'.repeat(32),
+    proposalId: '3'.repeat(32),
+    model: 'fixture:7b',
+    paths: ['index.html'],
+    parentSourceSha256: l,
+    sourceSha256: h,
+    bindingSha256: h,
+    jobState: 'Succeeded',
+    runStatus: 'Generated',
+    phase: 'RepairGenerated',
+    errorCode: null,
+    current: true,
+    createdUtc: t,
+    stagedProtocol: null,
+    grantId: null,
+  };
+  const finding = (verdict: string, gate = 'Passed') => ({
+    reviewId: '4'.repeat(32),
+    index: 0,
+    path: 'index.html',
+    origin: 'LeadSoftwareEngineer',
+    gate,
+    verdict,
+    state: 'Open',
+  });
+  const recovery = (value: Record<string, unknown>) => ({
+    proposalId: cycle.proposalId,
+    value: {
+      outcomes: ['NoProgress'],
+      cycleInFlight: false,
+      alternateStrategyUsed: false,
+      action: 'Continue',
+      reason: 'None',
+      stopped: null,
+      latestRunId: rid,
+      latestSourceSha256: h,
+      ...value,
+    },
+  });
+  const evidence = (root: ReturnType<typeof recovery>, verdicts: string[]) => ({
+    ...ready,
+    recovery: {
+      ...ready.recovery,
+      cycles: [cycle],
+      root,
+      recheck: {
+        cycleId: cycle.id,
+        value: {
+          id: '5'.repeat(32),
+          state: 'Succeeded',
+          findings: verdicts.map((v) => finding(v)),
+        },
+      },
+    },
+  });
+
+  // Continue, with something still open: the owner is led to the next repair, not to a dead end.
+  const next = deriveJourney(p, evidence(recovery({}), ['NotAddressed', 'Addressed']));
+  assert.equal(next.status, 'owner-action');
+  assert.equal(next.action, 'review-repair');
+  assert.match(next.reason, /Round 2 /);
+  assert.match(next.reason, /1 of 2 findings is still open/);
+
+  // A strategy change is the next round starting, not a blockage.
+  const changed = deriveJourney(
+    p,
+    evidence(recovery({ action: 'ChangeStrategy' }), ['NotAddressed']),
+  );
+  assert.equal(changed.status, 'running');
+  assert.match(changed.reason, /new Lead review of the repaired source has been started/);
+
+  // Each way of stopping says why, in words, and offers no retry.
+  for (const [reason, words] of [
+    ['BudgetExhausted', /all 8 repairs allowed by this authorization have been used/],
+    ['NoProgressAfterStrategyChange', /a second approach did not get further than the first/],
+  ] as const) {
+    const stopped = deriveJourney(
+      p,
+      evidence(recovery({ action: 'Escalate', reason }), ['NotAddressed']),
+    );
+    assert.equal(stopped.status, 'stopped');
+    assert.equal(stopped.action, 'inspect-recovery');
+    assert.match(stopped.reason, words);
+    assert.match(stopped.reason, /Nothing retries by itself/);
+    assert.equal(qualityStep(stopped, { lead: null, qa: null }).title, 'Stopped');
+  }
+
+  // Nothing open and nothing to change: the recheck no longer holds the journey up.
+  const clear = deriveJourney(p, evidence(recovery({ outcomes: ['Progress'] }), ['Addressed']));
+  assert.notEqual(clear.action, 'inspect-recovery');
+
+  // A finding the owner rejected with a reason counts as handled, not as open.
+  const rejected = {
+    ...ready,
+    recovery: {
+      ...ready.recovery,
+      cycles: [cycle],
+      root: recovery({ outcomes: ['Progress'] }),
+      recheck: {
+        cycleId: cycle.id,
+        value: {
+          id: '5'.repeat(32),
+          state: 'Succeeded',
+          findings: [finding('RejectedByOwner', 'OwnerRejected'), finding('Addressed')],
+        },
+      },
+    },
+  };
+  assert.notEqual(deriveJourney(p, rejected).action, 'inspect-recovery');
 });
