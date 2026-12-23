@@ -43,7 +43,7 @@ Only hand-written samples can be run today. Generated projects stay refused by t
 | `expect-missing` | `text` | The text is not visible |
 | `expect-field` | `field`, `text` | An input box holds exactly this text |
 
-Fields and buttons are found by the name a person sees, such as a label. Each name must fit exactly one field or button. A number must match completely: `15.00` does not match `115.00`. Every test ends with an `expect` step and gets a new, empty browser.
+Fields and buttons are found by the name a person sees, such as a label. Each name must fit exactly one field or button. A number must match completely: `15.00` does not match `115.00`. Messages that a page shows with `alert` or `confirm` are answered with OK, and `expect` can read them until the next action. Every test ends with an `expect` step and gets a new, empty browser.
 
 ## Limits
 

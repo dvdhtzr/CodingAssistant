@@ -6,6 +6,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {QUALIFICATION_BROWSER_ARGS,createPipeTransport,closeBrowserProcess} from './windows_aet8_pipe_driver.mjs';
 import {createCandidateSessionManager} from './static_web_candidate_driver.mjs';
+import {isCheck} from './simple_web_test_list.mjs';
 
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const fail=code=>{throw Error(code);};
@@ -97,6 +98,7 @@ function pageTools(){
     ready:()=>document.readyState==='complete',
     started:()=>performance.timeOrigin,
     seen:()=>document.body?tidy(document.body.innerText).slice(0,1000):'',
+    says:(text,wanted)=>has(text,wanted),
     text:wanted=>!!document.body&&contains(document.body,wanted),
     near(label,wanted){
       const blocks=[],values=[];
@@ -153,9 +155,21 @@ function pageTools(){
   };
 }
 const TOOLS='('+pageTools+')()';
+// Reads the messages of alert, confirm and prompt, which stop the page until they are answered.
+export function watchDialogs(stream,answer){
+  let rest='',count=0;
+  stream.on('data',chunk=>{
+    const parts=(rest+chunk.toString('latin1')).split('\0');rest=parts.pop();
+    for(const part of parts)if(part.includes('"Page.javascriptDialogOpening"')){
+      let event;try{event=JSON.parse(Buffer.from(part,'latin1').toString('utf8'));}catch{continue;}
+      // A page that never stops asking is left waiting, and is then reported as not responding.
+      if(event.method==='Page.javascriptDialogOpening'&&++count<=50)answer(String(event.params?.message??'').slice(0,1000));
+    }
+  });
+}
 const KEYS={Enter:13,Escape:27,Tab:9,Backspace:8,Delete:46,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40};
 
-export function createSimplePage(transport,sessionId,origin,pages,assertActive=()=>{},{waitMs=3000,settleMs=300}={}){
+export function createSimplePage(transport,sessionId,origin,pages,assertActive=()=>{},{dialogs=[],waitMs=3000,settleMs=300}={}){
   // A page can hang itself. If the browser still answers, that is the page's fault, not the check's.
   async function send(method,params={}){
     assertActive();
@@ -275,7 +289,12 @@ export function createSimplePage(transport,sessionId,origin,pages,assertActive=(
       await loaded();
     },
     async expect({text}){
-      if(!await until(()=>ask('text',text),x=>x))throw new PageFailure('TEXT_NOT_FOUND',await ask('seen'));
+      const shown=async()=>{
+        if(await ask('text',text))return true;
+        for(const message of dialogs)if(await ask('says',message,text))return true;
+        return false;
+      };
+      if(!await until(shown,x=>x))throw new PageFailure('TEXT_NOT_FOUND',await ask('seen'));
     },
     async 'expect-near'({near,text}){
       const value=await until(()=>ask('near',near,text),x=>x.found);
@@ -296,6 +315,8 @@ export function createSimplePage(transport,sessionId,origin,pages,assertActive=(
   return Object.freeze({
     page:Object.freeze({async run(step){
       if(failure)throw failure;
+      // A message belongs to the step that caused it.
+      if(!isCheck(step.action))dialogs.length=0;
       await actions[step.action](step);
     }}),
     // A first page that hangs or is missing fails the test, and must not stop the other tests.
@@ -339,7 +360,13 @@ export function openSimpleWebDriver(origin,pages,{temporary,browser,environment}
         const {targetId}=await transport.send('Target.createTarget',{url:'about:blank'});
         const {sessionId}=await transport.send('Target.attachToTarget',{targetId,flatten:true});
         if(typeof sessionId!=='string')fail('CANDIDATE_BROWSER_ATTACH_FAILED');
-        return {...createSimplePage(transport,sessionId,address,pages,assertActive),close};
+        const dialogs=[];
+        watchDialogs(child.stdio[4],message=>{
+          dialogs.push(message);
+          transport.send('Page.handleJavaScriptDialog',{accept:true},sessionId).catch(()=>{});
+        });
+        await transport.send('Page.enable',{},sessionId);
+        return {...createSimplePage(transport,sessionId,address,pages,assertActive,{dialogs}),close};
       }catch(e){await close();throw e;}
     }
   });
