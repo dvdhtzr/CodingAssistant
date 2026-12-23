@@ -643,6 +643,19 @@ No decision was made on them.
 - [ ] A database change leaves a copy in `data\backups` from before the upgrade.
 - [ ] Reset leaves a usable project.
 
+**Trial by Claude on 2026-12-23, on a throwaway copy of the "Restaurant Bill" backup.** It does not count for part 4,
+because part 4 needs dave's real projects. It used 9bccfa59 on another port with a scripted stand-in for Ollama, and `Save`
+and `Restore` from a copy of the script with another folder and port check. `CopyLive` was not run.
+
+- The upgrade added one empty table, changed no other data, and left a copy in `data\backups`.
+- The reset button stayed off until the confirmation text was typed. The reset removed the source, reviews, repairs and jobs of
+  that project. Its specification, architecture and plan and a second project were unchanged, its activity history gained one
+  entry, and the page offered "Write the code" again.
+- After `Restore`, every table was identical to the saved copy, and the project opened as before.
+- In Git Bash the script stops with "Could not identify the current Windows user", because Git Bash has its own `whoami`. An
+  empty `saved` folder is then left behind, and `Restore` moves the current data aside before it notices. Nothing is lost. In
+  a PowerShell window started from Windows this does not happen.
+
 ### Outcome
 
 Milestone F is **not accepted yet**: parts 1, 2 and 3 passed, and part 4 has not run.
