@@ -8,8 +8,8 @@ the AEI baseline refers to, so write what happened, not what was meant to happen
 
 **Accepted candidate:** `e2405e64b23a9fb5a26cec2312ba3be0ef0933c7`, the merge of
 [pull request #380](https://github.com/dvdhtzr/CodingAssistant/pull/380) and the head of `main` at the
-time of the run. It contains all of milestones A to E. Parts 2 to 4 use a later commit, `026d5de1`; see
-"Part 1 a third time" below.
+time of the run. It contains all of milestones A to E. Parts 2 to 4 use a later commit, `e02d1d1f`; see
+"Part 1 a fourth time" below.
 
 **Machine and toolchain, as the run reported them:** Windows NT 10.0.26300.0, PowerShell 5.1.26100.10248,
 .NET SDK 10.0.405, Node.js v26.13.0.
@@ -98,7 +98,8 @@ first try. Full validation took 5.6 minutes.
 
 [Pull request #383](https://github.com/dvdhtzr/CodingAssistant/pull/383) then merged it into `main` as
 `026d5de1344896eb61169ed5c01c56874cccd688`. Both commits have the same git tree, so the result also holds for
-the merge. **`026d5de1` is the new candidate for parts 2 to 4.**
+the merge. `026d5de1` was the candidate for parts 2 to 4 until `e02d1d1f` replaced it; see "Part 1 a fourth
+time".
 
 - .NET tests: 2059 in total, 1985 passed, 0 failed, 74 skipped. The skipped tests and their reasons are the
   same as in the run of `7a8573ca`.
@@ -110,11 +111,43 @@ The report is in
 `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-final\report-1` on the owner's machine. It
 is not in the repository.
 
+### Part 1 a fourth time, on e02d1d1f - PASSED
+
+Pull requests #384 to #388 were merged after `026d5de1`. They change the Quality & Delivery page and the repair
+cycle, among other things, so the complete script was run again on the new head of `main`,
+`e02d1d1f01af4d6ee945b09086b14798a1803dd6`, in a clean checkout on the same machine and toolchain. It ran on
+2026-12-23 from 15:03:20 to 15:08:38 UTC (10:03 to 10:08 local time) and passed on the first try. Full
+validation took 5.1 minutes. **`e02d1d1f` is the new candidate for parts 2 to 4.**
+
+- .NET tests: 2085 in total, 2011 passed, 0 failed, 74 skipped.
+- Web tests: 92 unit tests and 10 browser tests passed.
+- Coverage of files with Windows-only code: 1748 of 3478 lines (50%).
+- The database upgrades match the code. The real data and the checkout were unchanged.
+
+**Known fault in this candidate: the recheck fails when the owner has rejected a finding.** Part 1 does not
+notice it, because no test runs a recheck with a rejected finding.
+
+- If at least one finding is classified as anything other than `ImplementationDefect`, the recheck ends as
+  Failed with `SOURCE_CHANGED`. The repair cycle then stops with `RepairRecheckUnsuccessful`, and the
+  application does not start a second recheck for the same repair.
+- Cause: since pull request #386, `RepairRecheckHandler` gives such a finding the result `OwnerRejected`, but
+  `EfRepairRecheckStore.CompleteAsync` still expects only the older results and refuses to save the recheck.
+- Proof: a temporary test with two findings, in a separate copy with scripted model replies. With both classified
+  as defects the recheck succeeded. With one classified as `NonBlockingImprovement` it failed as described. With
+  a trial fix in `EfRepairRecheckStore.cs` both passed. The fix is not in the product.
+- Effect on part 2: the saved Lead review has 5 wrong findings, so an honest classification leads to this fault.
+  The recheck should not be authorized until it is fixed.
+
+The report, the temporary test and the trial fix are in
+`%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-e02d1d1f` on the owner's machine. They are
+not in the repository.
+
 ### Part 2 — one real project: in progress
 
-**Two commits are involved.** The project "Restaurant Bill" was planned and its source was generated on
-`7a8573ca`. Its reviews failed there. Its reviews, repair and recheck will run on `026d5de1`, on the same saved
-project and source. The boxes for those steps stay open until the owner has run them.
+**Three commits are involved.** The project "Restaurant Bill" was planned and its source was generated on
+`7a8573ca`. Its reviews failed there. The Lead review finished on `026d5de1`, and the QA review failed there. The
+remaining steps are to run on `e02d1d1f` or a later fix, on the same saved project and source. The boxes for
+those steps stay open until the owner has run them.
 
 The project's requirements deliberately include rules that small models often miss: strict number input, and
 amounts in whole cents.
