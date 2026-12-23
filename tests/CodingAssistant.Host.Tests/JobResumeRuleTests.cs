@@ -35,6 +35,6 @@ public sealed class JobResumeRuleTests(TestHost host) : IClassFixture<TestHost>
             .Where(h => !h.MayResume(new JobContext(JobId.New(), h.Kind, ProjectId.New(), 1, "{}", null)))
             .Select(h => h.Kind).Order(StringComparer.Ordinal);
 
-        Assert.Equal(["coordination.planning", "coordination.repair-proposal", "engineering.repair"], refused);
+        Assert.Equal(["atlas.guide", "coordination.planning", "coordination.repair-proposal", "engineering.repair"], refused);
     }
 }

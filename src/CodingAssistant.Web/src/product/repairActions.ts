@@ -22,7 +22,7 @@ import {
 } from './repairReadback';
 import {
   choices,
-  exactQuestionPolicy,
+  exactPolicy,
   findingKey,
   planUndecided,
   questionAllowed,
@@ -240,27 +240,29 @@ export async function readQuestionTask(
       .at(-1)?.sequence ?? null
   );
 }
-async function allowQuestion(
+/** One owner click: propose exactly these operations, and approve that exact proposal. */
+export async function allowOperations(
   c: ProductClient,
   p: string,
   s: AbortSignal,
   plan: Plan,
+  operations: readonly string[],
 ): Promise<Policy> {
   let policy = await readPolicy(c, p, s);
-  if (questionAllowed(policy, plan)) return policy!;
-  if (policy?.status !== 'Proposed' || !exactQuestionPolicy(policy, plan))
+  if (policy?.status === 'Approved' && exactPolicy(policy, plan, operations)) return policy;
+  if (policy?.status !== 'Proposed' || !exactPolicy(policy, plan, operations))
     policy = policyView(
       await c.engineering('V9ProposeDelegation', p, s, {
         body: {
           expectedRevision: policy?.revision ?? 0,
           planSha256: plan.planSha256,
-          operations: [...questionOperations],
+          operations: [...operations],
         },
       }),
       p,
     );
   // Approve only exactly what the button named, never whatever happens to be saved.
-  if (policy.status !== 'Proposed' || !exactQuestionPolicy(policy, plan))
+  if (policy.status !== 'Proposed' || !exactPolicy(policy, plan, operations))
     throw Error('The saved permission is not the one on screen');
   const approved = policyView(
     await c.engineering('V9ApproveDelegation', p, s, { body: delegationReview(policy, 'APPROVE') }),
@@ -269,11 +271,38 @@ async function allowQuestion(
   if (
     approved.policySha256 !== policy.policySha256 ||
     approved.revision !== policy.revision ||
-    !exactQuestionPolicy(approved, plan) ||
-    !questionAllowed(approved, plan)
+    approved.status !== 'Approved' ||
+    !exactPolicy(approved, plan, operations)
   )
     throw Error('The permission was not confirmed');
   return approved;
+}
+async function allowQuestion(c: ProductClient, p: string, s: AbortSignal, plan: Plan) {
+  const policy = await readPolicy(c, p, s);
+  return questionAllowed(policy, plan)
+    ? policy!
+    : allowOperations(c, p, s, plan, questionOperations);
+}
+/** Ends one saved session. The Host keeps everything that was said in it. */
+export async function closeSession(
+  c: ProductClient,
+  p: string,
+  s: AbortSignal,
+  shown: NonNullable<Awaited<ReturnType<typeof readSession>>>,
+) {
+  const closed = session(
+    await c.engineering('V9CancelCollaboration', p, s, {
+      path: { sessionId: shown.id },
+      body: {
+        expectedRevision: shown.revision,
+        bindingSha256: shown.bindingSha256,
+        confirmation: 'CANCEL ' + shown.bindingSha256,
+      },
+    }),
+    p,
+  );
+  if (closed.id !== shown.id || closed.state !== 'Cancelled')
+    throw Error('The session was not closed');
 }
 /** One owner click: this permission, a session for exactly this code, and one question. */
 export async function askTechnicalLead(
@@ -298,19 +327,7 @@ export async function askTechnicalLead(
   if (open?.state === 'AwaitingDecision' && !usable(open)) {
     // The Host allows one open session. Close one only when it is for other code or permission.
     if (open.current) throw Error('Another session is open for this project');
-    const closed = session(
-      await c.engineering('V9CancelCollaboration', p, s, {
-        path: { sessionId: open.id },
-        body: {
-          expectedRevision: open.revision,
-          bindingSha256: open.bindingSha256,
-          confirmation: 'CANCEL ' + open.bindingSha256,
-        },
-      }),
-      p,
-    );
-    if (closed.id !== open.id || closed.state !== 'Cancelled')
-      throw Error('The old session was not closed');
+    await closeSession(c, p, s, open);
     open = null;
   }
   if (!open || !usable(open)) {

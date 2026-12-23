@@ -35,6 +35,14 @@ internal sealed class EfAtlasImportStore(IDbContextFactory<AppDbContext> context
             .SingleOrDefaultAsync(cancellation);
     }
 
+    public async Task<IReadOnlyList<GuideFile>> FilesAsync(ProjectId projectId, string importId, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        return await context.AtlasImportFiles.AsNoTracking()
+            .Where(f => f.ImportId == importId && context.AtlasImports.Any(i => i.Id == importId && i.ProjectId == projectId))
+            .OrderBy(f => f.Path).Select(f => new GuideFile(f.Path, f.Content)).ToListAsync(cancellation);
+    }
+
     public async Task<AtlasImport> AddAsync(AtlasImport import, IReadOnlyList<AtlasImportFile> files, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);

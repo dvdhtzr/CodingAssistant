@@ -30,6 +30,13 @@ The owner authorized GitHub development pushes, PRs and merges in the current Ch
 
 
 
+## Code opened from GitHub
+
+- Only one exact commit of a public `https://github.com` repository is downloaded, on the owner's click. For a project address without a commit, the app first asks `api.github.com` for the newest one, without credentials. Branches, tags and other hosts are refused.
+- Imported text is data. It is never built, run, evaluated or restored, and it cannot change what a model is asked or what is accepted.
+- The model that writes the guide has no tools. Its answer is a list of sentences, each with a file and lines. A sentence is kept only if that place exists in the commit and was shown to the model. This proves the place, not that the sentence is right.
+- The Markdown download escapes imported names and model text, so it cannot carry a link, an image or HTML.
+
 ## M1.8 — owner Dell ACP initialize verification (GREEN, November 19, 2026)
 
 The Dell ran `python3 tools/m1/acpx_initialize_probe.py` against the

@@ -149,6 +149,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
             services.AddSingleton<IChatClientFactory>(provider =>
                 QualificationChatFactory?.Invoke(Chat, provider.GetRequiredService<ILoggerFactory>()) ?? Chat);
             services.AddSingleton<Application.Atlas.IGitHubArchiveDownloader>(Archives);
+            services.AddSingleton<Application.Atlas.IGitHubNewestCommit>(Archives);
             QualificationServices?.Invoke(services);
         });
     }
@@ -403,6 +404,16 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         {"verdict":"UnableToDetermine","rationale":"The trusted evaluator does not establish coverage of this criterion."}
         """;
 
+    /// <summary>What the model answers for every part of a project guide.</summary>
+    public string GuideReply { get; set; } = """
+        {"statements":[{"text":"An order can be placed.","path":"Sample/Order.cs","startLine":1,"endLine":2},
+                       {"text":"This place does not exist.","path":"Sample/Missing.cs","startLine":1,"endLine":2}]}
+        """;
+
+    public ReplyGate? GuideGate { get; set; }
+
+    public ConcurrentQueue<string> GuideMessages { get; } = new();
+
     public string LeadReply { get; set; } = """{"disposition":"Approved","summary":"No static concerns were found.","findings":[]}""";
 
     /// <summary>The Lead answer to a recheck, which asks for verdicts. Null means the Lead answers with <see cref="LeadReply"/>.</summary>
@@ -423,6 +434,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         AgentPurpose.Specification => new Fixed(this, "# Offline notes\n\n## Goal\n" + new string('x', 400)),
         AgentPurpose.Architecture => new Fixed(this, Recommendation),
         AgentPurpose.TechnicalLead => new TechnicalLeadRouted(this),
+        AgentPurpose.ProjectGuide => new GuideRouted(this),
         _ => this,
     };
 
@@ -516,6 +528,32 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
                 ? owner.TechnicalLeadReorganizationReply
                 : null;
             return new ChatResponse(new ChatMessage(ChatRole.Assistant, reorganization ?? owner.PlanReply));
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class GuideRouted(ScriptedChat owner) : IChatClient
+    {
+        public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            owner.SystemPrompts.Enqueue(options?.Instructions ?? "");
+            owner.GuideMessages.Enqueue(string.Join('\n', messages.Select(m => m.Text)));
+            if (owner.GuideGate is { } gate)
+            {
+                gate.Entered.TrySetResult();
+                await gate.Release.Task;
+            }
+
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, owner.GuideReply));
         }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
@@ -638,13 +676,22 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 /// Serves one fixture archive for any commit and records what was asked for (the v1 smoke test's
 /// <c>AtlasFixtureDownloader</c>). No network is used.
 /// </summary>
-public sealed class FixtureArchiveDownloader : Application.Atlas.IGitHubArchiveDownloader
+public sealed class FixtureArchiveDownloader : Application.Atlas.IGitHubArchiveDownloader, Application.Atlas.IGitHubNewestCommit
 {
     private int _downloads;
 
     public int Downloads => _downloads;
 
+    public static string Newest { get; } = new('e', 40);
+
+    public Task<string> FindAsync(string owner, string repo, CancellationToken cancellation) => repo == "Missing"
+        ? Task.FromException<string>(new DomainException(ErrorCode.AtlasRepositoryNotAccessible))
+        : Task.FromResult(Newest);
+
     public Domain.Atlas.GitHubCommit? Last { get; private set; }
+
+    /// <summary>Commits GitHub does not have; asking for one fails as a missing public commit does.</summary>
+    public ConcurrentDictionary<string, byte> Missing { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The v1 fixture: three source files under a root folder, plus a dependency and an image that are excluded.</summary>
     public static byte[] Archive { get; } = Build(
@@ -658,7 +705,9 @@ public sealed class FixtureArchiveDownloader : Application.Atlas.IGitHubArchiveD
     {
         Interlocked.Increment(ref _downloads);
         Last = commit;
-        return Task.FromResult(Archive);
+        return Missing.ContainsKey(commit.Commit)
+            ? Task.FromException<byte[]>(new DomainException(ErrorCode.AtlasRepositoryNotAccessible))
+            : Task.FromResult(Archive);
     }
 
     private static byte[] Build(params (string Name, string Content)[] entries)

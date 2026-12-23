@@ -822,18 +822,17 @@ export function TeamConversation({ activity }: { activity: ActivityState }) {
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
       <summary>
-        Recorded coordination evidence{' '}
+        Messages between the team members{' '}
         {handoffs.length > 0 ? '· ' + handoffs.length + ' recent handoffs' : ''}
       </summary>
       <p className="muted">
-        Saved coordinator-mediated handoffs and agent proposals. This is orchestration evidence, not
-        peer chat. The Product Owner is the only communication hub; these records are separate from
-        the Product Owner transcript and their sequence numbers are not interchangeable.
+        Every message goes through the Product Owner. Your own conversation with the Product Owner
+        is on its own page.
       </p>
       {activity.status === 'Stale' && (
-        <p role="alert">Activity readback stale; displayed records are historical.</p>
+        <p role="alert">The list could not be refreshed. This is what was read last.</p>
       )}
-      <h3>Host activity handoffs</h3>
+      <h3>Work that was passed on</h3>
       {handoffs.map(({ event, edge }) => (
         <button
           className="ef-communication"
@@ -850,11 +849,9 @@ export function TeamConversation({ activity }: { activity: ActivityState }) {
           </small>
         </button>
       ))}
-      {!handoffs.length && (
-        <p className="muted">No explicit handoffs in the current activity window.</p>
-      )}
-      <h3>Agent proposals for the displayed run</h3>
-      {(run.error || communications.error) && <p role="alert">Saved proposals unavailable.</p>}
+      {!handoffs.length && <p className="muted">None in the latest history.</p>}
+      <h3>Proposals about the current code</h3>
+      {(run.error || communications.error) && <p role="alert">The proposals could not be read.</p>}
       {open && (run.loading || communications.loading) && (
         <p role="status">Reading saved proposals…</p>
       )}
@@ -868,7 +865,7 @@ export function TeamConversation({ activity }: { activity: ActivityState }) {
             {m.fromAgent} → {m.toAgent}
           </strong>
           <span>{m.summary ?? m.kind}</span>
-          <small>Proposal #{m.sequence} · no dispatch authority</small>
+          <small>Proposal #{m.sequence} · starts nothing by itself</small>
         </button>
       ))}
       {open &&
@@ -876,9 +873,7 @@ export function TeamConversation({ activity }: { activity: ActivityState }) {
         !run.loading &&
         !communications.loading &&
         !run.error &&
-        !communications.error && (
-          <p className="muted">No matching proposals in this bounded message window.</p>
-        )}
+        !communications.error && <p className="muted">None in the latest messages.</p>}
     </details>
   );
 }

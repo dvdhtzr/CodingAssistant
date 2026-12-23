@@ -62,6 +62,11 @@ public static class CodeAtlasRepositoryArchive
          // instructions, and nothing here acts on their text.
          ".md", ".markdown", ".yml", ".yaml"],
         StringComparer.OrdinalIgnoreCase);
+    // Files that name a project's dependencies but share their type with
+    // files nobody needs to read, so they are accepted by exact name.
+    private static readonly HashSet<string> FileNames = new(
+        ["pyproject.toml", "requirements.txt", "go.mod", "Cargo.toml"],
+        StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> ExcludedDirectories = new(
         ["node_modules", ".git", ".svn", ".hg", "bin", "obj",
          "dist", "build", ".next", ".nuxt", "coverage",
@@ -135,7 +140,8 @@ public static class CodeAtlasRepositoryArchive
                 inBuildDirectory++;
                 continue;
             }
-            if (!Extensions.Contains(Path.GetExtension(path)))
+            if (!Extensions.Contains(Path.GetExtension(path)) &&
+                !FileNames.Contains(parts[^1]))
             {
                 unsupportedType++;
                 continue;

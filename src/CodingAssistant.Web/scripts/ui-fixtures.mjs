@@ -493,6 +493,160 @@ export const states = {
   },
 };
 
+const draftSpec = { ...spec, status: 'Draft', approvedUtc: null };
+const talk = (specification, readyForSpecification, messages) => ({
+  projectId: A,
+  model: messages.length ? 'fixture:7b' : null,
+  lastSequence: messages.length,
+  readyForSpecification,
+  nextTurnIsFinalAnswer: false,
+  messages: messages.map(([role, content, choice = null], i) => ({
+    sequence: i + 1,
+    role,
+    content,
+    createdUtc: time,
+    choice,
+  })),
+  specification,
+});
+const said = [
+  ['assistant', 'What should the page do?'],
+  ['owner', 'Split a restaurant bill between a number of people.'],
+];
+const noPlan = {
+  schemaVersion: 1,
+  plan: null,
+  history: [],
+  architecture: {
+    status: 'Incomplete',
+    readyForSourceGeneration: false,
+    architectureSha256: null,
+    blockingTopics: ['technology-stack', 'architecture-style'],
+    approvedChoices: [],
+  },
+};
+const proposed = (d) => ({
+  ...d,
+  status: 'Proposed',
+  effectiveStatus: 'Proposed',
+  selectedOptionId: null,
+  reviewedUtc: null,
+});
+const planTasks = ['Build the page', 'Add the calculation', 'Refuse a wrong number of people'].map(
+  (title, i) => ({
+    ...plan.outline.tasks[0],
+    id: 'task-' + (i + 1),
+    title,
+    dependsOn: i ? ['task-' + i] : [],
+  }),
+);
+const longPlan = { ...plan, outline: { ...plan.outline, tasks: planTasks } };
+const partRun = (state, errorCode = null) => ({
+  ...savedRun,
+  run: { ...savedRun.run, state, phase: 'Implementing', errorCode },
+  tasks: planTasks.map((t, i) => ({
+    id: t.id,
+    ordinal: i,
+    title: t.title,
+    state: ['Completed', state, 'Pending'][i],
+    summary: i ? null : 'Saved source',
+    startedUtc: i < 2 ? time : null,
+    completedUtc: i ? null : time,
+  })),
+  files: [{ ...file, lastWorkItemId: 'task-1' }],
+});
+const planned = (p) => ({ schemaVersion: 1, plan: p, history: [], architecture });
+const beforePlan = { '/implementation-plan': noPlan, '/delivery-evidence': undefined };
+const nothingPlanned = {
+  projectId: A,
+  planSha256: null,
+  specificationSha256: null,
+  architectureSha256: null,
+};
+/** From the first question to the written code: the page and the saved evidence it reads. */
+export const journeyStates = {
+  'start-questions': {
+    view: 'conversation',
+    unplanned: true,
+    reads: {
+      ...beforePlan,
+      '/interview': talk(null, false, []),
+      '/architecture-decisions': none(),
+    },
+  },
+  question: {
+    view: 'conversation',
+    unplanned: true,
+    reads: {
+      ...beforePlan,
+      '/architecture-decisions': none(),
+      '/interview': talk(null, false, [
+        ...said,
+        [
+          'assistant',
+          'Should everyone pay the same amount?',
+          { kind: 'single', options: ['Yes, the same for everyone', 'No, each person can differ'] },
+        ],
+      ]),
+    },
+  },
+  'write-requirements': {
+    view: 'conversation',
+    unplanned: true,
+    reads: {
+      ...beforePlan,
+      '/architecture-decisions': none(),
+      '/interview': talk(null, true, [...said, ['assistant', 'I know enough now.']]),
+    },
+  },
+  'approve-requirements': {
+    view: 'conversation',
+    unplanned: true,
+    reads: {
+      ...beforePlan,
+      '/architecture-decisions': none(),
+      '/interview': talk(draftSpec, true, [...said, ['assistant', 'I know enough now.']]),
+    },
+  },
+  'choose-technology': {
+    view: 'planning',
+    unplanned: true,
+    reads: {
+      ...beforePlan,
+      '/architecture-decisions': { schemaVersion: 1, decisions: [proposed(decisions[0])] },
+    },
+  },
+  'approve-plan': {
+    view: 'planning',
+    unplanned: true,
+    reads: {
+      '/implementation-plan': planned({
+        ...longPlan,
+        status: 'Proposed',
+        effectiveStatus: 'Proposed',
+        approvedUtc: null,
+      }),
+    },
+  },
+  'write-code': { view: 'engineering', reads: { '/implementation-plan': planned(longPlan) } },
+  writing: {
+    view: 'engineering',
+    run: partRun('Running'),
+    delivery: delivery({ currentSource: false, implementationComplete: false }),
+    reads: { '/implementation-plan': planned(longPlan) },
+  },
+  'writing-stopped': {
+    view: 'engineering',
+    run: partRun('Failed', 'MODEL_OUTPUT_TRUNCATED'),
+    delivery: delivery({ currentSource: false, implementationComplete: false }),
+    reads: { '/implementation-plan': planned(longPlan) },
+  },
+  written: { view: 'engineering', run: savedRun, delivery: delivery() },
+};
+function none() {
+  return { schemaVersion: 1, decisions: [] };
+}
+
 function emptyRead(suffix) {
   if (suffix === '/coordination')
     return { projectId: A, planning: null, source: null, executionEnabled: false };
@@ -631,6 +785,7 @@ function routes(state) {
           engineeringComplete: false,
           productAccepted: false,
           deliveryAllowed: false,
+          ...(state.unplanned ? nothingPlanned : {}),
         }
       );
     return emptyRead(suffix);

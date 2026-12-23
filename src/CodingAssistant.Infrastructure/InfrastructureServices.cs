@@ -92,6 +92,7 @@ public static class InfrastructureServices
         services.AddSingleton<IObservatoryLineageReader, EfObservatoryLineageReader>();
         services.AddSingleton<IObservatoryArtifactReader, EfObservatoryArtifactReader>();
         services.AddSingleton<IAtlasImportStore, EfAtlasImportStore>();
+        services.AddSingleton<IProjectGuideStore, EfProjectGuideStore>();
         services.AddSingleton<IDraftStore, EfDraftStore>();
         services.AddSingleton<ITaskBuildStore, EfTaskBuildStore>();
         services.AddSingleton<IM1IntentStore, EfM1IntentStore>();
@@ -107,6 +108,7 @@ public static class InfrastructureServices
         services.AddSingleton<IAdaptiveWorkPlanEvidenceReader, EfAdaptiveWorkPlanEvidenceReader>();
         services.AddSingleton<IHtmlArtifactStore, EfHtmlArtifactStore>();
         services.TryAddSingleton<IGitHubArchiveDownloader>(_ => new GitHubArchiveDownloader());
+        services.TryAddSingleton<IGitHubNewestCommit>(_ => new GitHubNewestCommit());
         return services;
     }
 

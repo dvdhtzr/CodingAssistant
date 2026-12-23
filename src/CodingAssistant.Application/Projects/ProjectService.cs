@@ -65,6 +65,10 @@ public sealed class ProjectService(IProjectStore projects, TimeProvider clock)
             : throw new DomainException(ErrorCode.IdempotencyConflict);
     }
 
+    /// <summary>The project a create request already made, or null.</summary>
+    public Task<Project?> FindByRequestAsync(string requestId, CancellationToken cancellation) =>
+        projects.FindByRequestAsync(HexId.Require(requestId), cancellation);
+
     public async Task<Project> GetAsync(ProjectId id, CancellationToken cancellation) =>
         await projects.FindAsync(id, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
 

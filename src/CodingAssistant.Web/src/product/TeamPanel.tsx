@@ -90,12 +90,12 @@ export type Station = {
   onSelect?: () => void;
 };
 const topology = [
-  ['ProductOwner', 'PO', 'Product Owner', 'Coordinator / hub'],
-  ['SolutionArchitect', 'SA', 'Solution Architect', 'Architecture · via Product Owner'],
-  ['TechnicalLead', 'TL', 'Technical Lead', 'Work planning · via Product Owner'],
-  ['SoftwareEngineer', 'SE', 'Software Engineer', 'Implementation · via Product Owner'],
-  ['LeadSoftwareEngineer', 'LE', 'Lead Software Engineer', 'Source review · via Product Owner'],
-  ['QaEngineer', 'QA', 'QA Engineer', 'Acceptance review · via Product Owner'],
+  ['ProductOwner', 'PO', 'Product Owner', 'Asks you what to build and coordinates'],
+  ['SolutionArchitect', 'SA', 'Solution Architect', 'Recommends how to build it'],
+  ['TechnicalLead', 'TL', 'Technical Lead', 'Writes the plan and gives advice'],
+  ['SoftwareEngineer', 'SE', 'Software Engineer', 'Writes and repairs the code'],
+  ['LeadSoftwareEngineer', 'LE', 'Lead Software Engineer', 'Reviews the code'],
+  ['QaEngineer', 'QA', 'QA Engineer', 'Checks it against the requirements'],
 ] as const;
 export function HubSpokeVisualization({ station }: { station?: (role: string) => Station }) {
   function node([role, mark, title, work]: (typeof topology)[number], className: string) {
@@ -141,10 +141,10 @@ export function HubSpokeVisualization({ station }: { station?: (role: string) =>
       {!station && (
         <div className="hub-spoke-heading">
           <div>
-            <h3>Coordination topology</h3>
-            <p className="muted">Product Owner hub · all other roles are spokes</p>
+            <h3>Who does what</h3>
+            <p className="muted">Everyone reports to the Product Owner</p>
           </div>
-          <span className="hub-spoke-rule">No spoke-to-spoke communication</span>
+          <span className="hub-spoke-rule">They never talk to each other directly</span>
         </div>
       )}
       {node(topology[0], 'hub-spoke-hub')}
@@ -168,47 +168,51 @@ export function TeamPanel() {
   if (!query.value)
     return (
       <div>
-        <p role={query.error ? 'alert' : 'status'}>{query.error ?? 'Reading team metadata…'}</p>
-        {query.error && <button onClick={query.reload}>Retry team readback</button>}
+        <p role={query.error ? 'alert' : 'status'}>{query.error ?? 'Reading the team…'}</p>
+        {query.error && <button onClick={query.reload}>Try again</button>}
       </div>
     );
   return (
     <div>
       {query.error && (
         <p role="alert" className="error">
-          {query.error} Last successful readback only.
+          {query.error} This is what was read last.
         </p>
       )}
       <HubSpokeVisualization />
-      {query.value.map((role, index) => {
-        const active = role.leases.filter((l) => l.state === 'Active');
-        return (
-          <details className="team-role" key={role.role}>
-            <summary>
-              <span className="role-mark">{abbreviations[index]}</span>
-              <span>
-                {role.title}
-                <small>{role.model}</small>
-                <small>
-                  {active.length
-                    ? active.length + ' recorded active lease(s)'
-                    : 'No active lease in bounded readback'}
-                </small>
-              </span>
-            </summary>
-            <p>{role.goal}</p>
-            <p className="muted">Configured model source: {role.source}</p>
-            {role.leases.slice(0, 5).map((l) => (
-              <p className="muted" key={l.id}>
-                {l.state} · {l.model} · {l.startedUtc}
-              </p>
-            ))}
-          </details>
-        );
-      })}
-      <p className="muted">
-        Most recent 200 leases; not proof of complete role state or inactivity.
-      </p>
+      <details className="quality-fold team-models">
+        <summary>
+          Models and latest work{' '}
+          <small>
+            {query.value.filter((r) => r.leases.some((l) => l.state === 'Active')).length} working
+            now
+          </small>
+        </summary>
+        {query.value.map((role, index) => {
+          const active = role.leases.filter((l) => l.state === 'Active');
+          return (
+            <details className="team-role" key={role.role}>
+              <summary>
+                <span className="role-mark">{abbreviations[index]}</span>
+                <span>
+                  {role.title}
+                  <small>{role.model}</small>
+                  <small>{active.length ? 'Working now' : 'No work recorded at this moment'}</small>
+                </span>
+              </summary>
+              <p>{role.goal}</p>
+              <p className="muted">Where this model is set: {role.source}</p>
+              {role.leases.length > 0 && <p className="muted">Latest work:</p>}
+              {role.leases.slice(0, 5).map((l) => (
+                <p className="muted" key={l.id}>
+                  {l.state} · {l.model} · {new Date(l.startedUtc).toLocaleString()}
+                </p>
+              ))}
+            </details>
+          );
+        })}
+        <p className="muted">Based on the latest 200 saved pieces of work.</p>
+      </details>
     </div>
   );
 }

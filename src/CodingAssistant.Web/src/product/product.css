@@ -811,76 +811,6 @@ textarea {
   line-height: 1.55;
   max-width: 70ch;
 }
-.overview-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.overview-grid article {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface);
-}
-.overview-label {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
-}
-.overview-grid strong {
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-.overview-grid small {
-  color: var(--muted);
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-.overview-path {
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface);
-}
-.overview-path h2 {
-  font-size: 14px;
-  margin: 0 0 12px;
-}
-.overview-steps {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-}
-.overview-steps span {
-  padding: 9px;
-  border-radius: 7px;
-  background: var(--panel);
-  color: var(--muted);
-  font-size: 12px;
-  text-align: center;
-}
-.overview-steps span.current {
-  color: var(--text);
-  border: 1px solid var(--accent);
-}
-.overview-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-@media (max-width: 700px) {
-  .overview-grid {
-    grid-template-columns: 1fr;
-  }
-  .overview-steps {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
 
 .task-board {
   display: grid;
@@ -1117,61 +1047,6 @@ summary:focus-visible,
   }
 }
 
-/* Guided journey is a compact, stable readback, not a progress animation. */
-.journey-guide {
-  padding: 14px 16px;
-  margin: 0 0 18px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--accent);
-  border-radius: 8px;
-  min-width: 0;
-}
-.journey-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.journey-heading h2 {
-  font-size: 16px;
-  margin: 0;
-}
-.journey-status {
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--accent);
-}
-.journey-status[data-status='failed'],
-.journey-status[data-status='blocked'],
-.journey-status[data-status='uncertain'] {
-  color: var(--danger);
-}
-.journey-guide p {
-  margin: 6px 0;
-  font-size: 13px;
-}
-.journey-stage {
-  font-weight: 650;
-  color: var(--text);
-}
-.journey-last,
-.journey-boundary {
-  font-size: 12px !important;
-}
-.journey-next {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-.journey-next p {
-  flex: 1 1 180px;
-}
-.journey-jump {
-  font-size: 12px;
-}
 [id^='journey-'],
 [id^='review-'] {
   scroll-margin-top: 80px;
@@ -1180,9 +1055,6 @@ summary:focus-visible,
   [id^='journey-'],
   [id^='review-'] {
     scroll-margin-top: 12px;
-  }
-  .journey-guide {
-    padding: 12px;
   }
 }
 
@@ -1928,19 +1800,6 @@ summary:focus-visible,
   max-height: 44vh;
   overflow: auto;
 }
-.ef-studio .journey-guide {
-  padding: 10px 12px;
-  margin-bottom: 12px;
-}
-.ef-studio .journey-guide .journey-readback p {
-  margin: 4px 0;
-}
-.ef-studio .journey-guide .journey-next p {
-  margin: 4px 0;
-}
-.ef-studio .journey-guide .journey-heading h2 {
-  font-size: 14px;
-}
 @media (max-width: 700px) {
   .ef-decision-rail {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2450,4 +2309,112 @@ summary:focus-visible,
   .flow-steps {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* The same step card on every page. */
+.quality-next {
+  max-width: 1240px;
+}
+.project-workroom .quality-next h3 {
+  margin: 0 0 8px;
+  font-size: 24px;
+}
+.quality-next h4 {
+  font-size: 16px;
+}
+.quality-next > div {
+  min-width: 0;
+}
+.quality-next > div details {
+  margin: 10px 0;
+}
+.overview {
+  margin: 20px 0;
+}
+.overview-lead h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+.step-tasks {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding-left: 24px;
+}
+.step-tasks li[data-state='Running'] {
+  font-weight: 600;
+}
+.quality-next .ef-composer {
+  padding: 0;
+  border: 0;
+}
+.quality-next .ef-composer > button {
+  justify-self: start;
+}
+/* The planning steps look like the steps on the other pages, and each one opens. */
+.ef-decision-rail {
+  gap: 12px;
+  margin: 0;
+}
+.ef-decision-rail button {
+  align-items: flex-start;
+  padding: 8px 0;
+  border: 0;
+  border-top: 4px solid var(--line);
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  text-align: left;
+}
+.ef-decision-rail button small {
+  font-size: 13px;
+}
+.ef-decision-rail button[aria-current='step'] {
+  border-color: var(--accent);
+  background: none;
+  color: var(--text);
+}
+.ef-coordination.quality {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  margin-bottom: 20px;
+}
+
+/* The guide to code opened from GitHub. */
+.code-guide {
+  display: grid;
+  gap: 20px;
+}
+.code-guide > * {
+  margin: 0;
+  min-width: 0;
+}
+.guide-commit .digest {
+  overflow-wrap: anywhere;
+}
+.guide-steps {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.guide-text {
+  max-width: 80ch;
+}
+.guide-text ul,
+.guide-facts ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guide-place > summary {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.guide-place .source-code {
+  max-height: 340px;
+  overflow: auto;
 }

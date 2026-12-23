@@ -5,6 +5,8 @@ import { useProjectQuery } from './scope';
 import { composeAnswer, type Message, type Specification } from './planningModel';
 import { useOwnerAction } from './ownerAction';
 import { conversationFocus } from './collaborationPresentation';
+import { StepCard, type Option } from './NextStep';
+import { refusal } from './reviewFlowModel';
 
 export const readInterview = (client: ProductClient, id: string, signal: AbortSignal) =>
   client.interview(id, signal);
@@ -12,42 +14,35 @@ export function useInterview() {
   return useProjectQuery('interview', readInterview);
 }
 
+/** The one approval of the requirements, for exactly the version on screen. */
 export function SpecificationApproval({
   spec,
   disabled,
-  primary = false,
   onApprove,
 }: {
   spec: Specification;
   disabled: boolean;
-  primary?: boolean;
   onApprove: () => void;
 }) {
   return (
-    <div className="decision-actions">
-      <p className="muted">
-        Version {spec.version} · {spec.status} · {spec.model}
-      </p>
-      <details>
-        <summary>Exact specification binding</summary>
-        <code className="digest">{spec.sha256}</code>
-      </details>
+    <>
       {spec.status === 'Draft' && (
-        <div className="confirmation">
-          <p>
-            Approve this exact saved specification version only. This is requirements approval, not
-            execution permission.
-          </p>
-          <button
-            className={primary ? 'primary' : undefined}
-            disabled={disabled}
-            onClick={onApprove}
-          >
-            Approve specification
-          </button>
-        </div>
+        <button className="primary" disabled={disabled} onClick={onApprove}>
+          Approve the requirements
+        </button>
       )}
-    </div>
+      <details>
+        <summary>
+          {spec.status === 'Draft'
+            ? 'Show exactly what this click approves'
+            : 'Show the exact fingerprint'}
+        </summary>
+        <p>
+          Version {spec.version} of the requirements, written by {spec.model}. It approves no code.
+        </p>
+        <p className="digest">{spec.sha256}</p>
+      </details>
+    </>
   );
 }
 
@@ -94,8 +89,8 @@ function Composer({
       {choice && (
         <fieldset disabled={disabled}>
           <legend>
-            {choice.kind === 'multiple' ? 'Select one or more' : 'Select one'} (or enter your own
-            answer)
+            {choice.kind === 'multiple' ? 'Choose one or more' : 'Choose one'}, or write your own
+            answer
           </legend>
           {choice.options.map((option, index) => (
             <label className="choice-row" key={index}>
@@ -110,13 +105,13 @@ function Composer({
           ))}
           {selected.length > 0 && (
             <button type="button" onClick={() => setSelected([])}>
-              Clear selections
+              Clear my choice
             </button>
           )}
         </fieldset>
       )}
       <label htmlFor="custom-answer">
-        {choice ? 'Custom answer or additional details' : 'Your answer'}
+        {choice ? 'Your own answer, or more details' : 'Your answer'}
       </label>
       <textarea
         id="custom-answer"
@@ -127,11 +122,11 @@ function Composer({
         disabled={disabled}
       />
       <button className={primary ? 'primary' : undefined} disabled={disabled || !answer}>
-        {final ? 'Save final answer' : 'Send answer'}
+        {final ? 'Send last answer' : 'Send answer'}
       </button>
       {final && (
         <p className="muted">
-          The Host acknowledges the final answer without another model question.
+          This is the last question. After it, the requirements can be written.
         </p>
       )}
     </form>
@@ -156,7 +151,9 @@ export function Conversation({
   onKnowledge: () => void;
 }) {
   const query = useInterview();
-  const [inspectConversation, setInspectConversation] = useState(false);
+  const [more, setMore] = useState(false);
+  // Replacing approved requirements is a separate step, only for the version on screen.
+  const [again, setAgain] = useState<string | null>(null);
   const action = useOwnerAction(onBusy, query.reload);
   const readback = (signal: AbortSignal) => action.client.interview(action.projectId, signal);
   const interview = query.value;
@@ -165,11 +162,10 @@ export function Conversation({
   if (!interview)
     return (
       <section>
-        <h2>Product Owner</h2>
         <p role={query.error ? 'alert' : 'status'}>
-          {query.error ?? 'Reading saved conversation…'}
+          {query.error ?? 'Reading the saved conversation…'}
         </p>
-        {query.error && <button onClick={query.reload}>Retry</button>}
+        {query.error && <button onClick={query.reload}>Try again</button>}
       </section>
     );
   const last = interview.messages.at(-1);
@@ -218,150 +214,220 @@ export function Conversation({
     );
     if (saved) onPlanning();
   };
+  const spec = interview.specification;
+  const canDraft = interview.readyForSpecification && answers > 0;
+  const canAnswer = answers < 13 && last?.role === 'assistant';
+  const replacing = !!spec && spec.status === 'Approved' && again === spec.sha256;
+  const step = replacing
+    ? {
+        title: 'Write the requirements again?',
+        body: 'This makes a new version. The approved requirements no longer count then, and neither do the choices and the plan that belong to them. You approve each of them again.',
+      }
+    : !last
+      ? {
+          title: 'Start with a few questions',
+          body: 'The Product Owner asks what you want to build. You answer in your own words. A model on this computer writes the questions.',
+        }
+      : focus === 'specification' && spec
+        ? spec.status === 'Draft'
+          ? {
+              title: 'Are these requirements right?',
+              body: 'They say what will be built. Nothing starts until you approve them, and approving them does not start any code.',
+            }
+          : {
+              title: 'The requirements are approved',
+              body: ['architecture', 'plan'].includes(journey.stage)
+                ? 'The next step is to choose how it is built.'
+                : 'This page is finished. The Overview shows where the project is now.',
+            }
+        : focus === 'draft'
+          ? {
+              title: 'Ready to write the requirements',
+              body: manualDispatchBlocked
+                ? 'The team goes on by itself and writes them. You read and approve them after that.'
+                : 'The Product Owner knows enough. You read and approve the requirements before anything is built.',
+            }
+          : canAnswer
+            ? {
+                title: 'Answer the Product Owner',
+                body: answers
+                  ? answers + (answers === 1 ? ' answer' : ' answers') + ' saved so far.'
+                  : 'Your answers decide what will be built.',
+              }
+            : {
+                title: 'The Product Owner is not ready yet',
+                body: 'There is no new question and no requirements. Refresh the page to read the saved state again.',
+              };
+  const showConversation = focus === 'question' || more;
+  const options: Option[] = [];
+  if (last && focus !== 'question') {
+    if (focus === 'specification' && canDraft && !manualDispatchBlocked)
+      options.push({
+        label: 'Write the requirements again',
+        note:
+          spec?.status === 'Approved'
+            ? 'Replaces the approved version. You can still go back.'
+            : 'Makes a new version from your answers.',
+        disabled,
+        run: () => (spec?.status === 'Approved' ? setAgain(spec.sha256) : void draft()),
+      });
+    options.push({
+      label: more ? 'Hide the conversation' : canAnswer ? 'Add something' : 'Read the conversation',
+      note: more
+        ? 'What you typed is kept.'
+        : canAnswer
+          ? 'Opens the conversation, so you can say more.'
+          : 'Shows the last message.',
+      run: () => setMore((v) => !v),
+    });
+  }
+  if (last && canDraft && knowledgeEnabled && !manualDispatchBlocked && spec?.status !== 'Approved')
+    options.push({
+      label: 'Use background knowledge',
+      note: 'Optional. Selects saved documents for writing the requirements.',
+      disabled: action.busy,
+      run: onKnowledge,
+    });
   return (
-    <section className="conversation" id="journey-conversation" tabIndex={-1}>
-      <div className="section-heading">
-        <h2>Product Owner</h2>
-        <button disabled={action.busy} onClick={() => void action.reconcile(readback)}>
-          Refresh saved conversation
-        </button>
-      </div>
-      <p className="muted">
-        {interview.model
-          ? 'Pinned local model: ' + interview.model
-          : 'Uses the configured local Product Owner model.'}{' '}
-        · {answers} saved owner answers
-      </p>
+    <section className="quality conversation">
       {query.error && (
         <p role="alert" className="error">
-          {query.error} Actions disabled until refreshed.
+          {query.error} Nothing can be sent until it is read.
         </p>
       )}
       {action.error && (
         <p role="alert" className="error">
-          {action.error}
+          {refusal(action.error)}
         </p>
       )}
-      {action.busy && <p role="status">Waiting for the local Host. No automatic retry.</p>}
-      {!last ? (
-        <div className="next-step">
-          <p>Begin discovery with the Product Owner. This requests one local-model turn.</p>
-          <button
-            className={journey.action === 'begin-discovery' ? 'primary' : undefined}
-            disabled={disabled}
-            onClick={() => void submit(null)}
-          >
-            Begin discovery
+      <StepCard
+        id="journey-conversation"
+        eyebrow={replacing ? 'Your choice' : 'Next step'}
+        title={step.title}
+        body={step.body}
+        options={
+          replacing
+            ? [
+                {
+                  label: 'Go back',
+                  note: 'Keep the approved requirements.',
+                  run: () => setAgain(null),
+                },
+              ]
+            : options
+        }
+      >
+        {action.busy && (
+          <p role="status">The local model is working. This can take a few minutes.</p>
+        )}
+        {!last && (
+          <button className="primary" disabled={disabled} onClick={() => void submit(null)}>
+            Start the questions
           </button>
-        </div>
-      ) : (
-        <>
-          {interview.messages.length > 1 && (
-            <details className="conversation-history">
-              <summary>Earlier conversation ({interview.messages.length - 1})</summary>
-              {interview.messages.slice(0, -1).map((m) => (
-                <article key={m.sequence} className={'message ' + m.role}>
-                  <strong>{m.role === 'owner' ? 'You' : 'Product Owner'}</strong>
-                  <p>{m.content}</p>
-                </article>
-              ))}
-            </details>
-          )}
-          {focus !== 'question' && (
-            <button
-              className="ef-history-toggle"
-              aria-expanded={inspectConversation}
-              onClick={() => setInspectConversation((v) => !v)}
-            >
-              {inspectConversation ? 'Hide' : 'Inspect'} latest conversation
-            </button>
-          )}
-          <article
-            className={'message ' + (last.role === 'owner' ? 'owner' : 'assistant')}
-            hidden={focus !== 'question' && !inspectConversation}
+        )}
+        {replacing && (
+          <button
+            className="primary"
+            disabled={disabled}
+            onClick={() => {
+              setAgain(null);
+              void draft();
+            }}
           >
-            <strong>{last.role === 'owner' ? 'You' : 'Product Owner'}</strong>
-            <p>{last.content}</p>
-          </article>
-          {answers < 13 && last.role === 'assistant' && (
-            <div hidden={focus !== 'question' && !inspectConversation}>
+            Write a new version
+          </button>
+        )}
+        {last && (
+          <div hidden={!showConversation || replacing}>
+            {interview.messages.length > 1 && (
+              <details className="conversation-history">
+                <summary>Earlier messages ({interview.messages.length - 1})</summary>
+                {interview.messages.slice(0, -1).map((m) => (
+                  <article key={m.sequence} className={'message ' + m.role}>
+                    <strong>{m.role === 'owner' ? 'You' : 'Product Owner'}</strong>
+                    <p>{m.content}</p>
+                  </article>
+                ))}
+              </details>
+            )}
+            <article className={'message ' + (last.role === 'owner' ? 'owner' : 'assistant')}>
+              <strong>{last.role === 'owner' ? 'You' : 'Product Owner'}</strong>
+              <p>{last.content}</p>
+            </article>
+            {canAnswer && (
               <Composer
                 key={last.sequence}
                 message={last}
                 final={interview.nextTurnIsFinalAnswer}
                 disabled={disabled}
-                primary={journey.action === 'answer-question'}
+                primary={focus === 'question'}
                 submit={submit}
               />
-            </div>
-          )}
-          {interview.readyForSpecification && answers > 0 && (
-            <div className="next-step ef-requirements-draft">
-              <h2>Requirements</h2>
-              <p>
-                {manualDispatchBlocked
-                  ? 'Host coordination prepares the requirements when eligible. Review the saved specification before approval.'
-                  : 'Draft the specification from this saved conversation. Review it before approving.'}
-              </p>
-              {!manualDispatchBlocked &&
-                (interview.specification && interview.specification.status !== 'Superseded' ? (
-                  <details>
-                    <summary>Revise the saved requirements</summary>
-                    <button disabled={disabled} onClick={() => void draft()}>
-                      Draft new specification version
-                    </button>
-                  </details>
-                ) : (
-                  <button
-                    className={journey.action === 'draft-specification' ? 'primary' : undefined}
-                    disabled={disabled}
-                    onClick={() => void draft()}
-                  >
-                    {interview.specification
-                      ? 'Draft new specification version'
-                      : 'Draft specification'}
-                  </button>
-                ))}
-              {knowledgeEnabled && !manualDispatchBlocked && (
+            )}
+          </div>
+        )}
+        {last && focus === 'draft' && !manualDispatchBlocked && (
+          <button className="primary" disabled={disabled} onClick={() => void draft()}>
+            Write the requirements
+          </button>
+        )}
+        {last && focus === 'question' && !canAnswer && (
+          <button
+            className="primary"
+            disabled={action.busy}
+            onClick={() => void action.reconcile(readback)}
+          >
+            Refresh
+          </button>
+        )}
+        {spec && focus === 'specification' && !replacing && (
+          <div>
+            {spec.status === 'Draft' ? (
+              <pre className="saved-text">{spec.content}</pre>
+            ) : (
+              <>
+                <button className="primary" disabled={disabled} onClick={onPlanning}>
+                  Go to choices and plan
+                </button>
                 <details>
-                  <summary>Optional Knowledge for requirements</summary>
-                  <button disabled={action.busy} onClick={onKnowledge}>
-                    Select Knowledge for requirements drafting
-                  </button>
+                  <summary>Read the requirements</summary>
+                  <pre className="saved-text">{spec.content}</pre>
                 </details>
-              )}
-            </div>
-          )}
-        </>
-      )}
-      {interview.specification && (
-        <section className="next-step ef-specification" id="journey-specification" tabIndex={-1}>
-          <h2>Saved specification</h2>
-          {interview.specification.status === 'Draft' ? (
-            <pre className="saved-text">{interview.specification.content}</pre>
-          ) : (
-            <details>
-              <summary>Read saved specification</summary>
-              <pre className="saved-text">{interview.specification.content}</pre>
-            </details>
-          )}
-          <SpecificationApproval
-            key={interview.specification.sha256}
-            spec={interview.specification}
-            disabled={disabled}
-            primary={journey.action === 'approve-specification'}
-            onApprove={() => void approve(interview.specification!)}
-          />
-          {interview.specification.status === 'Approved' && (
-            <button disabled={disabled} onClick={onPlanning}>
-              Continue to architecture
-            </button>
-          )}
-          {interview.specification.status === 'Superseded' && (
-            <p className="muted">Superseded requirements cannot authorize current planning.</p>
-          )}
-        </section>
-      )}
+              </>
+            )}
+            <SpecificationApproval
+              key={spec.sha256}
+              spec={spec}
+              disabled={disabled}
+              onApprove={() => void approve(spec)}
+            />
+          </div>
+        )}
+      </StepCard>
+      <details className="quality-fold">
+        <summary>
+          Details <small>Model, version and refresh</small>
+        </summary>
+        <p>
+          {interview.model ? 'Local model: ' + interview.model : 'Uses the local model from Team.'}{' '}
+          · {answers} saved answers
+        </p>
+        {spec && (
+          <p>
+            Requirements version {spec.version} · {spec.status}
+          </p>
+        )}
+        {spec?.status === 'Superseded' && (
+          <details>
+            <summary>Read the old requirements</summary>
+            <p>These no longer count.</p>
+            <pre className="saved-text">{spec.content}</pre>
+          </details>
+        )}
+        <button disabled={action.busy} onClick={() => void action.reconcile(readback)}>
+          Refresh the conversation
+        </button>
+      </details>
     </section>
   );
 }

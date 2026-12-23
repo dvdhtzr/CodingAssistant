@@ -12,6 +12,7 @@ import {
   date,
   noExecution,
   operations,
+  operationLabel,
   policyView,
   policyCurrent,
   delegationReview,
@@ -21,6 +22,8 @@ import {
 import { safeInteger } from './model';
 import { OperationalGraph, TeamAuthorizationReadback } from './AdvancedTeam';
 import { DelegatedWork } from './DelegatedWork';
+import { allowOperations } from './repairActions';
+import { exactPolicy, refusal } from './reviewFlowModel';
 
 const readPolicy = async (c: ProductClient, p: string, s: AbortSignal) =>
   nullable(record(await c.engineering('V9Delegation', p, s)).policy, (v) => policyView(v, p));
@@ -148,14 +151,7 @@ export function DelegationAndCollaboration({
     current = useProjectQuery('collaboration', readSession),
     adaptive = useProjectQuery('adaptive-plan', readAdaptive);
   const [selected, setSelected] = useState<string[]>([]);
-  const [confirm, setConfirm] = useState<{ verb: 'APPROVE' | 'REVOKE'; hash: string } | null>(null);
   const [pre, setPre] = useState<Preview | null>(null);
-  const [sessionAction, setSessionAction] = useState<{
-    verb: 'CANCEL' | 'RESUME';
-    id: string;
-    revision: number;
-    hash: string;
-  } | null>(null);
   const [history, setHistory] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const action = useOwnerAction(onBusy, () => {
@@ -201,34 +197,21 @@ export function DelegationAndCollaboration({
       b.policyRevision === p.revision
     );
   }
-  const propose = () => {
+  const allow = () => {
     if (disabled || !plan || !selected.length) return;
-    void action.run(
-      async (s) =>
-        policyView(
-          await action.client.engineering('V9ProposeDelegation', action.projectId, s, {
-            body: {
-              expectedRevision: p?.revision ?? 0,
-              planSha256: plan.planSha256,
-              operations: selected,
-            },
-          }),
-          action.projectId,
-        ),
-      readback,
-    );
+    const chosen = operations.filter((op) => selected.includes(op));
+    void action
+      .run(
+        (s) => allowOperations(action.client, action.projectId, s, plan, chosen),
+        readback,
+        ([saved]) => saved?.status === 'Approved' && exactPolicy(saved, plan, chosen),
+      )
+      .then((saved) => {
+        if (saved) setSelected([]);
+      });
   };
-  function review() {
-    if (
-      disabled ||
-      !p ||
-      !confirm ||
-      confirm.hash !== p.policySha256 ||
-      (confirm.verb === 'APPROVE' && !eligible)
-    )
-      return;
-    const verb = confirm.verb;
-    setConfirm(null);
+  function review(verb: 'APPROVE' | 'REVOKE') {
+    if (disabled || !p || (verb === 'APPROVE' && !eligible)) return;
     void action.run(
       async (s) =>
         policyView(
@@ -277,19 +260,9 @@ export function DelegationAndCollaboration({
       readback,
     );
   }
-  function change() {
-    if (
-      disabled ||
-      !collab ||
-      !sessionAction ||
-      sessionAction.id !== collab.id ||
-      sessionAction.hash !== collab.bindingSha256 ||
-      sessionAction.revision !== collab.revision
-    )
-      return;
-    const verb = sessionAction.verb;
+  function change(verb: 'CANCEL' | 'RESUME') {
+    if (disabled || !collab) return;
     if (verb === 'RESUME' && (!matching(collab.binding) || collab.state !== 'Interrupted')) return;
-    setSessionAction(null);
     void action.run(
       async (s) =>
         session(
@@ -312,73 +285,65 @@ export function DelegationAndCollaboration({
     );
   }
   return (
-    <section className="next-step" id="journey-authorization" tabIndex={-1}>
+    <section id="journey-authorization" tabIndex={-1}>
       <div className="section-heading">
-        <h3>Team authorization</h3>
+        <h3>Permission for the team</h3>
         <button disabled={action.busy} onClick={() => void action.reconcile(readback)}>
-          Refresh authorization
+          Refresh
         </button>
       </div>
       <p className="muted">
-        Delegation, collaboration and exact source-write grants are separate. No permission to
-        execute, deploy, approve itself or expand scope.
+        You do not need this for writing, reviewing or repairing the code. A permission never lets
+        the team run code, publish anything, or approve its own work.
       </p>
       {(policy.error || current.error) && <p role="alert">{policy.error || current.error}</p>}
       {action.error && (
         <p role="alert" className="error">
-          {action.error}
+          {refusal(action.error)}
         </p>
       )}
-      {p ? (
+      {p && ['Proposed', 'Approved'].includes(p.status) ? (
         <article className="planning-card">
           <h4>
-            Policy r{p.revision} · {p.effectiveStatus}
+            {p.status === 'Approved'
+              ? eligible
+                ? 'The team may do this now'
+                : 'This permission was for another plan and no longer counts'
+              : 'This is saved, but not allowed yet'}
           </h4>
-          <p>{p.operations.join(', ')}</p>
-          <p className="digest">{p.policySha256}</p>
-          {eligible && p.status === 'Proposed' && (
-            <button
-              disabled={disabled || !!confirm}
-              onClick={() => setConfirm({ verb: 'APPROVE', hash: p.policySha256 })}
-            >
-              Review delegation approval
-            </button>
-          )}
-          {['Proposed', 'Approved'].includes(p.status) && (
-            <button
-              disabled={disabled || !!confirm}
-              onClick={() => setConfirm({ verb: 'REVOKE', hash: p.policySha256 })}
-            >
-              Review revocation
-            </button>
-          )}
-          {confirm && (
-            <div className="confirmation">
-              <p>
-                {confirm.verb} the exact policy revision {p.revision} and listed operations?
-              </p>
-              <button
-                className="primary"
-                disabled={disabled || p.policySha256 !== confirm.hash}
-                onClick={review}
-              >
-                Confirm {confirm.verb.toLowerCase()}
+          <ul>
+            {p.operations.map((op) => (
+              <li key={op}>{operationLabel[op] ?? op}</li>
+            ))}
+          </ul>
+          <div className="button-row">
+            {eligible && p.status === 'Proposed' && (
+              <button className="primary" disabled={disabled} onClick={() => review('APPROVE')}>
+                Allow this
               </button>
-              <button onClick={() => setConfirm(null)}>Cancel</button>
-            </div>
-          )}
-          <button onClick={() => setHistory((v) => !v)}>
-            {history ? 'Hide' : 'View'} policy history
-          </button>
-          {history && <PolicyHistory />}
+            )}
+            <button disabled={disabled} onClick={() => review('REVOKE')}>
+              {p.status === 'Approved' ? 'Withdraw this permission' : 'Throw this away'}
+            </button>
+          </div>
+          <details>
+            <summary>Show the exact fingerprint</summary>
+            <p>
+              {p.operations.join(', ')} · revision {p.revision} · {p.effectiveStatus}
+            </p>
+            <p className="digest">{p.policySha256}</p>
+          </details>
         </article>
       ) : (
-        <p>No saved delegation policy.</p>
+        <p>The team has no permission now.</p>
       )}
       <details>
-        <summary>Propose delegation policy</summary>
+        <summary>
+          {p?.status === 'Approved' ? 'Give a different permission' : 'Give the team a permission'}
+        </summary>
+        {!plan && <p>First approve the plan. A permission counts for one plan.</p>}
         <fieldset disabled={disabled || !plan}>
-          <legend>Owner-selected routine operations</legend>
+          <legend>The team may</legend>
           {operations.map((op) => (
             <label key={op} className="choice-row">
               <input
@@ -390,136 +355,144 @@ export function DelegationAndCollaboration({
                   )
                 }
               />
-              {op}
+              {operationLabel[op]}
             </label>
           ))}
-          <button disabled={!selected.length} onClick={propose}>
-            Save proposal (not approval)
+          <button disabled={!selected.length} onClick={allow}>
+            Allow only these
           </button>
+          <p className="muted">
+            {selected.length
+              ? 'This click saves the permission and approves it, for plan revision ' +
+                plan?.revision +
+                (p?.status === 'Approved' ? '. It replaces the permission above.' : '.')
+              : 'Tick what the team may do.'}
+          </p>
         </fieldset>
       </details>
-      <h4>Collaboration session</h4>
+      {p && (
+        <>
+          <button onClick={() => setHistory((v) => !v)}>
+            {history ? 'Hide' : 'Show'} earlier permissions
+          </button>
+          {history && <PolicyHistory />}
+        </>
+      )}
+      <h3>Talk with the Technical Lead</h3>
       {collab ? (
         <article className="planning-card">
           <p>
-            {collab.state} · revision {collab.revision} ·{' '}
-            {collab.current ? 'Current' : 'Historical or interrupted'}
+            {collab.state === 'AwaitingDecision'
+              ? 'Open'
+              : collab.state === 'Interrupted'
+                ? 'Interrupted by a restart'
+                : collab.state === 'Cancelled'
+                  ? 'Closed'
+                  : collab.state}
+            {collab.current ? '' : ' · not about the current code and permission'}
           </p>
-          <p className="digest">
-            Session: {collab.id} · Binding: {collab.bindingSha256}
-          </p>
-          <p className="digest">
-            Run: {collab.binding.runId} · Source: {collab.binding.sourceSha256}
-          </p>
-          {!['Cancelled', 'Completed'].includes(collab.state) && (
-            <button
-              disabled={disabled || !!sessionAction}
-              onClick={() =>
-                setSessionAction({
-                  verb: 'CANCEL',
-                  id: collab.id,
-                  revision: collab.revision,
-                  hash: collab.bindingSha256,
-                })
-              }
-            >
-              Review session stop
-            </button>
-          )}
-          {collab.state === 'Interrupted' && matching(collab.binding) && (
-            <button
-              disabled={disabled || !!sessionAction}
-              onClick={() =>
-                setSessionAction({
-                  verb: 'RESUME',
-                  id: collab.id,
-                  revision: collab.revision,
-                  hash: collab.bindingSha256,
-                })
-              }
-            >
-              Review session resume
-            </button>
-          )}
-          {sessionAction && (
-            <div className="confirmation">
-              <p>{sessionAction.verb} this exact session revision?</p>
-              <button disabled={disabled} onClick={change}>
-                Confirm {sessionAction.verb.toLowerCase()}
+          <div className="button-row">
+            {!['Cancelled', 'Completed'].includes(collab.state) && (
+              <button disabled={disabled} onClick={() => change('CANCEL')}>
+                Close the talk
               </button>
-              <button onClick={() => setSessionAction(null)}>Cancel</button>
-            </div>
-          )}
+            )}
+            {collab.state === 'Interrupted' && matching(collab.binding) && (
+              <button disabled={disabled} onClick={() => change('RESUME')}>
+                Open it again
+              </button>
+            )}
+          </div>
+          <details>
+            <summary>Show the exact fingerprints</summary>
+            <p className="digest">
+              Session: {collab.id} · revision {collab.revision} · {collab.bindingSha256}
+            </p>
+            <p className="digest">
+              Run: {collab.binding.runId} · Code: {collab.binding.sourceSha256}
+            </p>
+          </details>
         </article>
       ) : (
-        <p>No saved session.</p>
+        <p>There is none.</p>
       )}
-      <button disabled={disabled || !canPreview || collab?.current === true} onClick={prepare}>
-        Preview collaboration binding
-      </button>
+      <p className="muted">
+        The easy way to ask something is under Quality & Delivery, after the reviews: Ask the
+        Technical Lead.
+      </p>
+      {canPreview && collab?.current !== true && !pre && (
+        <button disabled={disabled} onClick={prepare}>
+          Prepare a talk about the current code
+        </button>
+      )}
       {pre && (
         <div className="confirmation">
-          <p>
-            Admit this exact session? Admission alone does not dispatch a model or authorize repair.
-          </p>
+          <p>Open a talk about exactly this code? Opening it starts no model and no repair.</p>
           <p className="digest">
-            Source {pre.binding.sourceSha256} · Lineage {pre.binding.lineageSha256}
+            Code {pre.binding.sourceSha256} · History {pre.binding.lineageSha256}
           </p>
-          <p className="digest">Binding {pre.bindingSha256}</p>
+          <p className="digest">Session {pre.bindingSha256}</p>
           <button className="primary" disabled={disabled || !matching(pre.binding)} onClick={start}>
-            Start collaboration
+            Open the talk
           </button>
           <button onClick={() => setPre(null)}>Cancel</button>
         </div>
       )}
-      <button onClick={() => setAdvanced((v) => !v)} disabled={action.busy}>
-        {advanced ? 'Hide' : 'Inspect'} advanced team authorization and operational graph
-      </button>
-      {advanced && (
-        <>
-          <TeamAuthorizationReadback />
-          <OperationalGraph plan={plan} policy={p} onBusy={onBusy} />
-          {collab && (
-            <DelegatedWork
-              key={collab.id + ':' + collab.revision}
-              session={collab}
-              run={run}
-              policy={p}
-              onBusy={onBusy}
-            />
-          )}
-        </>
-      )}
-      <h4>Operational work graph</h4>
-      <p className="muted">Readback separate from the immutable approved plan.</p>
-      {adaptive.error && <p role="alert">{adaptive.error}</p>}
-      {adaptive.value && (
-        <>
-          <p>
-            Graph revision {adaptive.value.revision ?? 'Not available'} ·{' '}
-            {adaptive.value.runId ?? 'No bound run'}
-          </p>
-          {adaptive.value.packages.map((pkg) => (
-            <article className="task-card" key={pkg.id}>
-              <strong>{pkg.id}</strong>
-              <p>
-                Priority {pkg.priority} ·{' '}
-                {pkg.completed ? 'Completed' : pkg.suspended ? 'Suspended' : 'Open'}
-              </p>
-              <p>
-                Mandatory: {pkg.mandatoryDependencies.join(', ') || 'None'} · Optional:{' '}
-                {pkg.optionalDependencies.join(', ') || 'None'}
-              </p>
-              <p>Scope: {pkg.scope?.join(', ') ?? 'Not recorded'}</p>
-            </article>
-          ))}
-          {adaptive.value.remediationPlans.map((r) => (
-            <p key={r.proposalId}>
-              Remediation {r.proposalId}: {r.refusal ?? r.remediation ?? 'No plan'}
-            </p>
-          ))}
-        </>
-      )}
+      <details
+        className="quality-fold"
+        onToggle={(e) => {
+          if (e.target === e.currentTarget) setAdvanced(e.currentTarget.open);
+        }}
+      >
+        <summary>
+          For experts <small>Permission records, work order and delegated work</small>
+        </summary>
+        {advanced && (
+          <>
+            <TeamAuthorizationReadback />
+            <OperationalGraph plan={plan} policy={p} onBusy={onBusy} />
+            {collab && (
+              <DelegatedWork
+                key={collab.id + ':' + collab.revision}
+                session={collab}
+                run={run}
+                policy={p}
+                onBusy={onBusy}
+              />
+            )}
+            <h4>Work order</h4>
+            <p className="muted">This is separate from the approved plan and does not change it.</p>
+            {adaptive.error && <p role="alert">{adaptive.error}</p>}
+            {adaptive.value && (
+              <>
+                <p>
+                  Revision {adaptive.value.revision ?? 'not available'} ·{' '}
+                  {adaptive.value.runId ?? 'No run'}
+                </p>
+                {adaptive.value.packages.map((pkg) => (
+                  <article className="task-card" key={pkg.id}>
+                    <strong>{pkg.id}</strong>
+                    <p>
+                      Priority {pkg.priority} ·{' '}
+                      {pkg.completed ? 'Completed' : pkg.suspended ? 'Suspended' : 'Open'}
+                    </p>
+                    <p>
+                      Needs first: {pkg.mandatoryDependencies.join(', ') || 'None'} · Better after:{' '}
+                      {pkg.optionalDependencies.join(', ') || 'None'}
+                    </p>
+                    <p>Files: {pkg.scope?.join(', ') ?? 'Not recorded'}</p>
+                  </article>
+                ))}
+                {adaptive.value.remediationPlans.map((r) => (
+                  <p key={r.proposalId}>
+                    Repair plan {r.proposalId}: {r.refusal ?? r.remediation ?? 'No plan'}
+                  </p>
+                ))}
+              </>
+            )}
+          </>
+        )}
+      </details>
     </section>
   );
 }

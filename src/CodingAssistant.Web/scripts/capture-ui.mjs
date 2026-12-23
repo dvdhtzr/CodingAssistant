@@ -8,7 +8,7 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { A, install, serve, states, unhandled, watch } from './ui-fixtures.mjs';
+import { A, install, journeyStates, serve, states, unhandled, watch } from './ui-fixtures.mjs';
 
 const sizes = [
   { name: '1920', width: 1920, height: 1080 },
@@ -48,8 +48,9 @@ async function main() {
         await context.close();
       }
     }
-    // Quality & Delivery, in each saved state.
-    for (const [label, state] of Object.entries(states)) {
+    // The pages up to the written code, and Quality & Delivery, in each saved state.
+    for (const [label, state] of Object.entries({ ...journeyStates, ...states })) {
+      const view = state.view ?? 'quality';
       for (const [size, scheme] of [
         [sizes[0], 'light'],
         [sizes[1], 'dark'],
@@ -61,11 +62,11 @@ async function main() {
         const page = await context.newPage();
         watch(page);
         await install(page, state);
-        await page.goto(url + '#project=' + A + '&view=quality');
+        await page.goto(url + '#project=' + A + '&view=' + view);
         await page.waitForLoadState('networkidle');
         await page.waitForTimeout(500);
         await page.screenshot({
-          path: join(out, `quality-${label}-${size.name}-${scheme}.png`),
+          path: join(out, `${view}-${label}-${size.name}-${scheme}.png`),
           fullPage: true,
         });
         shots++;

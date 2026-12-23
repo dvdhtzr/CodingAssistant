@@ -3,12 +3,12 @@ import type { Review, ReviewKind } from './qualityModel.ts';
 import type { Proposal } from './repairReadback';
 import { policyCurrent, type Policy } from './engineeringModel.ts';
 import type { Plan } from './planningModel.ts';
+import type { Step } from './NextStep';
 
 // The owner's path from finished code to finished repair, in four steps. This file only describes
 // saved evidence and checks a draft; it admits nothing.
 export const flowNames = ['Review', 'Decide', 'Repair', 'Check'] as const;
 export type FlowStage = 'review' | 'decide' | 'repair' | 'check' | 'done';
-export type FlowStep = { name: string; state: 'Finished' | 'Now' | 'Later' | 'Not needed' };
 
 export function flowStage(journey: JourneyState): FlowStage | null {
   if (journey.status === 'source-only-complete') return 'done';
@@ -39,7 +39,7 @@ export function flowStage(journey: JourneyState): FlowStage | null {
   }
   return null;
 }
-export function flowSteps(stage: FlowStage | null, repaired: boolean): FlowStep[] {
+export function flowSteps(stage: FlowStage | null, repaired: boolean): Step[] {
   const now = stage === null ? -1 : ['review', 'decide', 'repair', 'check'].indexOf(stage);
   return flowNames.map((name, i) => ({
     name,
@@ -165,11 +165,16 @@ export const questionOperations = [
   'ReviewCode',
   'ReviewAcceptance',
 ] as const;
-export function exactQuestionPolicy(p: Policy | null, plan: Plan | null): boolean {
+/** A permission for this plan with exactly these operations, no more and no fewer. */
+export function exactPolicy(
+  p: Policy | null,
+  plan: Plan | null,
+  operations: readonly string[],
+): boolean {
   return (
     policyCurrent(p, plan) &&
-    p!.operations.length === questionOperations.length &&
-    questionOperations.every((o) => p!.operations.includes(o))
+    p!.operations.length === operations.length &&
+    operations.every((o) => p!.operations.includes(o))
   );
 }
 export function questionAllowed(p: Policy | null, plan: Plan | null): boolean {

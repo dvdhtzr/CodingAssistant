@@ -17,15 +17,15 @@ export const allowed = {
   ],
 } as const;
 export const labels: Record<string, string> = {
-  DraftSpecification: 'Draft requirements',
-  RecommendTechnologyStack: 'Recommend technology stack',
-  RecommendArchitectureStyle: 'Recommend architecture',
-  DraftPlan: 'Draft implementation plan',
-  AdmitInitialSource: 'Generate source',
-  LeadReview: 'Independent Lead review',
-  QaReview: 'Independent QA review',
-  PrepareLeadRepairProposal: 'Prepare Lead repair proposal',
-  PrepareQaRepairProposal: 'Prepare QA repair proposal',
+  DraftSpecification: 'Write the requirements',
+  RecommendTechnologyStack: 'Recommend the technology',
+  RecommendArchitectureStyle: 'Recommend the structure',
+  DraftPlan: 'Write the plan',
+  AdmitInitialSource: 'Write the code',
+  LeadReview: 'Lead review',
+  QaReview: 'QA review',
+  PrepareLeadRepairProposal: 'Prepare a repair proposal from the Lead review',
+  PrepareQaRepairProposal: 'Prepare a repair proposal from the QA review',
 };
 export const roles: Record<string, string> = {
   DraftSpecification: 'Product Owner',

@@ -89,7 +89,7 @@ test('stopped engineering runs receive bounded human-readable diagnoses without 
     project,
   );
   const diagnosis = runDiagnosis(rejected);
-  assert.match(diagnosis?.title ?? '', /source contract/);
+  assert.match(diagnosis?.title ?? '', /not usable code/);
   assert.doesNotMatch(JSON.stringify(diagnosis), /bad\(\)/);
   const aborted = runView(
     { ...raw, run: { ...raw.run, state: 'Failed', errorCode: 'MODEL_OUTPUT_ABORTED' } },
@@ -104,7 +104,7 @@ test('stopped engineering runs receive bounded human-readable diagnoses without 
     },
     project,
   );
-  assert.match(runDiagnosis(scope)?.title ?? '', /approved task scope/);
+  assert.match(runDiagnosis(scope)?.title ?? '', /outside the approved task/);
   assert.match(
     runDiagnosis(
       runView(

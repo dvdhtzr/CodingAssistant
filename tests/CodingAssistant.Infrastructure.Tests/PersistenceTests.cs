@@ -392,6 +392,7 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                     new Domain.Atlas.GitHubCommit("example", "Project", new string('a', 40)), Sha256Hex.Of("rev").Value,
                     "SYNTAX_ONLY", 1, 0, "{}", now);
                 context.Add(import);
+                context.Add(Domain.Atlas.ProjectGuide.Start(import, "qwen3.5:9b", null, now));
                 var spec = planning.Specification!;
                 var draft = TaskBuildScenario.Completed(new PlanningState(project.Id, spec, [], []), now, "App.csproj", "Program.cs");
                 context.AddRange(draft.Added);
