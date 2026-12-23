@@ -40,6 +40,8 @@ import { collaborationLanding } from './collaborationPresentation';
 import { Engineering } from './Engineering';
 import { Quality } from './Quality';
 import { EmbeddedCapability } from './EmbeddedCapability';
+import { OpenGitHubProject } from './OpenGitHubProject';
+import { CodeGuide, useImports } from './CodeGuide';
 import { ObservationHistory } from './ObservationHistory';
 import { TeamPanel } from './TeamPanel';
 import { historyFilterMatches, type HistoryFilter } from './historyModel';
@@ -53,6 +55,7 @@ const enabledDestinations = new Set<Destination>([
   'floor',
   'team',
   'home',
+  'guide',
   'conversation',
   'planning',
   'engineering',
@@ -180,7 +183,7 @@ function Studio({
   const [state, setState] = useState<'connecting' | 'ready' | 'error'>('connecting');
   const [error, setError] = useState('');
   const [listError, setListError] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<false | 'new' | 'github'>(false);
   const [busy, setBusy] = useState(false);
   const [projectMenu, setProjectMenu] = useState(false),
     [resources, setResources] = useState(false);
@@ -368,12 +371,23 @@ function Studio({
           className="ef-new"
           disabled={busy}
           onClick={() => {
-            setCreating(true);
+            setCreating('new');
             setProjectMenu(false);
             setResources(false);
           }}
         >
           ＋ New project
+        </button>
+        <button
+          className="ef-new"
+          disabled={busy}
+          onClick={() => {
+            setCreating('github');
+            setProjectMenu(false);
+            setResources(false);
+          }}
+        >
+          Open a GitHub project
         </button>
         <span className="host-status">
           <span className="status-dot" /> Local-only Host · Execution disabled
@@ -398,6 +412,11 @@ function Studio({
           <div className="workspace ef-workspace">
             <aside className="sidebar ef-rail" aria-label="Projects and navigation">
               <nav aria-label="Project workspace" className="destinations">
+                <GuideRail
+                  current={!creating && nav.destination === 'guide'}
+                  disabled={busy}
+                  onOpen={() => open(nav.projectId, 'guide')}
+                />
                 {primaryDestinations.map((dest) => (
                   <button
                     className="ef-rail-action"
@@ -491,7 +510,17 @@ function Studio({
               aria-label="Project workroom"
               tabIndex={-1}
             >
-              {creating ? (
+              {creating === 'github' ? (
+                <OpenGitHubProject
+                  client={client}
+                  onOpened={(id) => {
+                    open(id, 'guide');
+                    void refreshProjects().catch(() => undefined);
+                  }}
+                  onCancel={() => setCreating(false)}
+                  onBusy={setBusy}
+                />
+              ) : creating ? (
                 <CreateProject
                   client={client}
                   onCreated={created}
@@ -504,9 +533,12 @@ function Studio({
                   <p className="eyebrow">Your engineering workspace</p>
                   <h1>Build software with your team.</h1>
                   <p>Start with an objective or return to a saved project.</p>
-                  <button className="primary" onClick={() => setCreating(true)}>
-                    Create a project
-                  </button>
+                  <div className="button-row">
+                    <button className="primary" onClick={() => setCreating('new')}>
+                      Create a project
+                    </button>
+                    <button onClick={() => setCreating('github')}>Open a GitHub project</button>
+                  </div>
                 </section>
               ) : (
                 <ProjectWorkroom
@@ -536,6 +568,30 @@ function Studio({
         </FloorScope>
       </ProjectScope>
     </div>
+  );
+}
+
+/** Only a project with an imported commit has code to read. */
+function GuideRail({
+  current,
+  disabled,
+  onOpen,
+}: {
+  current: boolean;
+  disabled: boolean;
+  onOpen: () => void;
+}) {
+  const imports = useImports();
+  if (!imports.value?.length) return null;
+  return (
+    <button
+      className="ef-rail-action"
+      disabled={disabled}
+      aria-current={current ? 'page' : undefined}
+      onClick={onOpen}
+    >
+      <span aria-hidden="true">❏</span>Code guide
+    </button>
   );
 }
 
@@ -570,6 +626,7 @@ function ProjectWorkroom({
   const { ledger, mutationState, projectId } = useProjectScope();
   const recovery = useOwnerAction(onBusy, query.reload);
   const journey = useJourney(activity);
+  const imported = useImports();
   const coordination = useCoordination();
   const coordinationFresh = !coordination.loading && !coordination.error && !!coordination.value;
   const grant = activeGrant(coordination.value);
@@ -616,13 +673,20 @@ function ProjectWorkroom({
       setLanding(null);
       return;
     }
-    if (landing?.route !== route && journey.evidence.kind === 'ready' && coordinationFresh) {
+    if (
+      landing?.route !== route &&
+      journey.evidence.kind === 'ready' &&
+      coordinationFresh &&
+      !imported.loading
+    ) {
       const target =
-        route === 'collaborate'
-          ? collaborationLanding(coordinatedState)
-          : ['running', 'queued'].includes(coordinatedState.status)
-            ? 'floor'
-            : landingDestination(coordinatedState);
+        route === 'journey' && imported.value?.length && coordinatedState.stage === 'discovery'
+          ? 'guide' // A project opened from GitHub starts with its code, not with an interview.
+          : route === 'collaborate'
+            ? collaborationLanding(coordinatedState)
+            : ['running', 'queued'].includes(coordinatedState.status)
+              ? 'floor'
+              : landingDestination(coordinatedState);
       if (target && available(target, features)) setLanding({ route, destination: target });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- coordinatedState is new on every render; these are its parts that matter here
@@ -632,6 +696,9 @@ function ProjectWorkroom({
     landing,
     journey.evidence.kind,
     coordinationFresh,
+    imported.loading,
+    imported.value,
+    coordinatedState.stage,
     coordinatedState.status,
     coordinatedState.destination,
     features,
@@ -752,6 +819,7 @@ function ProjectWorkroom({
           This capability is disabled on the local Host. No capability request was made.
         </p>
       )}
+      {destination === 'guide' && <CodeGuide onBusy={onBusy} />}
       {destination === 'team' && (
         <>
           <h2>Team</h2>

@@ -162,6 +162,7 @@ public static partial class CodingAssistantServices
         await app.Services.GetRequiredService<ISourceSmokeEvidenceStore>().RecoverAsync(cancellation);
         await app.Services.RecoverNativePilotAsync(cancellation);
         await app.Services.GetRequiredService<Application.Drafts.DraftService>().RecoverAsync(cancellation);
+        await app.Services.GetRequiredService<Application.Atlas.ProjectGuideService>().RecoverAsync(cancellation);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Copied the database to backups/{FileName} before upgrading it")]

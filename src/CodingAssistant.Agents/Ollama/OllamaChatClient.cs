@@ -289,11 +289,13 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
                 AgentPurpose.DraftPlan => 1000,
                 AgentPurpose.DraftFile => 3000,
                 AgentPurpose.HtmlPreview => 650,
+                AgentPurpose.ProjectGuide => 2500,
                 _ => 1800,
             },
             num_ctx = purpose switch
             {
-                AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer => 16384,
+                AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer or
+                    AgentPurpose.ProjectGuide => 16384,
                 AgentPurpose.CausalEvidenceSelection => 32768,
                 AgentPurpose.Specification => 12288,
                 AgentPurpose.HtmlPreview => 2048,

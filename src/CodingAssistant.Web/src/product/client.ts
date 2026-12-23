@@ -18,6 +18,7 @@ import {
   planReadView,
   planView,
 } from './planningModel';
+import { openedProject } from './guideModel';
 import { featureView, projectList, projectView, statusView, validId } from './model';
 
 type Operations = ProductOperations &
@@ -543,6 +544,22 @@ const operations = {
   V9ImportedAtlasDrift: {
     method: 'GET',
     route: '/api/projects/{projectId}/atlas-imports/drift',
+    status: 200,
+  },
+  V9OpenGitHubProject: { method: 'POST', route: '/api/projects/open-github', status: 200 },
+  V9ProjectGuide: {
+    method: 'GET',
+    route: '/api/projects/{projectId}/atlas-imports/{importId}/guide',
+    status: 200,
+  },
+  V9StartProjectGuide: {
+    method: 'POST',
+    route: '/api/projects/{projectId}/atlas-imports/{importId}/guide',
+    status: 200,
+  },
+  V9CancelProjectGuide: {
+    method: 'POST',
+    route: '/api/projects/{projectId}/atlas-imports/{importId}/guide/{guideId}/cancel',
     status: 200,
   },
   V9AtlasImport: {
@@ -1074,6 +1091,31 @@ export class ProductClient {
     query?: Operations[K]['query'],
   ): Promise<Response<K>> {
     return this.send<K>(id, signal, id === 'V9LocalModels' ? undefined : project, query);
+  }
+  async openGitHub(body: Body<'V9OpenGitHubProject'>, signal: AbortSignal) {
+    return openedProject(
+      await this.send('V9OpenGitHubProject', signal, undefined, undefined, body),
+      body,
+    );
+  }
+  async guideMarkdown(project: string, importId: string, guideId: string, signal: AbortSignal) {
+    if (![project, importId, guideId].every(validId)) throw new Error('Invalid guide scope');
+    const token = await this.token();
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    const response = await fetch(
+      `/api/projects/${project}/atlas-imports/${importId}/guide/${guideId}/markdown`,
+      {
+        signal,
+        cache: 'no-store',
+        credentials: 'omit',
+        redirect: 'error',
+        headers: { Authorization: 'Bearer ' + token },
+      },
+    );
+    if (response.status !== 200) throw new ProductError(response.status, null);
+    if (response.headers.get('content-type')?.split(';')[0].toLowerCase() !== 'text/markdown')
+      throw new Error('Unexpected guide media type');
+    return response.blob();
   }
   async sourceArchive(project: string, runId: string, signal: AbortSignal): Promise<Blob> {
     if (!validId(project) || !validId(runId)) throw new Error('Invalid source archive scope');

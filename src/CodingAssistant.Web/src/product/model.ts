@@ -151,6 +151,7 @@ export type Destination =
   | 'floor'
   | 'team'
   | 'home'
+  | 'guide'
   | 'conversation'
   | 'planning'
   | 'engineering'
@@ -177,6 +178,7 @@ const destinations = new Set<Destination>([
   'floor',
   'team',
   'home',
+  'guide',
   'conversation',
   'planning',
   'engineering',

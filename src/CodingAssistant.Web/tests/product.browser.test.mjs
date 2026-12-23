@@ -64,6 +64,7 @@ function emptyJourneyRead(id, suffix, plan = null) {
   const approved = plan?.status === 'Approved' ? plan : null;
   if (suffix === '/coordination')
     return { projectId: id, planning: null, source: null, executionEnabled: false };
+  if (suffix === '/atlas-imports') return []; // Nothing was opened from GitHub.
   if (suffix === '/interview')
     return {
       projectId: id,
@@ -1108,7 +1109,8 @@ test(
           if (suffix === '') return json(saved);
           if (suffix === '/agent-models') return json(fixtureModels);
           if (suffix === '/inference-leases') return json({ leases: [] });
-          if (suffix === '/coordination') return json(emptyJourneyRead(A, suffix));
+          if (['/coordination', '/atlas-imports'].includes(suffix))
+            return json(emptyJourneyRead(A, suffix));
           if (suffix === '/interview')
             return json({ ...emptyJourneyRead(A, '/interview'), specification: spec });
           if (suffix === '/architecture-decisions') return json({ schemaVersion: 1, decisions });

@@ -83,6 +83,8 @@ public static class ApplicationServices
         services.AddSingleton<RepairCycleService>();
         services.AddSingleton<SourceReviewJobRunner>();
         services.AddSingleton<AtlasImportService>();
+        services.AddSingleton<ProjectGuideService>();
+        services.AddSingleton<IJobHandler, ProjectGuideHandler>();
         services.AddSingleton<DraftService>();
         services.AddSingleton<TaskBuildService>();
         services.AddSingleton<IM1PreviewSource, DisabledM1PreviewSource>();

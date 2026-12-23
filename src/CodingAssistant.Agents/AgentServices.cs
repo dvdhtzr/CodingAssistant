@@ -1,3 +1,4 @@
+using CodingAssistant.Agents.Atlas;
 using CodingAssistant.Agents.Drafts;
 using CodingAssistant.Agents.Engineering;
 using CodingAssistant.Agents.Ollama;
@@ -5,6 +6,7 @@ using CodingAssistant.Agents.Planning;
 using CodingAssistant.Agents.ProductOwner;
 using CodingAssistant.Agents.Review;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Drafts;
 using CodingAssistant.Application.Engineering;
@@ -52,6 +54,7 @@ public static class AgentServices
         services.AddSingleton<ILeadSourceReviewer, LeadSourceReviewer>();
         services.AddSingleton<IQaSourceReviewer, QaSourceReviewer>();
         services.AddSingleton<IProjectDrafter, ProjectDraftAgent>();
+        services.AddSingleton<IProjectGuideWriter, ProjectGuideAgent>();
         services.AddSingleton<IHtmlPreviewer, HtmlPreviewAgent>();
         return services;
     }

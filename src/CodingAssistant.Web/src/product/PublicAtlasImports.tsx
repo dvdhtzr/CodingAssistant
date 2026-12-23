@@ -14,7 +14,7 @@ import {
   type ImportedRepository,
 } from './importModel';
 import { graph, GraphView } from './AtlasWorkspace';
-const readImports = async (c: ProductClient, p: string, s: AbortSignal) =>
+export const readImports = async (c: ProductClient, p: string, s: AbortSignal) =>
   imports(await c.advanced('V9AtlasImports', p, s), p);
 export function PublicAtlasImports({ onBusy }: { onBusy: (busy: boolean) => void }) {
   const q = useProjectQuery('atlas-imports', readImports);
@@ -247,7 +247,7 @@ function ImportedGraph({ selected }: { selected: ImportedRepository }) {
     </article>
   );
 }
-function LeftOut({ diagnostics }: { diagnostics: readonly string[] }) {
+export function LeftOut({ diagnostics }: { diagnostics: readonly string[] }) {
   const value = leftOut(diagnostics);
   return (
     <details className="quality-fold">

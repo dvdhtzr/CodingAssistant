@@ -34,6 +34,9 @@ public enum AgentPurpose
     /// <summary>Isolated AK2 qualification only; never source-producing.</summary>
     McpFixtureSelection,
     McpFixtureContinuation,
+
+    /// <summary>One part of a guide to an imported commit. Read-only text; never source-producing.</summary>
+    ProjectGuide,
 }
 
 /// <summary>Host-only diagnostic operation identity; never a capability or authority.</summary>
