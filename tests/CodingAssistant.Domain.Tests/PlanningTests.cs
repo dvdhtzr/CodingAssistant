@@ -114,6 +114,23 @@ public sealed class ArchitectureDecisionTests
             state.ReviewDecision(d.Topic, 1, hash, "Defer", null, "DEFER " + hash, Now)));
     }
 
+    [Theory]
+    [InlineData("static-web", null, true, false)]
+    [InlineData(null, "static-web", false, true)] // The model named the profile only on the approved style.
+    [InlineData("dotnet", "static-web", false, false)]
+    [InlineData(null, null, false, false)]
+    public void A_static_web_style_counts_only_when_the_stack_names_no_other_runtime(string? stack, string? style, bool byStack, bool byStyle)
+    {
+        var hash = Sha256Hex.Of("choice").Value;
+        var binding = new ArchitectureBinding(ArchitectureReadinessStatus.Ready, hash, [],
+        [
+            new("technology-stack", 1, hash, "one", "One", "b", "t", stack),
+            new("architecture-style", 1, hash, "two", "Two", "b", "t", style),
+        ]);
+
+        Assert.Equal((byStack, byStyle), (binding.StaticWeb, binding.StaticWebByStyle));
+    }
+
     [Fact]
     public void Readiness_needs_both_topics_approved_for_the_current_specification()
     {

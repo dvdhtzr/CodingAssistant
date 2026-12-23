@@ -48,6 +48,11 @@ public sealed record ArchitectureBinding(
     public bool StaticWeb =>
         ApprovedChoices.FirstOrDefault(c => c.Topic == "technology-stack")?.RuntimeProfileId == "static-web";
 
+    /// <summary>The approved style is static web and the stack names no runtime. Models sometimes put the profile only there.</summary>
+    public bool StaticWebByStyle =>
+        ApprovedChoices.FirstOrDefault(c => c.Topic == "architecture-style")?.RuntimeProfileId == "static-web" &&
+        ApprovedChoices.FirstOrDefault(c => c.Topic == "technology-stack") is { RuntimeProfileId: null };
+
     /// <summary>
     /// A declared static-web stack must not silently become another language (v1
     /// <c>DraftArchitecturePolicy.ValidateSourcePath</c>). Bounded plan validation, not a build or browser test.

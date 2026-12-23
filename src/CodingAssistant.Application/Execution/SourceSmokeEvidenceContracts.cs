@@ -8,6 +8,9 @@ namespace CodingAssistant.Application.Execution;
 public interface ISourceSmokeScopeInspector
 {
     SourceSmokeScopeBinding? Inspect(VerificationSource source);
+
+    /// <summary>The scope for web tests in Docker. It also accepts a project that is static web only by its approved style.</summary>
+    SourceSmokeScopeBinding? InspectForWebTests(VerificationSource source);
 }
 
 public sealed record SourceSmokeReceiptView(string Id, string TaskId, string RunId, string RequestId,

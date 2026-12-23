@@ -35,6 +35,7 @@ const every={'index.html':`<!doctype html><html><head><title>Every action</title
 <button id="go">Go (now)</button><button disabled>Never</button><button id="ask">Ask</button><button id="leave">Leave</button>
 <div style="position:relative"><button>Under</button><div style="position:absolute;inset:0;background:#fff"></div></div>
 <dl><dt>Cost:</dt><dd>-5.00</dd><dt>Paid</dt><dd>$1,115.00</dd></dl><p>Rest: 12.50 euro</p>
+<div><label for="fee">Fee ($):</label><input id="fee"><span>Invalid fee</span></div><p>Status: Paid</p><p>Sum per person 4</p>
 <output id="out"></output><script src="app.js"></script></body></html>`,'other.html':'<!doctype html><title>Other</title><p>Other page</p>',
 'app.js':`const $=id=>document.getElementById(id);
 $('go').onclick=()=>setTimeout(()=>{$('out').textContent=[$('day').value,$('big').checked,$('extra').checked,$('note').value].join(' | ');},400);
@@ -49,8 +50,10 @@ const cases=[
   ['keys',null,[text('Note','x'),step('press',{key:'Escape'}),see('escaped')]],
   ['pages',null,[step('open',{page:'other.html'}),see('Other page'),step('open',{page:'index.html'}),step('expect-missing',{text:'Other page'})]],
   ['labels',null,[near('Cost','-5.00'),near('Paid','$1,115.00'),near('Rest','12.50'),near('Locked','7')]],
+  ['brackets',null,[near('Fee ($):','invalid'),near('Fee','invalid'),near('Status','Paid')]],
   ['dialogs',null,[click('Ask'),see('Really?'),see('Sure?'),see('yes'),click('Go'),see('false | true')]],
   ['minus','TEXT_NOT_FOUND',[near('Cost','5.00')]],['part','TEXT_NOT_FOUND',[near('Paid','115.00')]],
+  ['longer-label','LABEL_NOT_FOUND',[near('Sum','4')]],
   ['no-label','LABEL_NOT_FOUND',[near('Total','5')]],['twice','FIELD_NOT_UNIQUE',[text('Same','1'),see('1')]],
   ['locked','FIELD_NOT_EDITABLE',[text('Locked','8'),see('8')]],['disabled','BUTTON_DISABLED',[click('Never'),see('1')]],
   ['covered','CONTROL_COVERED',[click('Under'),see('1')]],['old-dialog','TEXT_NOT_FOUND',[click('Ask'),click('Go'),see('Really?')]],['gone','PAGE_NOT_FOUND',[click('Leave'),see('1')]]

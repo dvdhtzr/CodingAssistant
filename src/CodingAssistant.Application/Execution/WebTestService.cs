@@ -153,14 +153,14 @@ public sealed class WebTestService(IWebTestStore store, EngineeringService engin
 
     private async Task<SourceSmokeScopeBinding?> LatestScopeAsync(ProjectId projectId, CancellationToken cancellation) =>
         await engineering.LatestAsync(projectId, cancellation) is { Run.Status: EngineeringRunStatus.Generated } latest
-            ? scopes.Inspect(await sources.ReadAsync(projectId, latest.Run.Id, cancellation))
+            ? scopes.InspectForWebTests(await sources.ReadAsync(projectId, latest.Run.Id, cancellation))
             : null;
 
     private async Task<(SourceSmokeScopeBinding Scope, VerificationSource Source)> RequireScopeAsync(ProjectId projectId, string runId,
         string sourceSha256, CancellationToken cancellation)
     {
         var source = await sources.ReadAsync(projectId, HexId.Require(runId), cancellation);
-        var scope = scopes.Inspect(source);
+        var scope = scopes.InspectForWebTests(source);
         return scope is not null && scope.SourceSha256 == sourceSha256 ? (scope, source) : throw new DomainException(ErrorCode.SourceScopeChanged);
     }
 }

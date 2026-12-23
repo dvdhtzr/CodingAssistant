@@ -20,6 +20,16 @@ The saved result goes to the QA review and to the repair of exactly that version
 
 A run is also refused until the [safety checks](DOCKER_SAFETY_CHECKS.md) have passed with the Docker, Node.js and check files that are installed now.
 
+## First run of generated code
+
+On 2026-12-23 the owner approved one version of the Restaurant Bill project (fingerprint `c94b055272ad4d906d00175df25991340d431ef969cc2455ac371aa07b794810`) and a list of 12 tests (`23ab806f7a2552b4170796bfa99a40a639bebb25f37d79626a5ae345c731697c`). It ran once in Docker from a copy of the project data, with commit `6b0adc47` and a local, uncommitted entry in the list of allowed versions.
+
+- Result: `TESTS_FAILED`, 10 of 12 passed. The two failures were known mistakes of the project: the lower payment is listed first, and `tests.html` expects a wrong amount.
+- The container (`e2516ce8…`) was removed. The entry was removed too, so generated versions are refused again.
+- The QA model wrote ten of the tests. Three had to be corrected, because the model cannot see names that the page shows only after a calculation.
+
+Not done with generated code: a project that passes every test, and a cancelled or crashed run. The safety checks cover both with hand-written samples.
+
 ## An example
 
 ```json

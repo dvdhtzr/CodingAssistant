@@ -107,11 +107,11 @@ function pageTools(){
           blocks.push(e);if(typeof e.value==='string')values.push(e.value);
         }
       const escaped=key(label).replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&');
-      const starts=new RegExp('^'+escaped+'(?:\\s*\\([^()]*\\))?[\\s:=*\u2013\u2014-]*(?:$|[^\\p{L}\\s:=*\u2013\u2014-])','iu');
+      const starts=new RegExp('^'+escaped+'(?:\\s*\\([^()]*\\))?(?:\\s*:|[\\s:=*\u2013\u2014-]*(?:$|[^\\p{L}\\s:=*\u2013\u2014-]))','iu');
       for(const leaf of pieces(document.body,text=>text.split('\n').some(l=>starts.test(tidy(l))))){
         let block=leaf;
         if(leaf.tagName==='DT'&&leaf.nextElementSibling)block=leaf.nextElementSibling;
-        else while(block!==document.body&&key(block.innerText).replace(/\s*\([^()]*\)$/,'')===key(label))block=block.parentElement;
+        else while(block!==document.body&&[key(block.innerText),short(block.innerText)].includes(key(label)))block=block.parentElement;
         if(block!==document.body)blocks.push(block);
       }
       if(!blocks.length)return {error:'LABEL_NOT_FOUND'};

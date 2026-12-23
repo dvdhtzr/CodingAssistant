@@ -28,7 +28,7 @@ public sealed class WebTestListHandler(IWebTestStore store, IEngineeringVerifica
             }
 
             var source = await sources.ReadAsync(project, runId, cancellation);
-            if (scopes.Inspect(source)?.SourceSha256 != job.BindingSha256)
+            if (scopes.InspectForWebTests(source)?.SourceSha256 != job.BindingSha256)
             {
                 throw new DomainException(ErrorCode.SourceScopeChanged);
             }
@@ -81,7 +81,7 @@ public sealed class WebTestRunHandler(IWebTestStore store, IEngineeringVerificat
         {
             var list = await store.FindListAsync(project, run.ListId, cancellation);
             var source = await sources.ReadAsync(project, run.RunId, cancellation);
-            var scope = scopes.Inspect(source);
+            var scope = scopes.InspectForWebTests(source);
             if (scope is null || scope.ReviewBindingSha256 != job.BindingSha256 || scope.ReviewBindingSha256 != run.ReviewBindingSha256 ||
                 scope.SourceSha256 != run.SourceSha256 || list is not { Status: WebTestListStatus.Approved } || list.TestsSha256 != run.ListSha256)
             {
