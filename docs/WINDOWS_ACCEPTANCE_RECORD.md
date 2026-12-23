@@ -218,6 +218,20 @@ The report is in `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence
 machine. It is not in the repository. A later commit without the Risks section of the guides was already planned at that
 time, so this commit is not named as the candidate for parts 2 to 4.
 
+### Part 1 an eighth time, without the Risks section - PASSED
+
+On 2026-12-23 the complete script also ran on `b010ab65244071b79d4e247406564a3df658ce30`, which leaves the Risks section out of
+the project guides. It ran in `C:\ca-acceptance`, on the same machine and toolchain, from 20:21:50 to 20:26:40 UTC, and passed
+on the first try. Full validation took 4.7 minutes.
+
+- .NET tests: 2131 in total, 2057 passed, 0 failed, 74 skipped. The skipped tests are the same as in the run of `523d8699`.
+- Web tests: 109 unit tests and 22 browser tests passed.
+- Coverage of files with Windows-only code: 1751 of 3482 lines (50%).
+- The database upgrades match the code. The real data and the checkout were unchanged.
+
+The report is in `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-b010ab65\report-1` on the owner's
+machine. It is not in the repository.
+
 ### Part 2 — one real project: in progress
 
 **Four commits are involved.** The project "Restaurant Bill" was planned and its source was generated on
