@@ -8,8 +8,8 @@ the AEI baseline refers to, so write what happened, not what was meant to happen
 
 **Accepted candidate:** `e2405e64b23a9fb5a26cec2312ba3be0ef0933c7`, the merge of
 [pull request #380](https://github.com/dvdhtzr/CodingAssistant/pull/380) and the head of `main` at the
-time of the run. It contains all of milestones A to E. Parts 2 to 4 use a later commit, `7a8573ca`; see
-"Part 1 again" below.
+time of the run. It contains all of milestones A to E. Parts 2 to 4 use a later commit, `026d5de1`; see
+"Part 1 a third time" below.
 
 **Machine and toolchain, as the run reported them:** Windows NT 10.0.26300.0, PowerShell 5.1.26100.10248,
 .NET SDK 10.0.405, Node.js v26.13.0.
@@ -73,7 +73,7 @@ administrator rights.
 [pull request #382](https://github.com/dvdhtzr/CodingAssistant/pull/382) were merged after the run of
 `e2405e64`, so the complete script was run once more on the new head of `main`,
 `7a8573ca2cdc86d38dddb3a5648045a7732542ce`. It passed on the first try, in 5.5 minutes, on the same machine
-and toolchain. **This commit is the candidate for parts 2 to 4.**
+and toolchain. This commit was the candidate for parts 2 to 4 until `026d5de1` replaced it; see "Part 1 a third time".
 
 - .NET tests: 2020 in total, 1946 passed, 0 failed, 74 skipped.
 - 72 of the skipped tests are the same opt-in tests as before. The other 2 were skipped because the machine
@@ -89,10 +89,35 @@ The report folder was copied to
 `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-7a8573ca` on the owner's machine. It is
 not in the repository.
 
+### Part 1 a third time, on b837bd74 - PASSED
+
+The reviews in part 2 failed on `7a8573ca`, so the product was changed. The complete script was run on the
+result, `b837bd741a7456ffc16cd6d1e5fe9f518ec35444`, in a clean checkout on the same machine and toolchain. It
+ran from 2026-12-23 00:16:32 to 00:22:20 UTC (19:16 to 19:22 on 2026-12-22, local time) and passed on the
+first try. Full validation took 5.6 minutes.
+
+[Pull request #383](https://github.com/dvdhtzr/CodingAssistant/pull/383) then merged it into `main` as
+`026d5de1344896eb61169ed5c01c56874cccd688`. Both commits have the same git tree, so the result also holds for
+the merge. **`026d5de1` is the new candidate for parts 2 to 4.**
+
+- .NET tests: 2059 in total, 1985 passed, 0 failed, 74 skipped. The skipped tests and their reasons are the
+  same as in the run of `7a8573ca`.
+- Web tests: 87 unit tests and 10 browser tests passed.
+- Coverage of files with Windows-only code: 1743 of 3473 lines (50%).
+- The database upgrades match the code. The real data and the checkout were unchanged.
+
+The report is in
+`%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-final\report-1` on the owner's machine. It
+is not in the repository.
+
 ### Part 2 — one real project: in progress
 
-Runs on `7a8573ca`, with the project "Restaurant Bill". Its requirements deliberately include rules that small
-models often miss: strict number input, and amounts in whole cents.
+**Two commits are involved.** The project "Restaurant Bill" was planned and its source was generated on
+`7a8573ca`. Its reviews failed there. Its reviews, repair and recheck will run on `026d5de1`, on the same saved
+project and source. The boxes for those steps stay open until the owner has run them.
+
+The project's requirements deliberately include rules that small models often miss: strict number input, and
+amounts in whole cents.
 
 - [ ] Discovery, requirements, architecture and plan each end in something the owner can approve. The owner
   gave these approvals in the application. Still open: dave to confirm that no step needed a manual fix.
@@ -126,8 +151,66 @@ There was still no QA review.
 **Usability:** dave reported at 16:22Z that the Quality & Delivery page does not make the next step clear:
 after the failed review the start buttons were hard to find among the evidence text.
 
-Milestone B's repair loop has only ever run against scripted model replies. If the reviews find no
-defect, plant one, as the checklist directs: a part 2 that never triggers an escalation leaves the
+**Why the reviews failed, as measured.** The same requests were sent to the real local models with the
+Restaurant Bill source, outside the application's data.
+
+- Lead review, `qwen3.5:9b`: the application's own check rejected 14 of 15 first answers. The impact text was
+  not accepted in 6, mostly because it was too long. 4 used a category that does not exist, 3 had the wrong
+  JSON shape, and 1 quoted text that is not in the file.
+- The HTTP 500 was Ollama's limit on repeated tokens. Its text is
+  `prediction aborted, token repeat limit reached`. In 9 more unchanged reviews of `index.html`, 4 ended this
+  way, 3 were rejected three times and 2 finished. This confirms the probable cause noted above for the kind
+  of failure; the text of the two original errors was not saved.
+- QA review, `qwen3.6:35b-a3b`, had not run in the application yet, but would have had trouble too: 5 of 10
+  first answers were accepted, and 4 were rejected for naming a wrong criterion. One answer was cut off
+  because the 8192 token context was full.
+
+**What pull request #383 changed**
+
+- The Lead review sends its exact answer format. An aborted, repeating answer is tried again within the three
+  attempts. Ollama's error text is logged, and each rejected Lead or QA answer is saved as an activity event
+  with its file, attempt and reason.
+- QA can only name criteria of the approved plan and has a 16384 token context.
+- **One acceptance rule changed:** an optional QA quote of code that already works is left out when it cannot be
+  proven, instead of rejecting the whole answer. The number left out is saved. Quotes for findings are checked
+  as strictly as before.
+- The repair sends its exact answer format. The Technical Lead can no longer request a finished review of
+  unchanged source again.
+- The Quality & Delivery page opens with the next step and its button, and says why a review failed. The
+  Engineering Floor was redesigned as well.
+
+**Trial on a throwaway copy - NOT the owner's acceptance.** On 2026-12-22 Claude tried the fixes with the real
+models on copies of the Restaurant Bill data. The rehearsal data itself was not changed. This ticks no box.
+
+| Step | Finished | Remark |
+|---|---|---|
+| Full Lead review | 2 of 2 | 32 and 37 s |
+| Full QA review | 5 of 5 | 53 to 109 s; 2 of 10 files needed a second attempt |
+| Repair, before its fix | 2 of 3 | always three attempts |
+| Repair, after its fix | 4 of 4 | first attempt, 97 to 112 s |
+| Technical Lead decision, after its fix | 5 of 5 | first attempt; all reported a blocker to the Product Owner |
+| Recheck | 20 of 20 | judged both repaired and unrepaired files correctly |
+
+Then `b837bd74` ran the loop once from the page, in 294 seconds, with Claude in the owner's role: Lead review
+(11 findings), QA review (7 findings), classification, approved repair of `index.html`, and recheck. QA found
+a real defect: the page prints each person's position instead of the number of people who pay an amount. The
+repair fixed that and changed nothing else, and the recheck marked it as addressed. No defect was planted.
+
+Limits seen in the trial:
+
+- Finished reviews are not always right. Several Critical Lead findings on `index.html` were wrong, and in the
+  separate runs the Lead missed the real defect and QA reported it in 3 of 5 reviews. Check a finding before
+  approving a repair.
+- QA sometimes names a real criterion that does not fit the finding: 8 of 52.
+- One of the 4 separate repairs also loosened a number check, so "12." would be accepted. Read the change
+  before accepting it.
+- The Technical Lead decision was not started from the page.
+- Free memory went down to 0.4 GB with the QA model loaded.
+
+The evidence is in the `part2-*` folders of `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence`.
+
+Before this trial, milestone B's repair loop had only ever run against scripted model replies. If the reviews
+find no defect, plant one, as the checklist directs: a part 2 that never triggers an escalation leaves the
 least-proven behaviour in the application still unproven.
 
 ### Part 3 — restart during a long run: not run
@@ -146,3 +229,4 @@ least-proven behaviour in the application still unproven.
 ### Outcome
 
 Milestone F is **not accepted**: part 1 passed, part 2 is in progress, and parts 3 and 4 have not run.
+The trial in part 2 does not count towards acceptance.
