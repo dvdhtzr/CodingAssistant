@@ -136,6 +136,7 @@ internal sealed class EfCollaborationDecisionStore(IDbContextFactory<AppDbContex
         {
             HostSteps = captured.HostSteps,
             OnlyStep = captured.OnlyStep,
+            FinishedReviews = captured.Finished,
         };
     }
 

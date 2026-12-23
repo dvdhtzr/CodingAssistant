@@ -156,6 +156,11 @@ export function runDiagnosis(run: Run): RunDiagnosis | null {
       nextStep:
         'Inspect the saved run before deciding whether the retained prefix is eligible for resume.',
     },
+    MODEL_OUTPUT_ABORTED: {
+      title: 'The local model kept repeating itself and Ollama stopped the answer.',
+      summary: 'No partial answer was treated as source.',
+      nextStep: 'Inspect the saved run before deciding whether an eligible resume exists.',
+    },
     MODEL_THINKING_ONLY: {
       title: 'The local model returned no usable source result.',
       summary: 'The Host received reasoning-only output and saved no source from it.',

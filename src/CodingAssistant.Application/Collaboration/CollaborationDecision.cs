@@ -150,7 +150,8 @@ public sealed class CollaborationDecisionHandler(ICollaborationDecisionStore sto
             }, cancellation);
         }
         catch (DomainException failed) when (failed.Error == ErrorCode.ModelOutputRejected ||
-            failed.Error == ErrorCode.ModelOutputTruncated || failed.Error == ErrorCode.ModelThinkingOnly ||
+            failed.Error == ErrorCode.ModelOutputTruncated || failed.Error == ErrorCode.ModelOutputAborted ||
+            failed.Error == ErrorCode.ModelThinkingOnly ||
             failed.Error == ErrorCode.LocalModelUnavailable)
         {
             // An absent or changed model still fails the job below. Otherwise the model answered badly or not at all.

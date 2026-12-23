@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Domain;
@@ -23,10 +24,14 @@ public sealed class TechnicalLeadCommunicationAgent(AgentPipeline pipeline) : IT
         Use BlockerRaised when the work cannot safely continue without the owner.
         Include requestedRole only for ReviewRequested (LeadSoftwareEngineer or QaEngineer) and RepairRequested
         (SoftwareEngineer). Omit it for every other kind.
+        A review whose state is CurrentStaticReview is finished for this exact source. Never request that review again;
+        decide from its findings.
         The summary must be one line and at most 1200 characters. Do not add any other fields.
         Recommend only; do not claim work completed, tests passed, approval granted or source changed.
         You have no tools and cannot execute, modify source, authorize repairs or dispatch another agent.
         """;
+
+    internal static readonly IReadOnlyList<AgentRole> Reviewers = [AgentRole.LeadSoftwareEngineer, AgentRole.QaEngineer];
 
     public async Task<CommunicationSubmission> ProposeAsync(TechnicalLeadCommunicationRequest request, CancellationToken cancellation)
     {
@@ -49,9 +54,10 @@ public sealed class TechnicalLeadCommunicationAgent(AgentPipeline pipeline) : IT
             ObservationOperation = AgentObservationOperation.TechnicalLeadCommunication,
             ExpectedModelDigest = request.ModelDigest,
             RequireCurrentAsync = request.RequireCurrentAsync,
+            ResponseSchema = Schema(request.FinishedReviews),
         };
         var contract = new AgentContract<string>(Contract, MaxAttempts,
-            (text, _) => Task.FromResult(Evaluate(scope, text)),
+            (text, _) => Task.FromResult(Evaluate(request, text)),
             (error, _) => Task.FromResult<string?>(TechnicalLeadCorrections.Transport(error)));
         AcceptedAgentReply? accepted = null;
         _ = await pipeline.RunAsync(contract, call, cancellation, acceptReceipt: receipt => accepted = receipt);
@@ -64,8 +70,36 @@ public sealed class TechnicalLeadCommunicationAgent(AgentPipeline pipeline) : IT
         return new CommunicationSubmission(request.SessionId, request.SessionRevision, scope, reply.LeaseId, reply.Text);
     }
 
-    private static AgentVerdict<string> Evaluate(CommunicationContext scope, string text) =>
-        TechnicalLeadCorrections.Communication(scope, text) is { } correction
+    /// <summary>One shape per group of kinds, so requestedRole appears exactly where it belongs and names only a
+    /// review that is still open.</summary>
+    private static JsonElement Schema(IReadOnlyList<AgentRole> finished)
+    {
+        var toAgent = AnswerSchema.Choice(nameof(AgentRole.ProductOwner));
+        var summary = AnswerSchema.Text(1, AgentCommunication.MaxSummaryCharacters);
+        string[] open = [.. Reviewers.Except(finished).Select(r => r.ToString())];
+        List<JsonElement> shapes =
+        [
+            AnswerSchema.Object(new
+            {
+                toAgent,
+                kind = AnswerSchema.Choice("BlockerRaised", "ClarificationRequested", "ClarificationProvided", "Recommendation", "CompletionRequested"),
+                summary,
+            }),
+            WithRole("RepairRequested", nameof(AgentRole.SoftwareEngineer)),
+        ];
+        if (open.Length > 0)
+        {
+            shapes.Add(WithRole("ReviewRequested", open));
+        }
+
+        return JsonSerializer.SerializeToElement(new { anyOf = shapes });
+
+        JsonElement WithRole(string kind, params string[] roles) =>
+            AnswerSchema.Object(new { toAgent, kind = AnswerSchema.Choice(kind), summary, requestedRole = AnswerSchema.Choice(roles) });
+    }
+
+    private static AgentVerdict<string> Evaluate(TechnicalLeadCommunicationRequest request, string text) =>
+        TechnicalLeadCorrections.Communication(request.Context, request.FinishedReviews, text) is { } correction
             ? new AgentVerdict<string>.Retry(correction)
             : new AgentVerdict<string>.Accept(text);
 }

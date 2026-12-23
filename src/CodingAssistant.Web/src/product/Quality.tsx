@@ -21,6 +21,8 @@ import {
   verificationScope,
   deliveryDetails,
   evidenceLabel,
+  failureText,
+  qualityStep,
   verificationLabels,
   type Review,
   type ReviewKind,
@@ -28,6 +30,7 @@ import {
 import { AtlasWorkspace } from './AtlasWorkspace';
 import { PublicAtlasImports } from './PublicAtlasImports';
 import { RepairWorkspace } from './RepairWorkspace';
+import { readCycles, readProposal } from './repairReadback';
 import { HistoricalIssues } from './IssueWorkspace';
 
 export const readDelivery = async (c: ProductClient, p: string, s: AbortSignal) => {
@@ -236,58 +239,82 @@ export function ReviewDetails({
       <h4>
         {kind === 'lead' ? 'Lead Software Engineer' : 'QA Engineer'} · {review.state}
       </h4>
-      <p>
-        {review.disposition} ·{' '}
-        {current ? 'Exact current readback' : 'Historical or not bound to current source'}
-      </p>
-      <p className="muted">
-        Independent static assessment · {findingCount} findings · {review.criteria.length} QA
-        criteria · not runtime verification
-      </p>
-      {review.errorCode && <p className="error">{review.errorCode}</p>}
-      <details>
-        <summary>Review findings and evidence</summary>
-        {review.reports.map((r) => (
-          <article className="quality-report" key={r.path}>
-            <h5>
-              {r.path} · {r.findings.length} findings
-            </h5>
-            <p>{r.summary}</p>
-            {r.findings.map((f, i) => (
-              <article className="task-card" key={i}>
-                <strong>
-                  {f.severity} · {f.description}
-                </strong>
-                <pre className="saved-text">{f.evidence}</pre>
-                <p>{f.recommendation}</p>
-                {f.verification && <p>Proposed verification: {f.verification}</p>}
-              </article>
-            ))}
-            {r.notes.map((n, i) => (
-              <p className="saved-text" key={i}>
-                {n}
+      {review.state === 'Reviewed' ? (
+        <>
+          <p>
+            {evidenceLabel(review.disposition.replace(/([a-z])([A-Z])/g, '$1 $2'))} ·{' '}
+            {current ? 'Exact current readback' : 'Historical or not bound to current source'}
+          </p>
+          <p className="muted">
+            Independent static assessment · {findingCount} findings · {review.criteria.length} QA
+            criteria · not runtime verification
+          </p>
+        </>
+      ) : review.state === 'Running' ? (
+        <p className="muted">Reading the saved source. The findings appear here when it ends.</p>
+      ) : (
+        <p>
+          {review.state === 'Failed' ? failureText(review.errorCode) : 'This review was stopped.'}{' '}
+          There is no result for this source.
+        </p>
+      )}
+      {review.errorCode && (
+        <p className="muted">
+          Saved reason: <code>{review.errorCode}</code>
+        </p>
+      )}
+      {(review.reports.length > 0 || review.criteria.length > 0) && (
+        <details>
+          <summary>
+            {review.state === 'Reviewed'
+              ? 'Review findings and evidence'
+              : 'Files saved before the review ended'}
+          </summary>
+          {review.reports.map((r) => (
+            <article className="quality-report" key={r.path}>
+              <h5>
+                {r.path} ·{' '}
+                {review.state !== 'Reviewed' && r.findings.length === 0
+                  ? 'no findings in this file; the review is not complete'
+                  : r.findings.length + ' findings'}
+              </h5>
+              <p>{r.summary}</p>
+              {r.findings.map((f, i) => (
+                <article className="task-card" key={i}>
+                  <strong>
+                    {f.severity} · {f.description}
+                  </strong>
+                  <pre className="saved-text">{f.evidence}</pre>
+                  <p>{f.recommendation}</p>
+                  {f.verification && <p>Proposed verification: {f.verification}</p>}
+                </article>
+              ))}
+              {r.notes.map((n, i) => (
+                <p className="saved-text" key={i}>
+                  {n}
+                </p>
+              ))}
+              <p className="digest">
+                File: {r.sourceSha256} · Lease: {r.leaseId} · Response: {r.responseSha256}
               </p>
-            ))}
-            <p className="digest">
-              File: {r.sourceSha256} · Lease: {r.leaseId} · Response: {r.responseSha256}
-            </p>
-          </article>
-        ))}
-        {review.criteria.map((c) => (
-          <details key={c.id}>
-            <summary>
-              {c.id} · {c.staticStatus} · {c.concernCount} concerns
-            </summary>
-            <p>{c.requirement}</p>
-            <p>{c.verificationStatus ?? 'Not verified'}</p>
-            {c.indicators.map((i, index) => (
-              <pre className="saved-text" key={index}>
-                {i}
-              </pre>
-            ))}
-          </details>
-        ))}
-      </details>
+            </article>
+          ))}
+          {review.criteria.map((c) => (
+            <details key={c.id}>
+              <summary>
+                {c.id} · {c.staticStatus} · {c.concernCount} concerns
+              </summary>
+              <p>{c.requirement}</p>
+              <p>{c.verificationStatus ?? 'Not verified'}</p>
+              {c.indicators.map((i, index) => (
+                <pre className="saved-text" key={index}>
+                  {i}
+                </pre>
+              ))}
+            </details>
+          ))}
+        </details>
+      )}
       <details>
         <summary>Exact review binding</summary>
         <p className="digest">
@@ -306,13 +333,20 @@ export function ReviewDetails({
 
 export function Quality({
   journey,
+  shownJourney,
   onBusy,
   onEngineering,
   onKnowledge,
   manualDispatchBlocked = false,
+  coordinationOwned = false,
 }: {
+  /** Not dispatchable now, including while authority is being read again. */
   manualDispatchBlocked?: boolean;
+  /** An approved coordination grant starts the reviews, so no manual start is offered. */
+  coordinationOwned?: boolean;
   journey: JourneyState;
+  /** The last settled journey, for wording only. */
+  shownJourney: JourneyState;
   onBusy: (busy: boolean) => void;
   onEngineering: () => void;
   onKnowledge?: (kind: ReviewKind) => void;
@@ -320,7 +354,9 @@ export function Quality({
   const latest = useProjectQuery('latest-run', readRun),
     delivery = useProjectQuery('delivery-evidence', readDelivery),
     lead = useProjectQuery('latest-lead', readLead),
-    qa = useProjectQuery('latest-qa', readQa);
+    qa = useProjectQuery('latest-qa', readQa),
+    proposal = useProjectQuery('repair-proposal', readProposal),
+    cycles = useProjectQuery('repair-cycles', readCycles);
   const [historical, setHistorical] = useState('');
   const [scopeOpen, setScopeOpen] = useState(false),
     [atlasOpen, setAtlasOpen] = useState(false),
@@ -412,18 +448,65 @@ export function Quality({
         readback,
       );
   }
+  const reviews = { lead: lead.value, qa: qa.value };
+  const step = qualityStep(shownJourney, reviews);
+  const repairOpen =
+    shownJourney.stage === 'recovery' || !!proposal.value?.current || !!cycles.value?.length;
+  const startDisabled = disabled || manualDispatchBlocked || !eligible || reviewActive || !!confirm;
+  const refresh = (
+    <button disabled={action.busy} onClick={() => void action.reconcile(readback)}>
+      Refresh saved evidence
+    </button>
+  );
+  const start = (kind: ReviewKind, primary = false) => (
+    <button
+      className={primary ? 'primary' : undefined}
+      disabled={startDisabled}
+      onClick={() => setConfirm({ kind, verb: 'start', binding: key(kind, 'start') })}
+    >
+      Start independent {kind === 'lead' ? 'Lead' : 'QA'} review
+    </button>
+  );
+  const confirmation = confirm && (
+    <div className="confirmation">
+      <p>
+        {confirm.verb === 'start'
+          ? 'Request the configured independent reviewer for this exact source and lineage?'
+          : 'Stop this exact independent review?'}
+      </p>
+      <p className="digest">{confirm.binding}</p>
+      <div className="button-row">
+        <button
+          className="primary"
+          disabled={
+            disabled ||
+            (manualDispatchBlocked && confirm.verb === 'start') ||
+            key(confirm.kind, confirm.verb) !== confirm.binding
+          }
+          onClick={dispatch}
+        >
+          Confirm {confirm.verb}
+        </button>
+        <button onClick={() => setConfirm(null)}>Cancel</button>
+      </div>
+    </div>
+  );
+  // The confirmation opens beside the button that asked for it.
+  const confirmInStep = confirm?.verb === 'start' && confirm.kind === step.target;
+  function reveal(id: string) {
+    const target = document.getElementById(id);
+    if (!target) return;
+    for (let e: HTMLElement | null = target; e; e = e.parentElement)
+      if (e instanceof HTMLDetailsElement) e.open = true;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'start' });
+  }
   return (
-    <section>
+    <section className="quality">
       <div className="section-heading">
         <h2>Quality & Delivery</h2>
-        <button disabled={action.busy} onClick={() => void action.reconcile(readback)}>
-          Refresh saved evidence
-        </button>
+        {step.target !== 'refresh' && refresh}
       </div>
-      <p className="muted">
-        Implementation complete, static review, runtime qualification and product acceptance are
-        distinct. Execution and delivery permission remain disabled.
-      </p>
       {error && (
         <p role="alert" className="error">
           {error} New review actions disabled.
@@ -434,130 +517,157 @@ export function Quality({
           {action.error}
         </p>
       )}
-      {!run && !latest.loading && (
-        <button onClick={onEngineering}>Open engineering workspace</button>
-      )}
-      {delivery.value && <DeliveryPanel evidence={delivery.value} onHistorical={setHistorical} />}
-      <section className="next-step" id="journey-reviews" tabIndex={-1}>
+      <section className="quality-next" aria-label="Next step">
+        <p className="eyebrow">Next step</p>
+        <h3>{step.title}</h3>
+        <p>{step.body}</p>
+        {(step.target === 'lead' || step.target === 'qa') &&
+          (coordinationOwned ? (
+            <p className="muted">An approved coordination controls the reviews.</p>
+          ) : confirmInStep ? (
+            confirmation
+          ) : (
+            start(step.target, true)
+          ))}
+        {step.target === 'refresh' && refresh}
+        {step.target === 'repair' && (
+          <button className="primary" onClick={() => reveal('journey-repair')}>
+            Go to repair
+          </button>
+        )}
+        {step.target === 'source' && (
+          <button className="primary" onClick={() => reveal('quality-source')}>
+            Go to the source
+          </button>
+        )}
+        {step.target === 'evidence' && (
+          <button className="primary" onClick={() => reveal('quality-evidence')}>
+            Show the evidence
+          </button>
+        )}
+        {step.target === 'engineering' && (
+          <button className="primary" onClick={onEngineering}>
+            Open engineering workspace
+          </button>
+        )}
+      </section>
+      <section id="journey-reviews" tabIndex={-1}>
         <h3>Independent reviews</h3>
-        {onKnowledge && !manualDispatchBlocked && (
+        <div className="quality-reviews">
+          {(['lead', 'qa'] as const).map((kind) => {
+            const r = reviews[kind],
+              name = kind === 'lead' ? 'Lead' : 'QA';
+            return (
+              <div key={kind} data-next={step.target === kind}>
+                <p className="eyebrow">Review {kind === 'lead' ? 1 : 2} of 2</p>
+                {r ? (
+                  <ReviewDetails review={r} kind={kind} current={currentReview(r, run, d)} />
+                ) : (
+                  <article className="planning-card quality-review">
+                    <h4>
+                      {kind === 'lead' ? 'Lead Software Engineer' : 'QA Engineer'} · Not started
+                    </h4>
+                    <p className="muted">No saved {name} review.</p>
+                  </article>
+                )}
+                {!coordinationOwned && step.target !== kind && r?.state !== 'Running' && (
+                  <details>
+                    <summary>
+                      {r?.state === 'Reviewed' && currentReview(r, run, d)
+                        ? `Request another independent ${name} review`
+                        : `Start the ${name} review now instead`}
+                    </summary>
+                    {!eligible && (
+                      <p className="muted">
+                        Start is unavailable until the Host reports complete current source and
+                        exact lineage.
+                      </p>
+                    )}
+                    {start(kind)}
+                  </details>
+                )}
+                {r?.state === 'Running' && (
+                  <button
+                    disabled={disabled || !!confirm}
+                    onClick={() => setConfirm({ kind, verb: 'stop', binding: key(kind, 'stop') })}
+                  >
+                    Stop {name} review
+                  </button>
+                )}
+                {confirm?.kind === kind && !confirmInStep && confirmation}
+              </div>
+            );
+          })}
+        </div>
+        {onKnowledge && !coordinationOwned && (
           <details>
             <summary>Optional Knowledge for independent review</summary>
             <div className="button-row">
-              <button disabled={action.busy} onClick={() => onKnowledge('lead')}>
+              <button
+                disabled={action.busy || manualDispatchBlocked}
+                onClick={() => onKnowledge('lead')}
+              >
                 Select Knowledge for Lead review
               </button>
-              <button disabled={action.busy} onClick={() => onKnowledge('qa')}>
+              <button
+                disabled={action.busy || manualDispatchBlocked}
+                onClick={() => onKnowledge('qa')}
+              >
                 Select Knowledge for QA review
               </button>
             </div>
           </details>
         )}
-        {!eligible && (
-          <p>
-            Start is unavailable until the Host reports complete current source and exact lineage.
-          </p>
-        )}
-        {(['lead', 'qa'] as const).map((kind) => {
-          const r = kind === 'lead' ? lead.value : qa.value;
-          return (
-            <div key={kind}>
-              {r ? (
-                <ReviewDetails review={r} kind={kind} current={currentReview(r, run, d)} />
-              ) : (
-                <p>No saved {kind === 'lead' ? 'Lead' : 'QA'} review.</p>
-              )}
-              {!manualDispatchBlocked &&
-                (r?.state === 'Reviewed' && currentReview(r, run, d) ? (
-                  <details>
-                    <summary>
-                      Request another independent {kind === 'lead' ? 'Lead' : 'QA'} review
-                    </summary>
-                    <button
-                      disabled={disabled || !eligible || reviewActive || !!confirm}
-                      onClick={() =>
-                        setConfirm({ kind, verb: 'start', binding: key(kind, 'start') })
-                      }
-                    >
-                      Start independent {kind === 'lead' ? 'Lead' : 'QA'} review
-                    </button>
-                  </details>
-                ) : (
-                  <button
-                    className={
-                      journey.action ===
-                        (kind === 'lead' ? 'start-lead-review' : 'start-qa-review') && !confirm
-                        ? 'primary'
-                        : undefined
-                    }
-                    disabled={disabled || !eligible || reviewActive || !!confirm}
-                    onClick={() => setConfirm({ kind, verb: 'start', binding: key(kind, 'start') })}
-                  >
-                    Start independent {kind === 'lead' ? 'Lead' : 'QA'} review
-                  </button>
-                ))}
-              {r?.state === 'Running' && (
-                <button
-                  disabled={disabled || !!confirm}
-                  onClick={() => setConfirm({ kind, verb: 'stop', binding: key(kind, 'stop') })}
-                >
-                  Stop {kind === 'lead' ? 'Lead' : 'QA'} review
-                </button>
-              )}
-            </div>
-          );
-        })}
-        {confirm && (
-          <div className="confirmation">
-            <p>
-              {confirm.verb === 'start'
-                ? 'Request the configured independent reviewer for this exact source and lineage?'
-                : 'Stop this exact independent review?'}
-            </p>
-            <p className="digest">{confirm.binding}</p>
-            <button
-              className="primary"
-              disabled={disabled || key(confirm.kind, confirm.verb) !== confirm.binding}
-              onClick={dispatch}
-            >
-              Confirm {confirm.verb}
-            </button>
-            <button onClick={() => setConfirm(null)}>Cancel</button>
-          </div>
-        )}
       </section>
-      <RepairWorkspace
-        journey={journey}
-        onBusy={onBusy}
-        run={run}
-        delivery={d}
-        lead={lead.value}
-        qa={qa.value}
-        onHistorical={setHistorical}
-      />
-      {run && (
-        <>
-          <p>
+      <details className="quality-fold" open={repairOpen}>
+        <summary>
+          Repair <small>{repairOpen ? 'In use' : 'Only if the reviews find problems'}</small>
+        </summary>
+        <RepairWorkspace
+          journey={journey}
+          onBusy={onBusy}
+          run={run}
+          delivery={d}
+          lead={lead.value}
+          qa={qa.value}
+          onHistorical={setHistorical}
+        />
+      </details>
+      {delivery.value && (
+        <DeliveryPanel
+          evidence={delivery.value}
+          open={step.target === 'evidence'}
+          onHistorical={setHistorical}
+        />
+      )}
+      <section>
+        <h3>Source and tools</h3>
+        {run && (
+          <>
+            <details className="quality-fold" id="quality-source" tabIndex={-1}>
+              <summary>Inspect saved source and ZIP export</summary>
+              <SourceFiles key={run.run.id} run={run} onBusy={onBusy} />
+            </details>
+            <details className="quality-fold" onToggle={(e) => setScopeOpen(e.currentTarget.open)}>
+              <summary>Read source readiness and verification scope</summary>
+              {scopeOpen && <ScopeEvidence key={run.run.id} runId={run.run.id} />}
+            </details>
+            <details className="quality-fold" onToggle={(e) => setAtlasOpen(e.currentTarget.open)}>
+              <summary>Explore Code Atlas and retained graph checkpoints</summary>
+              {atlasOpen && <AtlasWorkspace key={run.run.id} run={run} />}
+            </details>
+          </>
+        )}
+        <details className="quality-fold" onToggle={(e) => setImportsOpen(e.currentTarget.open)}>
+          <summary>Import or compare a public GitHub commit</summary>
+          {importsOpen && <PublicAtlasImports onBusy={onBusy} />}
+        </details>
+        {run && (
+          <p className="muted">
             Latest run: {run.run.state} · <code className="digest">{run.run.id}</code>
           </p>
-          <details>
-            <summary>Inspect saved source and ZIP export</summary>
-            <SourceFiles key={run.run.id} run={run} onBusy={onBusy} />
-          </details>
-          <details onToggle={(e) => setScopeOpen(e.currentTarget.open)}>
-            <summary>Read source readiness and verification scope</summary>
-            {scopeOpen && <ScopeEvidence key={run.run.id} runId={run.run.id} />}
-          </details>
-          <details onToggle={(e) => setAtlasOpen(e.currentTarget.open)}>
-            <summary>Explore Code Atlas and retained graph checkpoints</summary>
-            {atlasOpen && <AtlasWorkspace key={run.run.id} run={run} />}
-          </details>
-        </>
-      )}
-      <details onToggle={(e) => setImportsOpen(e.currentTarget.open)}>
-        <summary>Import or compare a public GitHub commit</summary>
-        {importsOpen && <PublicAtlasImports onBusy={onBusy} />}
-      </details>
+        )}
+      </section>
       {historical && (
         <>
           <HistoricalSource
@@ -607,102 +717,113 @@ function HistoricalSource({
 }
 function DeliveryPanel({
   evidence,
+  open,
   onHistorical,
 }: {
   evidence: Awaited<ReturnType<typeof readDelivery>>;
+  open: boolean;
   onHistorical: (id: string) => void;
 }) {
   const d = evidence.summary,
     e = evidence.details;
   return (
-    <section className="next-step" id="journey-delivery" tabIndex={-1}>
+    <section id="journey-delivery" tabIndex={-1}>
       <h3>Delivery evidence</h3>
-      <DeliveryReadinessSummary evidence={d} />
-      <details>
-        <summary>Exact source and lineage</summary>
-        <p className="digest">{d.sourceSha256 ?? 'No source fingerprint'}</p>
-        <p className="digest">{d.lineageSha256 ?? 'Lineage unproven'}</p>
-        {d.artifacts.map((a) => (
-          <p key={a.path} className="digest">
-            {a.path} · {a.sha256}
-          </p>
-        ))}
-      </details>
-      {e.reviews.map((r) => (
-        <p key={r.reviewId}>
-          {r.role} · {r.state} · {r.current ? 'Current' : 'Not current'} · {r.blockingFindings}{' '}
-          blocking findings · {r.acceptedReports} accepted reports
-        </p>
-      ))}
-      {e.smoke.map((s) => (
-        <p key={s.id}>
-          Smoke receipt {s.id} · {s.state} · {s.status ?? 'No status'} ·{' '}
-          {s.current ? 'Current' : 'Historical'} · Cleanup{' '}
-          {s.cleanupConfirmed ? 'confirmed' : 'unconfirmed'}
-        </p>
-      ))}
-      {e.repair && (
-        <article className="planning-card">
-          <h4>Repair lineage · {e.repair.state}</h4>
-          <p>
-            {e.repair.consumedAdmissions} consumed / {e.repair.remainingAdmissions} remaining ·{' '}
-            {e.repair.openConcerns} open concerns · {e.repair.reason ?? ''}
-          </p>
-          {e.repair.repairs.map((r) => (
-            <div key={r.jobId}>
-              <p>
-                {r.strategy} · {r.jobState} · Recheck: {r.recheckState ?? 'None'}
-              </p>
-              <button onClick={() => onHistorical(r.parentRunId)}>Parent source</button>
-              <button onClick={() => onHistorical(r.childRunId)}>Child source</button>
-              <p className="digest">
-                {r.bindingSha256} · Recheck verdicts {r.recheckVerdictsSha256 ?? 'Unavailable'}
-              </p>
-            </div>
-          ))}
-        </article>
-      )}
-      {e.behavioral && (
-        <details>
-          <summary>Behavioral advisory · {e.behavioral.state}</summary>
-          <p>
-            {e.behavioral.jobState} · {e.behavioral.current ? 'Current' : 'Historical'}
-          </p>
-          {e.behavioral.receipts.map((r) => (
-            <p key={r.criterionId}>
-              {r.criterionId} · {r.verdict} · Lease {r.leaseId}
-            </p>
-          ))}
-        </details>
-      )}
-      {e.coverage && (
-        <p>
-          Behavioral coverage authority:{' '}
-          {e.coverage.current ? 'Matches saved evidence' : 'Not current'} · Driver{' '}
-          {e.coverage.driverRevalidated ? 'revalidated' : 'not revalidated'}
-        </p>
-      )}
-      {e.preparation && (
-        <article className="planning-card">
-          <h4>Acceptance preparation</h4>
-          <p>Native cleanup {e.preparation.cleanupPending ? 'pending' : 'not pending'}</p>
-          {e.preparation.nativePlan && (
-            <p>
-              Native review {e.preparation.nativePlan.reviewState} · Proposal{' '}
-              {e.preparation.nativePlan.proposalState ?? 'None'}
-            </p>
-          )}
-          <ul>
-            {e.preparation.required.map((r, i) => (
-              <li key={i}>{r}</li>
-            ))}
-          </ul>
-        </article>
-      )}
-      <p className="error">
+      <p className="muted">
         Product acceptance and delivery remain unavailable. Static evidence is not a successful
         build or functional test.
       </p>
+      <details className="quality-fold" id="quality-evidence" tabIndex={-1} open={open}>
+        <summary>
+          What has and has not been checked <small>{d.blockers.length} still required</small>
+        </summary>
+        <p className="muted">
+          Implementation complete, static review, runtime qualification and product acceptance are
+          distinct. Execution and delivery permission remain disabled.
+        </p>
+        <DeliveryReadinessSummary evidence={d} />
+        <details>
+          <summary>Exact source and lineage</summary>
+          <p className="digest">{d.sourceSha256 ?? 'No source fingerprint'}</p>
+          <p className="digest">{d.lineageSha256 ?? 'Lineage unproven'}</p>
+          {d.artifacts.map((a) => (
+            <p key={a.path} className="digest">
+              {a.path} · {a.sha256}
+            </p>
+          ))}
+        </details>
+        {e.reviews.map((r) => (
+          <p key={r.reviewId}>
+            {r.role} · {r.state} · {r.current ? 'Current' : 'Not current'} · {r.blockingFindings}{' '}
+            blocking findings · {r.acceptedReports} accepted reports
+          </p>
+        ))}
+        {e.smoke.map((s) => (
+          <p key={s.id}>
+            Smoke receipt {s.id} · {s.state} · {s.status ?? 'No status'} ·{' '}
+            {s.current ? 'Current' : 'Historical'} · Cleanup{' '}
+            {s.cleanupConfirmed ? 'confirmed' : 'unconfirmed'}
+          </p>
+        ))}
+        {e.repair && (
+          <article className="planning-card">
+            <h4>Repair lineage · {e.repair.state}</h4>
+            <p>
+              {e.repair.consumedAdmissions} consumed / {e.repair.remainingAdmissions} remaining ·{' '}
+              {e.repair.openConcerns} open concerns · {e.repair.reason ?? ''}
+            </p>
+            {e.repair.repairs.map((r) => (
+              <div key={r.jobId}>
+                <p>
+                  {r.strategy} · {r.jobState} · Recheck: {r.recheckState ?? 'None'}
+                </p>
+                <button onClick={() => onHistorical(r.parentRunId)}>Parent source</button>
+                <button onClick={() => onHistorical(r.childRunId)}>Child source</button>
+                <p className="digest">
+                  {r.bindingSha256} · Recheck verdicts {r.recheckVerdictsSha256 ?? 'Unavailable'}
+                </p>
+              </div>
+            ))}
+          </article>
+        )}
+        {e.behavioral && (
+          <details>
+            <summary>Behavioral advisory · {e.behavioral.state}</summary>
+            <p>
+              {e.behavioral.jobState} · {e.behavioral.current ? 'Current' : 'Historical'}
+            </p>
+            {e.behavioral.receipts.map((r) => (
+              <p key={r.criterionId}>
+                {r.criterionId} · {r.verdict} · Lease {r.leaseId}
+              </p>
+            ))}
+          </details>
+        )}
+        {e.coverage && (
+          <p>
+            Behavioral coverage authority:{' '}
+            {e.coverage.current ? 'Matches saved evidence' : 'Not current'} · Driver{' '}
+            {e.coverage.driverRevalidated ? 'revalidated' : 'not revalidated'}
+          </p>
+        )}
+        {e.preparation && (
+          <article className="planning-card">
+            <h4>Acceptance preparation</h4>
+            <p>Native cleanup {e.preparation.cleanupPending ? 'pending' : 'not pending'}</p>
+            {e.preparation.nativePlan && (
+              <p>
+                Native review {e.preparation.nativePlan.reviewState} · Proposal{' '}
+                {e.preparation.nativePlan.proposalState ?? 'None'}
+              </p>
+            )}
+            <ul>
+              {e.preparation.required.map((r, i) => (
+                <li key={i}>{r}</li>
+              ))}
+            </ul>
+          </article>
+        )}
+      </details>
     </section>
   );
 }

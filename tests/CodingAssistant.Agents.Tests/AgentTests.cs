@@ -165,6 +165,24 @@ public sealed class AgentInvokerTests
         Assert.Equal(InferenceLeaseState.ResponseAccepted, Assert.Single(leases.States.Values));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_a_call_with_its_own_schema_asks_the_provider_for_one(bool own)
+    {
+        var chat = new CapturingChatClient("an answer");
+        var invoker = new AgentInvoker(Gate(new MemoryLeases()), new FixedFactory(chat), new DigestCatalog());
+        var schema = System.Text.Json.JsonSerializer.SerializeToElement(new { type = "object" });
+        await invoker.InvokeAsync(new AgentCall(ProjectId.New(), AgentRole.LeadSoftwareEngineer, AgentPurpose.LeadSoftwareEngineer,
+            "qwen3.5:9b", "fixture", null, "THE POLICY", [new AgentMessage(AgentSpeaker.User, "source")])
+        {
+            ResponseSchema = own ? schema : null,
+        }, Token);
+
+        Assert.EndsWith("THE POLICY", chat.Instructions);
+        Assert.Equal(own ? """{"type":"object"}""" : null, (chat.Format as ChatResponseFormatJson)?.Schema?.GetRawText());
+    }
+
     [Fact]
     public async Task Operational_round_links_to_the_exact_admitted_lease()
     {
@@ -730,11 +748,14 @@ public sealed class AgentInvokerTests
 
         public IList<AITool>? Tools { get; private set; }
 
+        public ChatResponseFormat? Format { get; private set; }
+
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
             Instructions = options?.Instructions ?? messages.FirstOrDefault(m => m.Role == ChatRole.System)?.Text;
             Tools = options?.Tools;
+            Format = options?.ResponseFormat;
             return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)));
         }
 

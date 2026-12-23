@@ -37,7 +37,7 @@ import { Planning } from './Planning';
 import {
   FloorScope,
   EngineeringFloor,
-  FloorInspector,
+  FloorSide,
   EngineeringTerminal,
   TeamConversation,
   useFloor,
@@ -528,15 +528,12 @@ function Studio({
                 />
               )}
             </main>
-            {nav.projectId && !creating && ['floor', 'activity'].includes(nav.destination) ? (
-              <FloorInspector
+            {nav.projectId && !creating && ['floor', 'activity'].includes(nav.destination) && (
+              <FloorSide
                 activity={activity}
                 observatoryEnabled={features.observatoryEnabled}
+                panels={nav.destination === 'floor'}
               />
-            ) : (
-              <aside className="inspector" aria-label="Evidence inspector">
-                <p className="muted">Select a saved project to inspect its evidence.</p>
-              </aside>
             )}
           </div>
           {nav.projectId && !creating && nav.destination === 'floor' && (
@@ -546,6 +543,13 @@ function Studio({
       </ProjectScope>
     </div>
   );
+}
+
+/** A refresh in flight is not a new journey state: keep displaying the last one that was read. */
+function useHeldJourney(state: JourneyState, refreshing: boolean): JourneyState {
+  const [held, setHeld] = useState<JourneyState | null>(null);
+  if (!refreshing && JSON.stringify(held) !== JSON.stringify(state)) setHeld(state);
+  return refreshing && held ? held : state;
 }
 
 function ProjectWorkroom({
@@ -569,7 +573,7 @@ function ProjectWorkroom({
 }) {
   const query = useProjectRecord();
   const { select } = useFloor();
-  const { mutationState, projectId } = useProjectScope();
+  const { ledger, mutationState, projectId } = useProjectScope();
   const recovery = useOwnerAction(onBusy, query.reload);
   const journey = useJourney(activity);
   const coordination = useCoordination();
@@ -581,6 +585,11 @@ function ProjectWorkroom({
     journey.state,
     coordination.value,
     coordinationFresh,
+  );
+  // What the guide, overview and floor display. Controls that dispatch work keep coordinatedState.
+  const shownJourney = useHeldJourney(
+    coordinatedState,
+    journey.evidence.kind === 'loading' || coordination.loading || ledger.rereading(projectId),
   );
   const pendingCoordination = coordinationPending(grant);
   const sourceEligible =
@@ -684,17 +693,38 @@ function ProjectWorkroom({
     );
   const project = query.value;
   const showJourneyGuide = destination === 'home';
+  const details = (
+    <details className="project-details">
+      <summary>Project details</summary>
+      <div>
+        <p className="eyebrow">Saved project · Revision {project.revision}</p>
+        <p className="objective">{project.objective}</p>
+        <ResetWorkflow
+          client={client}
+          project={project}
+          onBusy={onBusy}
+          onReset={query.reload}
+          blocked={mutationState !== 'idle'}
+        />
+      </div>
+    </details>
+  );
   return (
     <section className="panel project-workroom">
-      <p className="eyebrow">Saved project · Revision {project.revision}</p>
-      <h1>{project.title}</h1>
-      <ResetWorkflow
-        client={client}
-        project={project}
-        onBusy={onBusy}
-        onReset={query.reload}
-        blocked={mutationState !== 'idle'}
-      />
+      {destination === 'floor' ? (
+        <EngineeringFloor
+          activity={activity}
+          journey={shownJourney}
+          projectTitle={project.title}
+          details={details}
+          onEngineering={() => navigate('engineering')}
+        />
+      ) : (
+        <div className="project-head">
+          <h1>{project.title}</h1>
+          {details}
+        </div>
+      )}
       {query.error && (
         <p role="alert" className="error">
           {query.error} Showing last successful readback.
@@ -702,7 +732,7 @@ function ProjectWorkroom({
       )}
       {showJourneyGuide && (
         <JourneyGuide
-          state={coordinatedState}
+          state={shownJourney}
           destination={destination}
           activity={activity}
           reload={journey.reload}
@@ -717,29 +747,15 @@ function ProjectWorkroom({
       {destination === 'home' && (
         <Overview
           project={project}
-          journey={coordinatedState}
+          journey={shownJourney}
           activity={activity}
-          onContinue={() => continueTo(coordinatedState)}
+          onContinue={() => continueTo(shownJourney)}
         />
-      )}
-      {destination !== 'home' && (
-        <details className="journey-objective">
-          <summary>Project objective</summary>
-          <p className="objective">{project.objective}</p>
-        </details>
       )}
       {!available(destination, features) && (
         <p role="status">
           This capability is disabled on the local Host. No capability request was made.
         </p>
-      )}
-      {destination === 'floor' && (
-        <EngineeringFloor
-          activity={activity}
-          journey={coordinatedState}
-          onEngineering={() => navigate('engineering')}
-          observatoryEnabled={features.observatoryEnabled}
-        />
       )}
       {destination === 'team' && (
         <>
@@ -885,7 +901,9 @@ function ProjectWorkroom({
         <div hidden={destination !== 'quality'}>
           <Quality
             journey={coordinatedState}
+            shownJourney={shownJourney}
             manualDispatchBlocked={!coordinationFresh || sourceOwned || planningOwned}
+            coordinationOwned={sourceOwned || planningOwned}
             onBusy={onBusy}
             onEngineering={() => navigate('engineering')}
             onKnowledge={

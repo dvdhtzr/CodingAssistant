@@ -305,7 +305,10 @@ public sealed class AgentInvoker(InferenceGate gate, IChatClientFactory clients,
         }
 
         cancellation.ThrowIfCancellationRequested();
-        var reply = await agent.RunAsync(messages, cancellationToken: cancellation);
+        var options = call.ResponseSchema is { } schema
+            ? new ChatClientAgentRunOptions(new ChatOptions { ResponseFormat = ChatResponseFormat.ForJsonSchema(schema) })
+            : null;
+        var reply = await agent.RunAsync(messages, options: options, cancellationToken: cancellation);
         if (string.IsNullOrWhiteSpace(reply.Text))
         {
             throw new DomainException(ErrorCode.ModelOutputRejected);

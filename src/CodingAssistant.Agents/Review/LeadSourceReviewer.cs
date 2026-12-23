@@ -8,11 +8,12 @@ using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Planning;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Review;
+using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.Agents.Review;
 
 /// <summary>Read-only Lead review through the shared, bounded local agent pipeline.</summary>
-public sealed class LeadSourceReviewer(AgentPipeline pipeline) : ILeadSourceReviewer
+public sealed partial class LeadSourceReviewer(AgentPipeline pipeline, ILogger<LeadSourceReviewer>? logger = null) : ILeadSourceReviewer
 {
     private const string Policy = """
         Independently review the assigned file against the approved specification, architecture and plan.
@@ -50,6 +51,11 @@ public sealed class LeadSourceReviewer(AgentPipeline pipeline) : ILeadSourceRevi
                 }
                 catch (DomainException error) when (error.Error == ErrorCode.ModelOutputRejected)
                 {
+                    if (logger is not null)
+                    {
+                        LogLeadRejected(logger, attempt, category);
+                    }
+
                     await request.OnRejected(attempt, category);
                     return new AgentVerdict<LeadReviewResult>.Retry(Correction(request.File, category, line));
                 }
@@ -64,6 +70,7 @@ public sealed class LeadSourceReviewer(AgentPipeline pipeline) : ILeadSourceRevi
             AgentPurpose.LeadSoftwareEngineer, request.Model, request.ReferenceId, request.SourceSha256,
             Policy, Messages(request))
         {
+            ResponseSchema = ReviewSchemas.Lead,
             RequireCurrentAsync = request.RequireCurrentAsync,
             ExpectedModelDigest = request.ExpectedModelDigest,
         };
@@ -132,4 +139,7 @@ public sealed class LeadSourceReviewer(AgentPipeline pipeline) : ILeadSourceRevi
             new(AgentSpeaker.User, header + (header.Length + numbered.Length <= 18000 ? numbered : request.File.Content)),
         ];
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Lead file validation attempt {Attempt} rejected: {Category}")]
+    private static partial void LogLeadRejected(ILogger logger, int attempt, string category);
 }

@@ -94,6 +94,47 @@ internal sealed partial class EfLeadReviewStore(IDbContextFactory<AppDbContext> 
             return new LeadReviewWork(review, source.State, project.Objective);
         }, cancellation);
 
+    public Task RecordRejectionAsync(ProjectId projectId, JobId id, string path, int attempt, string category,
+        DateTimeOffset now, CancellationToken cancellation, AgentRole role = AgentRole.LeadSoftwareEngineer) =>
+        TransactionAsync(async context =>
+        {
+            var review = await FindAsync(context, projectId, id, role, cancellation);
+            if (review.State != LeadReviewState.Running)
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            if (!SourceRules.IsSafePath(path) || attempt is < 1 or > 3 ||
+                category.Length is < 1 or > 60 || category.Any(c => c is not ('_' or (>= 'A' and <= 'Z'))))
+            {
+                throw new DomainException(ErrorCode.InvalidInput);
+            }
+
+            Activity(context, review, role, "ReviewOutputRejected", now, JsonSerializer.Serialize(new { path, attempt, category }));
+            await context.SaveChangesAsync(cancellation);
+            return true;
+        }, cancellation);
+
+    public Task RecordEvidenceLeftOutAsync(ProjectId projectId, JobId id, string path, int leftOut, DateTimeOffset now,
+        CancellationToken cancellation) =>
+        TransactionAsync(async context =>
+        {
+            var review = await FindAsync(context, projectId, id, AgentRole.QaEngineer, cancellation);
+            if (review.State != LeadReviewState.Running)
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            if (!SourceRules.IsSafePath(path) || leftOut is < 1 or > 4)
+            {
+                throw new DomainException(ErrorCode.InvalidInput);
+            }
+
+            Activity(context, review, AgentRole.QaEngineer, "ReviewEvidenceLeftOut", now, JsonSerializer.Serialize(new { path, leftOut }));
+            await context.SaveChangesAsync(cancellation);
+            return true;
+        }, cancellation);
+
     public Task<bool> StopAsync(ProjectId projectId, JobId id, LeadReviewState state, ErrorCode? error,
         DateTimeOffset now, CancellationToken cancellation, AgentRole role = AgentRole.LeadSoftwareEngineer) =>
         TransactionAsync(async context =>
@@ -317,12 +358,13 @@ internal sealed partial class EfLeadReviewStore(IDbContextFactory<AppDbContext> 
         await ForRole(context, projectId, role).SingleOrDefaultAsync(r => r.Id == id, cancellation)
             ?? throw new DomainException(ErrorCode.NotFound);
 
-    private static void Activity(AppDbContext context, LeadReviewRun review, AgentRole role, string suffix, DateTimeOffset now)
+    private static void Activity(AppDbContext context, LeadReviewRun review, AgentRole role, string suffix, DateTimeOffset now,
+        string payloadJson = "{}")
     {
         var prefix = SourceReviewRoles.Prefix(role);
         ActivityLog.Append(context, ActivityEvent.Create(review.ProjectId, prefix + suffix, now,
             new ActivityDetails(ActivityActors.From(role), ReferenceType: prefix + "Review", ReferenceId: review.Id.Value,
-                SourceSha256: review.SourceSha256, Model: review.Model)));
+                SourceSha256: review.SourceSha256, Model: review.Model, PayloadJson: payloadJson)));
     }
 
     private async Task<T> TransactionAsync<T>(Func<AppDbContext, Task<T>> action, CancellationToken cancellation)

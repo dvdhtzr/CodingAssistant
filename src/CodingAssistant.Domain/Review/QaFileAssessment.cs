@@ -60,8 +60,12 @@ public static class QaReviewContract
     public static string CompanionJson(IReadOnlyList<EngineeringSourceFile> files) =>
         JsonSerializer.Serialize(files.Select(f => new { f.Path, f.Sha256, f.Content }));
 
+    /// <summary>
+    /// Validates one answer. An optional implementationEvidence item that names an unknown criterion, or whose quote is
+    /// not in the file, is left out and only counted: it can support nothing. Everything else rejects the whole answer.
+    /// </summary>
     public static QaFileAssessment Parse(string? raw, ImplementationPlan plan, EngineeringSourceFile file,
-        IReadOnlyList<EngineeringSourceFile> companions, Action<string>? rejected = null)
+        IReadOnlyList<EngineeringSourceFile> companions, Action<string>? rejected = null, Action<int>? evidenceLeftOut = null)
     {
         DomainException Reject(string category)
         {
@@ -72,10 +76,12 @@ public static class QaReviewContract
         string Text(string? value, int min, int max) =>
             ImplementationOutline.IsText(value, min, max) ? value!.Trim() : throw Reject("QA_TEXT");
 
-        static bool Excerpt(string? value, string source) =>
+        static bool IsExcerpt(string? value) =>
             value is { Length: >= 8 and <= 240 } && !string.IsNullOrWhiteSpace(value) &&
-            !value.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) &&
-            source.Contains(value, StringComparison.Ordinal);
+            !value.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t'));
+
+        static bool Excerpt(string? value, string source) =>
+            IsExcerpt(value) && source.Contains(value!, StringComparison.Ordinal);
 
         if (string.IsNullOrWhiteSpace(raw) || raw.Length > 18000)
         {
@@ -101,12 +107,10 @@ public static class QaReviewContract
                     throw Reject("QA_SEVERITY");
                 }
 
-                var requirement = Text(finding.Requirement, 8, 260);
-                if (finding.CriterionId is not null &&
-                    (!criteria.TryGetValue(finding.CriterionId, out var criterion) || requirement != criterion.Requirement))
-                {
-                    throw Reject("QA_CRITERION");
-                }
+                // The approved plan owns a linked criterion's text; the model's copy of it is never used.
+                var requirement = finding.CriterionId is null ? Text(finding.Requirement, 8, 260)
+                    : criteria.TryGetValue(finding.CriterionId, out var criterion) ? criterion.Requirement
+                    : throw Reject("QA_CRITERION");
 
                 // Blocking hypotheses must be grounded. Uncertain omissions belong in manualChecks, not repair targets.
                 if ((finding.SourceExcerpt is not null || finding.Severity is "Critical" or "Major") &&
@@ -123,15 +127,23 @@ public static class QaReviewContract
                 });
             }
 
+            var leftOut = 0;
             var positive = new List<QaImplementationEvidence>();
             foreach (var item in result.ImplementationEvidence ?? [])
             {
-                if (item is null || item.CriterionId is null || !criteria.ContainsKey(item.CriterionId) || !Excerpt(item.SourceExcerpt, file.Content))
+                if (item is null || item.CriterionId is null || !IsExcerpt(item.SourceExcerpt))
                 {
                     throw Reject("QA_IMPLEMENTATION_EVIDENCE");
                 }
 
-                positive.Add(item with { Explanation = Text(item.Explanation, 12, 240) });
+                var explanation = Text(item.Explanation, 12, 240);
+                if (!criteria.ContainsKey(item.CriterionId) || !Excerpt(item.SourceExcerpt, file.Content))
+                {
+                    leftOut++;
+                    continue;
+                }
+
+                positive.Add(item with { Explanation = explanation });
             }
 
             var crossFile = new List<QaCrossFileObservation>();
@@ -146,10 +158,16 @@ public static class QaReviewContract
                 crossFile.Add(item with { Explanation = Text(item.Explanation, 12, 240) });
             }
 
-            return new QaFileAssessment(Text(result.Summary, 16, 1600), findings.AsReadOnly(),
+            var assessment = new QaFileAssessment(Text(result.Summary, 16, 1600), findings.AsReadOnly(),
                 result.ManualChecks.Select(check => Text(check, 12, 350)).ToArray(),
                 positive.DistinctBy(item => (item.CriterionId, item.SourceExcerpt)).ToArray(),
                 crossFile.DistinctBy(item => (item.CriterionId, item.CausePath, item.CauseExcerpt)).ToArray());
+            if (leftOut > 0)
+            {
+                evidenceLeftOut?.Invoke(leftOut);
+            }
+
+            return assessment;
         }
         catch (JsonException)
         {

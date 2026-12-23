@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import type { ProductClient } from './client';
-import { useProjectQuery } from './scope';
+import { useProjectDisplay } from './scope';
 import { readRun } from './Engineering';
 import { readDelivery, readLead, readQa, ReviewDetails } from './Quality';
 import { reviewView, currentReview, type ReviewKind } from './qualityModel';
@@ -31,9 +31,9 @@ export function ExactReviewEvidence({
       ),
     [kind, reviewId],
   );
-  const q = useProjectQuery('exact-review:' + kind + ':' + reviewId, read);
-  const run = useProjectQuery('latest-run', readRun),
-    delivery = useProjectQuery('delivery-evidence', readDelivery);
+  const q = useProjectDisplay('exact-review:' + kind + ':' + reviewId, read);
+  const run = useProjectDisplay('latest-run', readRun),
+    delivery = useProjectDisplay('delivery-evidence', readDelivery);
   const r = q.value;
   const exact =
     !finding ||
@@ -75,7 +75,7 @@ function CycleRecheck({ cycle }: { cycle: Cycle }) {
     (c: ProductClient, p: string, s: AbortSignal) => readRecheck(c, p, s, cycle.id),
     [cycle.id],
   );
-  const q = useProjectQuery('repair-recheck:' + cycle.id, read);
+  const q = useProjectDisplay('repair-recheck:' + cycle.id, read);
   const [selected, setSelected] = useState<Awaited<ReturnType<typeof readRecheck>>>(null);
   return (
     <section>
@@ -132,8 +132,8 @@ function CycleRecheck({ cycle }: { cycle: Cycle }) {
 }
 
 function RepairEvidence({ snapshot }: { snapshot: TaskInspection }) {
-  const p = useProjectQuery('repair-proposal', readProposal),
-    cycles = useProjectQuery('repair-cycles', readCycles);
+  const p = useProjectDisplay('repair-proposal', readProposal),
+    cycles = useProjectDisplay('repair-cycles', readCycles);
   const [selected, setSelected] = useState<Cycle | null>(null);
   const run = snapshot.run.run,
     proposal = p.value;
@@ -222,10 +222,10 @@ export function TaskQualityInspector({ snapshot }: { snapshot: TaskInspection })
       issuePage(await c.engineering('V9EngineeringIssues', p, s, { query: { runId } }), p, runId),
     [runId],
   );
-  const issues = useProjectQuery('engineering-issues:' + runId, read);
-  const lead = useProjectQuery('latest-lead', readLead),
-    qa = useProjectQuery('latest-qa', readQa),
-    delivery = useProjectQuery('delivery-evidence', readDelivery);
+  const issues = useProjectDisplay('engineering-issues:' + runId, read);
+  const lead = useProjectDisplay('latest-lead', readLead),
+    qa = useProjectDisplay('latest-qa', readQa),
+    delivery = useProjectDisplay('delivery-evidence', readDelivery);
   const [selected, setSelected] = useState<{ kind: ReviewKind; finding: FindingReference } | null>(
     null,
   );

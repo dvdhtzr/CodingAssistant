@@ -91,7 +91,8 @@ internal sealed partial class NativeEngineerLoop
                     ReadCandidate, _cancellation, call, _coordination);
             }
             catch (DomainException rejected) when (!_nativeMode && (rejected.Error == ErrorCode.ModelOutputRejected ||
-                rejected.Error == ErrorCode.ModelOutputTruncated || rejected.Error == ErrorCode.ModelThinkingOnly))
+                rejected.Error == ErrorCode.ModelOutputTruncated || rejected.Error == ErrorCode.ModelOutputAborted ||
+                rejected.Error == ErrorCode.ModelThinkingOnly))
             {
                 if (!await CorrectTransportAsync(rejected.Error))
                 {

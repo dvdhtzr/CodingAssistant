@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Agents.Engineering;
 using CodingAssistant.Agents.Review;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Review;
@@ -77,7 +78,6 @@ public sealed class QaSourceReviewerTests
 
     [Theory]
     [InlineData("notes-page:1", "invented:1", "QA_CRITERION")]
-    [InlineData("Notes are listed", "Different requirement", "QA_CRITERION")]
     [InlineData("<h1>Notes</h1>", "INVENTED_FRAGMENT", "QA_PRIMARY_EVIDENCE")]
     [InlineData("const notes = [];", "UNSUPPLIED_FRAGMENT", "QA_COMPANION_EVIDENCE")]
     [InlineData("app.js", "other.js", "QA_COMPANION_EVIDENCE")]
@@ -93,6 +93,107 @@ public sealed class QaSourceReviewerTests
             QaReviewContract.Companions(s.Architecture, s.File, s.Files), reason => category = reason));
         Assert.Equal(ErrorCode.ModelOutputRejected, error.Error);
         Assert.Equal(expected, category);
+    }
+
+    [Theory]
+    [InlineData("Different requirement")]
+    [InlineData("")]
+    public void The_approved_plan_supplies_the_text_of_a_linked_criterion(string copied)
+    {
+        var (request, _) = Request();
+        var s = request.Snapshot;
+        var companions = QaReviewContract.Companions(s.Architecture, s.File, s.Files);
+        var assessment = QaReviewContract.Parse(Valid.Replace("Notes are listed", copied, StringComparison.Ordinal), s.Plan, s.File, companions);
+        Assert.Equal("Notes are listed", Assert.Single(assessment.Findings).Requirement);
+        // Completion parses the saved form again and must reach the same assessment.
+        Assert.Equal(QaReviewContract.WireJson(assessment),
+            QaReviewContract.WireJson(QaReviewContract.Parse(QaReviewContract.WireJson(assessment), s.Plan, s.File, companions)));
+    }
+
+    [Fact]
+    public async Task Qa_is_told_to_name_no_criterion_when_none_fits()
+    {
+        var (request, rejections) = Request();
+        var invoker = new ScriptedInvoker(Valid.Replace("notes-page:1", "invented:1", StringComparison.Ordinal), Valid);
+        await Reviewer(invoker).ReviewAsync(request, Token);
+        Assert.Contains("criterionId to null when no approved criterion fits", invoker.Calls[0].Policy, StringComparison.Ordinal);
+        Assert.Equal(["1:QA_CRITERION"], rejections);
+        var correction = invoker.Calls[1].Messages[^1].Text;
+        Assert.Contains("criterionId to null when no approved criterion fits", correction, StringComparison.Ordinal);
+        Assert.Contains("null for a finding that fits none", correction, StringComparison.Ordinal);
+    }
+
+    private const string Evidence = """"criterionId":"notes-page:1","sourceExcerpt":"<h1>Notes</h1>","explanation":"The primary markup contains the heading." """";
+
+    [Theory]
+    [InlineData("sourceExcerpt\":\"<h1>Notes</h1>", "sourceExcerpt\":\"<h1> Notes </h1>")]
+    [InlineData("notes-page:1", "invented:1")]
+    public async Task Unproven_optional_evidence_is_left_out_and_counted_without_rejecting_the_answer(string before, string after)
+    {
+        var (request, rejections) = Request();
+        var counts = new List<int>();
+        var answer = Valid.Replace(Evidence.Trim(), Evidence.Trim().Replace(before, after, StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.NotEqual(Valid, answer);
+        var invoker = new ScriptedInvoker(answer);
+        var result = await Reviewer(invoker).ReviewAsync(request with
+        {
+            Snapshot = request.Snapshot with
+            {
+                OnEvidenceLeftOut = count =>
+                {
+                    counts.Add(count);
+                    return Task.CompletedTask;
+                },
+            },
+        }, Token);
+        Assert.Empty(result.Assessment.ImplementationEvidence);
+        Assert.Single(result.Assessment.Findings);
+        Assert.Single(result.Assessment.CrossFileObservations);
+        Assert.Equal([1], counts);
+        Assert.Empty(rejections);
+        Assert.Single(invoker.Calls);
+    }
+
+    [Theory]
+    [InlineData("criterionId\":\"notes-page:1\"", "criterionId\":null", "QA_IMPLEMENTATION_EVIDENCE")]
+    [InlineData("<h1>Notes</h1>", "missing", "QA_IMPLEMENTATION_EVIDENCE")]
+    [InlineData("The primary markup contains the heading.", "Too short.", "QA_TEXT")]
+    public void Optional_evidence_still_needs_its_shape_and_lengths(string before, string after, string expected)
+    {
+        var (request, _) = Request();
+        var s = request.Snapshot;
+        // The quote is not in the file either, so only the shape and length rules can reject these.
+        var item = Evidence.Trim().Replace(before, after, StringComparison.Ordinal).Replace("<h1>Notes</h1>", "<h1> Notes </h1>", StringComparison.Ordinal);
+        string? category = null;
+        Assert.Throws<DomainException>(() => QaReviewContract.Parse(Valid.Replace(Evidence.Trim(), item, StringComparison.Ordinal),
+            s.Plan, s.File, QaReviewContract.Companions(s.Architecture, s.File, s.Files), reason => category = reason));
+        Assert.Equal(expected, category);
+    }
+
+    [Fact]
+    public async Task Each_review_brings_its_own_schema_and_a_recheck_brings_none()
+    {
+        var (request, _) = Request();
+        var qa = new ScriptedInvoker(Valid);
+        await Reviewer(qa).ReviewAsync(request, Token);
+        Assert.Equal(["notes-page:1", null], qa.Calls[0].ResponseSchema!.Value.GetProperty("properties")
+            .GetProperty("findings").GetProperty("items").GetProperty("properties").GetProperty("criterionId").GetProperty("enum")
+            .EnumerateArray().Select(v => v.GetString()));
+
+        var lead = new ScriptedInvoker("""{"disposition":"Approved","summary":"No concern in this file.","findings":[]}""");
+        await new LeadSourceReviewer(new AgentPipeline(lead, NullLogger<AgentPipeline>.Instance)).ReviewAsync(request.Snapshot, Token);
+        Assert.Contains("disposition", lead.Calls[0].ResponseSchema!.Value.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+
+        foreach (var role in new[] { AgentRole.LeadSoftwareEngineer, AgentRole.QaEngineer })
+        {
+            var recheck = new ScriptedInvoker("""{"verdicts":[{"reviewId":"r","findingIndex":0,"verdict":"Addressed","rationale":"The list is rendered."}]}""");
+            await new RepairRecheckAgent(new AgentPipeline(recheck, NullLogger<AgentPipeline>.Instance)).VerifyAsync(
+                new RepairRecheckInput(request.Snapshot.ProjectId, role, "qwen3.5:9b", Sha256Hex.Of("d").Value, "recheck:fixture", "Notes",
+                    [new RepairRecheckItem("r", 0, "index.html", "Major", "Notes are listed", "Title only.", "Render the list.")],
+                    request.Snapshot.Files), Token);
+            Assert.Null(recheck.Calls[0].ResponseSchema);
+            Assert.Equal("json", Ollama.OllamaChatClient.ResponseFormat(recheck.Calls[0].Purpose));
+        }
     }
 
     [Fact]

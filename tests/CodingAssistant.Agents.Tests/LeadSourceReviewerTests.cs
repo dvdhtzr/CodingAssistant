@@ -112,6 +112,34 @@ public sealed class LeadSourceReviewerTests
     }
 
     [Fact]
+    public async Task An_aborted_answer_uses_one_of_the_three_attempts()
+    {
+        var (request, rejected) = Request();
+        var invoker = new ScriptedInvoker(ErrorCode.ModelOutputAborted, Valid);
+        await Reviewer(invoker).ReviewAsync(request, Token);
+        Assert.Equal(["1:MODEL_OUTPUT_ABORTED"], rejected);
+        Assert.Equal(2, invoker.Calls.Count);
+
+        (request, rejected) = Request();
+        invoker = new ScriptedInvoker(ErrorCode.ModelOutputAborted, ErrorCode.ModelOutputAborted, ErrorCode.ModelOutputAborted, Valid);
+        var error = await Assert.ThrowsAsync<DomainException>(() => Reviewer(invoker).ReviewAsync(request, Token));
+        Assert.Equal(ErrorCode.ModelOutputAborted, error.Error);
+        Assert.Equal(3, invoker.Calls.Count);
+        Assert.Equal(3, rejected.Count);
+    }
+
+    [Fact]
+    public async Task Rejection_log_names_the_category_and_never_the_answer()
+    {
+        var (request, _) = Request();
+        var logger = new OllamaChatClientTests.RecordingLogger<LeadSourceReviewer>();
+        var wrong = Valid.Replace("age > 18", "FABRICATED_QUOTE", StringComparison.Ordinal);
+        await new LeadSourceReviewer(new AgentPipeline(new ScriptedInvoker(wrong, Valid), NullLogger<AgentPipeline>.Instance), logger)
+            .ReviewAsync(request, Token);
+        Assert.Equal("Lead file validation attempt 1 rejected: REVIEW_EVIDENCE_MISMATCH", Assert.Single(logger.Lines));
+    }
+
+    [Fact]
     public async Task Approved_review_remains_unverified()
     {
         var (request, _) = Request();

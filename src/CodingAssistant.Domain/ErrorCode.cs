@@ -152,6 +152,7 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode ExecutionUnavailable = new("EXECUTION_UNAVAILABLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode ModelOutputRejected = new("MODEL_OUTPUT_REJECTED", ErrorCategory.Provider);
     public static readonly ErrorCode ModelOutputTruncated = new("MODEL_OUTPUT_TRUNCATED", ErrorCategory.Provider);
+    public static readonly ErrorCode ModelOutputAborted = new("MODEL_OUTPUT_ABORTED", ErrorCategory.Provider);
     public static readonly ErrorCode ModelThinkingOnly = new("MODEL_THINKING_ONLY", ErrorCategory.Provider);
     public static readonly ErrorCode SkillContentInvalid = new("SKILL_CONTENT_INVALID", ErrorCategory.Internal);
     public static readonly ErrorCode RequestCancelled = new("REQUEST_CANCELLED", ErrorCategory.Cancelled);

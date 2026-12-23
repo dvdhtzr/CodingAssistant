@@ -60,11 +60,20 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                 var request = new LeadReviewRequest(project, work.Review.Model, SourceReviewRoles.ReferenceFor(job.Id, file.Path, role),
                     work.Objective, work.Source.Planning.Specification!.Content, work.Source.Planning.LatestPlan!,
                     work.Source.Planning.Architecture, work.Review.SourceSha256, file, work.Source.Sources,
-                    async (_, _) =>
+                    async (attempt, category) =>
                     {
                         _ = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
                         await RequireModelAsync(project, role, work.Review, binding.LineageOrigin is not null, cancellation);
-                    });
+                        await RecordRejectionAsync(project, job.Id, role, file.Path, attempt, category, cancellation);
+                    })
+                {
+                    OnEvidenceLeftOut = async count =>
+                    {
+                        _ = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
+                        await RequireModelAsync(project, role, work.Review, binding.LineageOrigin is not null, cancellation);
+                        await RecordLeftOutAsync(project, job.Id, file.Path, count, cancellation);
+                    },
+                };
                 if (delegated)
                 {
                     request = request with
@@ -149,7 +158,11 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                 var request = new LeadReviewRequest(project, binding.Model, round.ReferenceId, work.Objective,
                     work.Source.Planning.Specification!.Content, work.Source.Planning.RequireCurrentApprovedPlan(),
                     work.Source.Planning.Architecture, binding.SourceSha256, current, work.Source.Sources,
-                    (_, _) => invocation.RequireCurrentAsync(cancellation))
+                    async (attempt, category) =>
+                    {
+                        await invocation.RequireCurrentAsync(cancellation);
+                        await RecordRejectionAsync(project, job.Id, AgentRole.LeadSoftwareEngineer, current.Path, attempt, category, cancellation);
+                    })
                 {
                     Coordination = invocation,
                 };
@@ -202,7 +215,18 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                 var snapshot = new LeadReviewRequest(project, binding.Model, round.ReferenceId, work.Objective,
                     work.Source.Planning.Specification!.Content, work.Source.Planning.RequireCurrentApprovedPlan(),
                     work.Source.Planning.Architecture, binding.SourceSha256, current, work.Source.Sources,
-                    (_, _) => authority.RequireRoundAsync(round, cancellation));
+                    async (attempt, category) =>
+                    {
+                        await authority.RequireRoundAsync(round, cancellation);
+                        await RecordRejectionAsync(project, job.Id, AgentRole.QaEngineer, current.Path, attempt, category, cancellation);
+                    })
+                {
+                    OnEvidenceLeftOut = async count =>
+                    {
+                        await authority.RequireRoundAsync(round, cancellation);
+                        await RecordLeftOutAsync(project, job.Id, current.Path, count, cancellation);
+                    },
+                };
                 var invocation = new CoordinationLeadInvocation(round, current, authority, snapshot.ReviewedSource());
                 var request = new QaReviewRequest(snapshot with { Coordination = invocation }, work.Source.Run.Status);
                 await invocation.RequireCurrentAsync(cancellation);
@@ -241,6 +265,19 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
         {
             throw new DomainException(ErrorCode.LocalModelUnavailable);
         }
+    }
+
+    private async Task RecordRejectionAsync(ProjectId project, JobId id, AgentRole role, string path, int attempt,
+        string category, CancellationToken cancellation)
+    {
+        await store.RecordRejectionAsync(project, id, path, attempt, category, clock.GetUtcNow(), cancellation, role);
+        await notifier.NotifyAsync(project, CancellationToken.None);
+    }
+
+    private async Task RecordLeftOutAsync(ProjectId project, JobId id, string path, int count, CancellationToken cancellation)
+    {
+        await store.RecordEvidenceLeftOutAsync(project, id, path, count, clock.GetUtcNow(), cancellation);
+        await notifier.NotifyAsync(project, CancellationToken.None);
     }
 
     private async Task StopAsync(ProjectId project, JobId id, AgentRole role, LeadReviewState state, ErrorCode? error)

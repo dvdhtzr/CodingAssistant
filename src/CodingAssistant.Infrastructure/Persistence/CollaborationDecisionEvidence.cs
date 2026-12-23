@@ -16,7 +16,7 @@ namespace CodingAssistant.Infrastructure.Persistence;
 internal static class CollaborationDecisionEvidence
 {
     internal sealed record Capture(CommunicationContext Context, string EvidenceJson,
-        IReadOnlyList<HostStep> HostSteps, HostStep? OnlyStep);
+        IReadOnlyList<HostStep> HostSteps, HostStep? OnlyStep, IReadOnlyList<AgentRole> Finished);
 
     public static async Task<Capture> CaptureAsync(AppDbContext db, CollaborationSession session, long assignmentSequence,
         string messageId, CancellationToken cancellation, LineageContinuationIntent? continuation = null)
@@ -135,7 +135,7 @@ internal static class CollaborationDecisionEvidence
 
         var (lead, qa) = (standings[AgentRole.LeadSoftwareEngineer], standings[AgentRole.QaEngineer]);
         return new(scope, evidence, HostStep.Allowed(lead, qa, continuation is not null),
-            HostStep.Only(lead, qa, continuation is not null));
+            HostStep.Only(lead, qa, continuation is not null), FinishedReviews.Of(lead, qa));
     }
 
     private static string Limit(string value, int max) => value.Length <= max ? value : value[..max];

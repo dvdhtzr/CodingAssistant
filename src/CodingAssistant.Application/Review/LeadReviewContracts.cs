@@ -13,6 +13,10 @@ public sealed record LeadReviewRequest(ProjectId ProjectId, string Model, string
     EngineeringSourceFile File, IReadOnlyList<EngineeringSourceFile> Files,
     Func<int, string, Task> OnRejected)
 {
+    /// <summary>Told how many optional quotes of an accepted QA answer were left out as unproven.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<int, Task>? OnEvidenceLeftOut { get; init; }
+
     public Func<CancellationToken, Task>? RequireCurrentAsync { get; init; }
     public string? ExpectedModelDigest { get; init; }
 

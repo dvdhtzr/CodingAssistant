@@ -94,6 +94,11 @@ public sealed record AgentCall(
     string Policy,
     IReadOnlyList<AgentMessage> Messages)
 {
+    /// <summary>Host-owned JSON schema for this answer. It guides the provider only; the contract still decides.
+    /// Null uses the purpose's own format, because one purpose serves answers of different shapes.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public System.Text.Json.JsonElement? ResponseSchema { get; init; }
+
     /// <summary>Host-owned guard for delegated review calls; never included in provider messages.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public Func<CancellationToken, Task>? RequireCurrentAsync { get; init; }

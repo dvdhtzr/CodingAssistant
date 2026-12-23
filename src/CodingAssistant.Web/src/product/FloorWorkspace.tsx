@@ -7,7 +7,7 @@ import {
   useCallback,
   type ReactNode,
 } from 'react';
-import { useProjectQuery, useProjectScope } from './scope';
+import { useProjectDisplay, useProjectScope } from './scope';
 import { readTeam, HubSpokeVisualization } from './TeamPanel';
 import { readRun, readPlan, readAssignments, readCommunications } from './Engineering';
 import { FloorTaskInspector, PlanItemInspector } from './FloorTaskInspector';
@@ -57,7 +57,10 @@ type FloorContextValue = {
   clear: () => void;
   collapsed: boolean;
   toggle: () => void;
+  closed: ReadonlySet<SidePanel>;
+  togglePanel: (panel: SidePanel) => void;
 };
+type SidePanel = 'work' | 'collaboration' | 'inspector';
 const FloorContext = createContext<FloorContextValue | null>(null);
 export function useFloor() {
   const c = useContext(FloorContext);
@@ -67,6 +70,7 @@ export function useFloor() {
 export function FloorScope({ children }: { children: ReactNode }) {
   const [selection, setSelection] = useState<Selection | null>(null),
     [collapsed, setCollapsed] = useState(false),
+    [closed, setClosed] = useState<ReadonlySet<SidePanel>>(() => new Set()),
     [selectionVersion, setSelectionVersion] = useState(0);
   return (
     <FloorContext.Provider
@@ -77,10 +81,18 @@ export function FloorScope({ children }: { children: ReactNode }) {
           setSelection(s);
           setSelectionVersion((v) => v + 1);
           setCollapsed(false);
+          setClosed((old) => new Set([...old].filter((p) => p !== 'inspector')));
         },
         clear: () => setSelection(null),
         collapsed,
         toggle: () => setCollapsed((v) => !v),
+        closed,
+        togglePanel: (panel) =>
+          setClosed((old) =>
+            old.has(panel)
+              ? new Set([...old].filter((p) => p !== panel))
+              : new Set([...old, panel]),
+          ),
       }}
     >
       {children}
@@ -88,77 +100,66 @@ export function FloorScope({ children }: { children: ReactNode }) {
   );
 }
 function useFloorEvidence(enabled = true) {
-  const run = useProjectQuery('latest-run', readRun, enabled);
-  const assignments = useProjectQuery(
+  const run = useProjectDisplay('latest-run', readRun, enabled);
+  const assignments = useProjectDisplay(
     'engineering-messages:0',
     readAssignments,
     enabled && !!run.value,
   );
-  const communications = useProjectQuery(
+  const communications = useProjectDisplay(
     'agent-messages:0',
     readCommunications,
     enabled && !!run.value,
   );
   return { run, assignments, communications };
 }
-export function EngineeringFloor({
-  activity,
-  journey,
-  onEngineering,
-  observatoryEnabled,
-}: {
-  activity: ActivityState;
-  journey: JourneyState;
-  onEngineering: () => void;
-  observatoryEnabled: boolean;
-}) {
-  const { select, selection } = useFloor(),
-    { projectId } = useProjectScope();
-  const team = useProjectQuery('team', readTeam);
+/** The saved run, messages and plan that the floor and its side panels show together. */
+function useFloorReadback(activity: ActivityState) {
+  const { projectId } = useProjectScope();
   const { run, assignments, communications } = useFloorEvidence();
-  const planning = useProjectQuery('implementation-plan', readPlan);
+  const planning = useProjectDisplay('implementation-plan', readPlan);
   const fresh =
     activity.projectId === projectId &&
-    activity.status !== 'Stale' &&
-    activity.status !== 'Connecting' &&
-    activity.status !== 'Catching up';
+    !['Stale', 'Connecting', 'Catching up'].includes(activity.status);
   const currentRun = fresh && !run.loading && !run.error ? run.value : null;
   const messages =
     !assignments.loading && !assignments.error
       ? currentMessages(currentRun, assignments.value ?? [])
       : [];
-  const proposals =
-    !communications.loading && !communications.error
-      ? currentMessages(currentRun, communications.value ?? [])
-      : [];
-  const latest = messages.at(-1),
-    latestProposal = proposals.at(-1);
-  function inspectTask(taskId: string) {
-    if (!currentRun) return;
-    const snapshot = captureTask(
-      currentRun,
-      taskId,
-      planForRun(currentRun, !planning.loading && !planning.error ? planning.value : null),
-      !assignments.loading && !assignments.error ? assignments.value : null,
-      !communications.loading && !communications.error ? communications.value : null,
-    );
-    if (snapshot) select({ kind: 'task', snapshot });
-  }
-  const savedPlan =
-    fresh && !planning.loading && !planning.error ? (planning.value?.plan ?? null) : null;
-  const handoffs = fresh ? floorHandoffs(activity.feed.events).slice(-3).reverse() : [];
+  return { run, assignments, communications, planning, fresh, currentRun, messages };
+}
+export function EngineeringFloor({
+  activity,
+  journey,
+  projectTitle,
+  details,
+  onEngineering,
+}: {
+  activity: ActivityState;
+  journey: JourneyState;
+  projectTitle: string;
+  details: ReactNode;
+  onEngineering: () => void;
+}) {
+  const { select, selection } = useFloor();
+  const team = useProjectDisplay('team', readTeam);
+  const { run, assignments, fresh, currentRun, messages } = useFloorReadback(activity);
   const teamFresh = fresh && !!team.value && !team.loading && !team.error;
   return (
     <section className="ef-floor" aria-label="Engineering Floor">
-      <div className="ef-head">
-        <div>
+      <div className="ef-floor-head">
+        <div className="ef-floor-title">
+          <h1>{projectTitle}</h1>
           <h2>Engineering Floor</h2>
-          <p className="muted">Six workstations · saved Host evidence</p>
         </div>
-        <button onClick={onEngineering}>Engineering controls</button>
-      </div>
-      <div className="ef-stage" aria-label="Current journey stage">
-        {stageTitle[journey.stage]} <span>{statusTitle[journey.status]}</span>
+        <div className="ef-stage" aria-label="Current journey stage" data-status={journey.status}>
+          <strong>{stageTitle[journey.stage]}</strong>
+          <span>{statusTitle[journey.status]}</span>
+        </div>
+        <div className="ef-floor-actions">
+          {details}
+          <button onClick={onEngineering}>Engineering controls</button>
+        </div>
       </div>
       <HubSpokeVisualization
         station={(role) => {
@@ -182,7 +183,7 @@ export function EngineeringFloor({
                 ? 'Assignment readback pending / unavailable'
                 : work.length
                   ? work.map((t) => t.title).join(' · ')
-                  : 'No running assignment in displayed evidence',
+                  : undefined,
           };
         }}
       />
@@ -192,140 +193,270 @@ export function EngineeringFloor({
           <button onClick={team.reload}>Refresh</button>
         </p>
       )}
-      <section className="ef-handoffs">
-        <div className="ef-head">
-          <h3>Coordinator-mediated collaboration</h3>
-          {observatoryEnabled && (
-            <a
-              href={'/observatory?project=' + projectId + '&view=workflow'}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Workflow Explorer ↗
-            </a>
-          )}
-        </div>
-        <p className="muted">
-          Product Owner is the only communication hub. Host-generated task records remain visible as
-          evidence; they are not peer-to-peer chat.
-        </p>
-        {(assignments.error || communications.error || run.error) && (
-          <p role="alert">Some collaboration readback is unavailable.</p>
-        )}
-        {(assignments.loading || communications.loading) && currentRun && (
-          <p className="muted">Reading saved collaboration…</p>
-        )}
-        {handoffs.map(({ event, edge }) => (
-          <button
-            className="ef-edge"
-            key={edge.sequence}
-            onClick={() => select({ kind: 'event', event })}
-          >
-            <span>{edge.from}</span>
-            <span>
-              {event.kind} · {edge.classification === 'recorded-proposal' ? 'proposal' : 'event'} #
-              {edge.sequence} →
-            </span>
-            <span>{edge.to}</span>
-          </button>
-        ))}
-        {handoffs.length > 0 && (latest || latestProposal) && (
-          <p className="muted">Separate saved engineering-message records</p>
-        )}
-        {latest && (
-          <button
-            className="ef-edge"
-            onClick={() => select({ kind: 'handoff', message: latest, proposal: false })}
-          >
-            <span>{latest.fromAgent}</span>
-            <span>
-              {latest.kind} · #{latest.sequence} →
-            </span>
-            <span>{latest.toAgent}</span>
-          </button>
-        )}
-        {latestProposal && (
-          <button
-            className="ef-edge"
-            onClick={() => select({ kind: 'handoff', message: latestProposal, proposal: true })}
-          >
-            <span>{latestProposal.fromAgent}</span>
-            <span>
-              {latestProposal.kind} · proposal #{latestProposal.sequence} →
-            </span>
-            <span>{latestProposal.toAgent}</span>
-          </button>
-        )}
-        {!latest && !latestProposal && !handoffs.length && (
-          <p className="muted">
-            No matching handoff or proposal in the bounded saved activity/message windows.
-          </p>
-        )}
-      </section>
-      <section className="ef-work">
-        <div className="ef-head">
-          <h3>Implementation work</h3>
-          <span className="muted">{currentRun?.run.state ?? 'No current run readback'}</span>
-        </div>
-        {currentRun?.tasks.map((t) => (
-          <button
-            className="ef-task"
-            key={t.id}
-            aria-pressed={
-              selection?.kind === 'task' &&
-              selection.snapshot.run.run.id === currentRun.run.id &&
-              selection.snapshot.task.id === t.id
-            }
-            onClick={() => inspectTask(t.id)}
-          >
-            <span>{t.title}</span>
-            <span>{t.state === 'Completed' ? 'Source saved' : t.state}</span>
-          </button>
-        ))}
-        {!currentRun && (
-          <>
-            <p className="muted">The team has not reported a current readable source run.</p>
-            {savedPlan && (
-              <>
-                <p className="muted">
-                  Saved plan r{savedPlan.revision} · {savedPlan.effectiveStatus} · not admitted work
-                </p>
-                {savedPlan.outline.tasks.map((t) => (
-                  <button
-                    className="ef-task"
-                    key={t.id}
-                    aria-pressed={
-                      selection?.kind === 'plan' &&
-                      selection.plan.planSha256 === savedPlan.planSha256 &&
-                      selection.taskId === t.id
-                    }
-                    onClick={() => select({ kind: 'plan', plan: savedPlan, taskId: t.id })}
-                  >
-                    <span>{t.title}</span>
-                    <span>Planned</span>
-                  </button>
-                ))}
-              </>
-            )}
-          </>
-        )}
-      </section>
     </section>
   );
 }
-export function FloorInspector({
+function Chevron() {
+  return (
+    <svg className="ef-chevron" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M4 6l4 4 4-4" />
+    </svg>
+  );
+}
+function AccordionPanel({
+  panel,
+  title,
+  note,
+  children,
+}: {
+  panel: SidePanel;
+  title: string;
+  note?: ReactNode;
+  children: ReactNode;
+}) {
+  const { closed, togglePanel } = useFloor();
+  const open = !closed.has(panel);
+  const id = 'ef-panel-' + panel;
+  return (
+    <section className="ef-panel" data-panel={panel} data-open={open} aria-label={title}>
+      <h2>
+        <button aria-expanded={open} aria-controls={id} onClick={() => togglePanel(panel)}>
+          <Chevron />
+          <span>{title}</span>
+          {note && <small>{note}</small>}
+        </button>
+      </h2>
+      <div className="ef-panel-body" id={id} hidden={!open}>
+        {open && children}
+      </div>
+    </section>
+  );
+}
+function WorkPanel({ readback }: { readback: ReturnType<typeof useFloorReadback> }) {
+  const { select, selection } = useFloor();
+  const { assignments, communications, planning, fresh, currentRun } = readback;
+  function inspectTask(taskId: string) {
+    if (!currentRun) return;
+    const snapshot = captureTask(
+      currentRun,
+      taskId,
+      planForRun(currentRun, !planning.loading && !planning.error ? planning.value : null),
+      !assignments.loading && !assignments.error ? assignments.value : null,
+      !communications.loading && !communications.error ? communications.value : null,
+    );
+    if (snapshot) select({ kind: 'task', snapshot });
+  }
+  const savedPlan =
+    fresh && !planning.loading && !planning.error ? (planning.value?.plan ?? null) : null;
+  return (
+    <AccordionPanel panel="work" title="Implementation work" note={currentRun?.run.state}>
+      {currentRun?.tasks.map((t) => (
+        <button
+          className="ef-task"
+          key={t.id}
+          aria-pressed={
+            selection?.kind === 'task' &&
+            selection.snapshot.run.run.id === currentRun.run.id &&
+            selection.snapshot.task.id === t.id
+          }
+          onClick={() => inspectTask(t.id)}
+        >
+          <span>{t.title}</span>
+          <span data-state={t.state}>{t.state === 'Completed' ? 'Source saved' : t.state}</span>
+        </button>
+      ))}
+      {!currentRun && (
+        <>
+          <p className="muted">The team has not reported a current readable source run.</p>
+          {savedPlan && (
+            <>
+              <p className="muted">
+                Saved plan r{savedPlan.revision} · {savedPlan.effectiveStatus} · not admitted work
+              </p>
+              {savedPlan.outline.tasks.map((t) => (
+                <button
+                  className="ef-task"
+                  key={t.id}
+                  aria-pressed={
+                    selection?.kind === 'plan' &&
+                    selection.plan.planSha256 === savedPlan.planSha256 &&
+                    selection.taskId === t.id
+                  }
+                  onClick={() => select({ kind: 'plan', plan: savedPlan, taskId: t.id })}
+                >
+                  <span>{t.title}</span>
+                  <span>Planned</span>
+                </button>
+              ))}
+            </>
+          )}
+        </>
+      )}
+    </AccordionPanel>
+  );
+}
+function CollaborationPanel({
+  activity,
+  observatoryEnabled,
+  readback,
+}: {
+  activity: ActivityState;
+  observatoryEnabled: boolean;
+  readback: ReturnType<typeof useFloorReadback>;
+}) {
+  const { select } = useFloor(),
+    { projectId } = useProjectScope();
+  const { run, assignments, communications, fresh, currentRun, messages } = readback;
+  const proposals =
+    !communications.loading && !communications.error
+      ? currentMessages(currentRun, communications.value ?? [])
+      : [];
+  const latest = messages.at(-1),
+    latestProposal = proposals.at(-1);
+  const handoffs = fresh ? floorHandoffs(activity.feed.events).slice(-3).reverse() : [];
+  return (
+    <AccordionPanel panel="collaboration" title="Coordinator-mediated collaboration">
+      {(assignments.error || communications.error || run.error) && (
+        <p role="alert">Some collaboration readback is unavailable.</p>
+      )}
+      {(assignments.loading || communications.loading) && currentRun && (
+        <p className="muted">Reading saved collaboration…</p>
+      )}
+      {handoffs.map(({ event, edge }) => (
+        <button
+          className="ef-edge"
+          key={edge.sequence}
+          onClick={() => select({ kind: 'event', event })}
+        >
+          <span>{edge.from}</span>
+          <span>
+            {event.kind} · {edge.classification === 'recorded-proposal' ? 'proposal' : 'event'} #
+            {edge.sequence} →
+          </span>
+          <span>{edge.to}</span>
+        </button>
+      ))}
+      {handoffs.length > 0 && (latest || latestProposal) && (
+        <p className="muted">Separate saved engineering-message records</p>
+      )}
+      {latest && (
+        <button
+          className="ef-edge"
+          onClick={() => select({ kind: 'handoff', message: latest, proposal: false })}
+        >
+          <span>{latest.fromAgent}</span>
+          <span>
+            {latest.kind} · #{latest.sequence} →
+          </span>
+          <span>{latest.toAgent}</span>
+        </button>
+      )}
+      {latestProposal && (
+        <button
+          className="ef-edge"
+          onClick={() => select({ kind: 'handoff', message: latestProposal, proposal: true })}
+        >
+          <span>{latestProposal.fromAgent}</span>
+          <span>
+            {latestProposal.kind} · proposal #{latestProposal.sequence} →
+          </span>
+          <span>{latestProposal.toAgent}</span>
+        </button>
+      )}
+      {!latest && !latestProposal && !handoffs.length && (
+        <p className="muted">
+          No matching handoff or proposal in the bounded saved activity/message windows.
+        </p>
+      )}
+      <p className="muted">
+        Product Owner is the only communication hub. Host-generated task records remain visible as
+        evidence; they are not peer-to-peer chat.
+      </p>
+      {observatoryEnabled && (
+        <a
+          href={'/observatory?project=' + projectId + '&view=workflow'}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Workflow Explorer ↗
+        </a>
+      )}
+    </AccordionPanel>
+  );
+}
+/** The column to the right of the floor: work, collaboration and the inspector, each collapsible.
+ * History uses the same column with the inspector alone. */
+export function FloorSide({
   activity,
   observatoryEnabled = false,
+  panels,
 }: {
   activity: ActivityState;
   observatoryEnabled?: boolean;
+  panels: boolean;
 }) {
-  const { selection, selectionVersion, select, clear, collapsed, toggle } = useFloor();
+  const { collapsed, toggle } = useFloor();
+  const label = collapsed ? 'Show side panel' : 'Hide side panel';
+  return (
+    <div className={'inspector ef-side' + (collapsed ? ' ef-collapsed' : '')}>
+      <button
+        className="ef-side-toggle"
+        aria-label={label}
+        title={label}
+        aria-expanded={!collapsed}
+        onClick={toggle}
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
+          <path
+            d={
+              collapsed ? 'M12.5 3.5v13M9 7.5L6.5 10L9 12.5' : 'M12.5 3.5v13M6.5 7.5L9 10l-2.5 2.5'
+            }
+          />
+        </svg>
+      </button>
+      {!collapsed && (
+        <>
+          {panels && <FloorPanels activity={activity} observatoryEnabled={observatoryEnabled} />}
+          <FloorInspector activity={activity} observatoryEnabled={observatoryEnabled} />
+        </>
+      )}
+    </div>
+  );
+}
+function FloorPanels({
+  activity,
+  observatoryEnabled,
+}: {
+  activity: ActivityState;
+  observatoryEnabled: boolean;
+}) {
+  const readback = useFloorReadback(activity);
+  return (
+    <>
+      <WorkPanel readback={readback} />
+      <CollaborationPanel
+        activity={activity}
+        observatoryEnabled={observatoryEnabled}
+        readback={readback}
+      />
+    </>
+  );
+}
+function FloorInspector({
+  activity,
+  observatoryEnabled,
+}: {
+  activity: ActivityState;
+  observatoryEnabled: boolean;
+}) {
+  const { selection, selectionVersion, select, clear, closed } = useFloor();
+  const collapsed = closed.has('inspector');
   const { projectId } = useProjectScope();
-  const team = useProjectQuery('team', readTeam);
+  const team = useProjectDisplay('team', readTeam);
   const inspecting = !collapsed && (selection?.kind === 'role' || selection?.kind === 'task');
   const { run, assignments, communications } = useFloorEvidence(inspecting);
-  const planning = useProjectQuery(
+  const planning = useProjectDisplay(
     'implementation-plan',
     readPlan,
     inspecting || (!collapsed && selection?.kind === 'plan'),
@@ -343,228 +474,220 @@ export function FloorInspector({
     selection?.kind === 'role' ? team.value?.find((r) => r.role === selection.role) : null;
   const inspectTask = (snapshot: TaskInspection) => select({ kind: 'task', snapshot });
   return (
-    <aside
-      className={'inspector ef-inspector' + (collapsed ? ' ef-collapsed' : '')}
-      aria-label="Contextual inspector"
-    >
-      <div className="ef-head">
-        <h2>Inspector</h2>
-        <button aria-expanded={!collapsed} onClick={toggle}>
-          {collapsed ? 'Expand' : 'Collapse'}
-        </button>
-      </div>
-      {!collapsed && (
-        <>
-          {selection && <button onClick={clear}>Clear selection</button>}
-          {!selection && (
-            <p className="muted">
-              Select an agent, task, handoff or terminal event to inspect its saved evidence. No
-              action is dispatched.
-            </p>
-          )}
-          {selection?.kind === 'role' && (
-            <>
-              <h3>{identities[selection.role].name}</h3>
-              {(team.error || activity.status === 'Stale') && (
-                <p role="alert">Team readback unavailable; retained metadata only.</p>
-              )}
-              {team.loading && <p role="status">Refreshing team evidence…</p>}
-              {role ? (
-                <>
-                  <p>{role.goal}</p>
-                  <dl>
-                    <dt>Configured model</dt>
-                    <dd>{role.model}</dd>
-                    <dt>Model source</dt>
-                    <dd>{role.source}</dd>
-                    <dt>Recorded leases (up to five)</dt>
-                    <dd>
-                      {role.leases.length
-                        ? role.leases
-                            .slice(-5)
-                            .reverse()
-                            .map((l) => (
-                              <p key={l.id}>
-                                {l.state} · {l.model}
-                                <br />
-                                {l.startedUtc}
-                                <br />
-                                <span className="digest">{l.id}</span>
-                              </p>
-                            ))
-                        : 'None in bounded readback'}
-                    </dd>
-                  </dl>
-                </>
-              ) : (
-                <p>Role metadata unavailable.</p>
-              )}
-              <h4>Recorded assignments in saved run</h4>
-              {!fresh || assignments.loading || assignments.error ? (
-                <p className="muted">Assignment readback pending or unavailable.</p>
-              ) : (
-                <>
-                  {recordedRoleTasks(run.value, messages, selection.role).map((task) => (
-                    <button
-                      className="ef-task"
-                      key={task.id}
-                      onClick={() => {
-                        if (!run.value) return;
-                        const snapshot = captureTask(
+    <aside className="ef-inspector" aria-label="Contextual inspector" data-open={!collapsed}>
+      <AccordionPanel panel="inspector" title="Inspector">
+        {selection && (
+          <button className="ef-clear" onClick={clear}>
+            Clear selection
+          </button>
+        )}
+        {!selection && (
+          <p className="muted">
+            Select an agent, task, handoff or terminal event to inspect its saved evidence. No
+            action is dispatched.
+          </p>
+        )}
+        {selection?.kind === 'role' && (
+          <>
+            <h3>{identities[selection.role].name}</h3>
+            {(team.error || activity.status === 'Stale') && (
+              <p role="alert">Team readback unavailable; retained metadata only.</p>
+            )}
+            {team.loading && <p role="status">Refreshing team evidence…</p>}
+            {role ? (
+              <>
+                <p>{role.goal}</p>
+                <dl>
+                  <dt>Configured model</dt>
+                  <dd>{role.model}</dd>
+                  <dt>Model source</dt>
+                  <dd>{role.source}</dd>
+                  <dt>Recorded leases (up to five)</dt>
+                  <dd>
+                    {role.leases.length
+                      ? role.leases
+                          .slice(-5)
+                          .reverse()
+                          .map((l) => (
+                            <p key={l.id}>
+                              {l.state} · {l.model}
+                              <br />
+                              {l.startedUtc}
+                              <br />
+                              <span className="digest">{l.id}</span>
+                            </p>
+                          ))
+                      : 'None in bounded readback'}
+                  </dd>
+                </dl>
+              </>
+            ) : (
+              <p>Role metadata unavailable.</p>
+            )}
+            <h4>Recorded assignments in saved run</h4>
+            {!fresh || assignments.loading || assignments.error ? (
+              <p className="muted">Assignment readback pending or unavailable.</p>
+            ) : (
+              <>
+                {recordedRoleTasks(run.value, messages, selection.role).map((task) => (
+                  <button
+                    className="ef-task"
+                    key={task.id}
+                    onClick={() => {
+                      if (!run.value) return;
+                      const snapshot = captureTask(
+                        run.value,
+                        task.id,
+                        planForRun(
                           run.value,
-                          task.id,
-                          planForRun(
-                            run.value,
-                            !planning.loading && !planning.error ? planning.value : null,
-                          ),
-                          !assignments.loading && !assignments.error ? assignments.value : null,
-                          !communications.loading && !communications.error
-                            ? communications.value
-                            : null,
-                        );
-                        if (snapshot) inspectTask(snapshot);
-                      }}
-                    >
-                      {task.title} · {task.state}
-                    </button>
-                  ))}
-                  {!recordedRoleTasks(run.value, messages, selection.role).length && (
-                    <p className="muted">No recorded assignment in bounded saved evidence.</p>
-                  )}
+                          !planning.loading && !planning.error ? planning.value : null,
+                        ),
+                        !assignments.loading && !assignments.error ? assignments.value : null,
+                        !communications.loading && !communications.error
+                          ? communications.value
+                          : null,
+                      );
+                      if (snapshot) inspectTask(snapshot);
+                    }}
+                  >
+                    {task.title} · {task.state}
+                  </button>
+                ))}
+                {!recordedRoleTasks(run.value, messages, selection.role).length && (
+                  <p className="muted">No recorded assignment in bounded saved evidence.</p>
+                )}
+              </>
+            )}
+            <RoleSavedOutput
+              key={selectionVersion}
+              role={selection.role}
+              name={identities[selection.role].name}
+            />
+          </>
+        )}
+        {selection?.kind === 'task' && (
+          <FloorTaskInspector
+            key={selectionVersion}
+            snapshot={selection.snapshot}
+            latest={run.value}
+            fresh={fresh}
+          />
+        )}
+        {selection?.kind === 'plan' && (
+          <PlanItemInspector
+            key={selectionVersion}
+            plan={selection.plan}
+            taskId={selection.taskId}
+            latest={!planning.loading && !planning.error ? (planning.value?.plan ?? null) : null}
+            fresh={
+              !planning.loading &&
+              !planning.error &&
+              activity.projectId === projectId &&
+              activity.status !== 'Stale'
+            }
+          />
+        )}
+        {selection?.kind === 'event' && (
+          <>
+            <h3>{selection.event.label}</h3>
+            <dl>
+              <dt>Actor</dt>
+              <dd>{selection.event.actor}</dd>
+              <dt>Kind / category</dt>
+              <dd>
+                {selection.event.kind} · {selection.event.category}
+              </dd>
+              <dt>Origin</dt>
+              <dd>{selection.event.origin}</dd>
+              {selection.event.toActor && (
+                <>
+                  <dt>Recorded recipient</dt>
+                  <dd>{selection.event.toActor}</dd>
                 </>
               )}
-              <RoleSavedOutput
-                key={selectionVersion}
-                role={selection.role}
-                name={identities[selection.role].name}
-              />
-            </>
-          )}
-          {selection?.kind === 'task' && (
-            <FloorTaskInspector
+              {selection.event.referenceType && selection.event.referenceId && (
+                <>
+                  <dt>Exact reference</dt>
+                  <dd>
+                    {selection.event.referenceType} ·{' '}
+                    <span className="digest">{selection.event.referenceId}</span>
+                  </dd>
+                </>
+              )}
+              <dt>Saved sequence</dt>
+              <dd>#{selection.event.sequence}</dd>
+              <dt>Timestamp</dt>
+              <dd>{selection.event.createdUtc}</dd>
+            </dl>
+            <p className="muted">Selected saved event, not inferred current state.</p>
+            <EventEvidence
               key={selectionVersion}
-              snapshot={selection.snapshot}
-              latest={run.value}
-              fresh={fresh}
+              event={selection.event}
+              observatoryEnabled={observatoryEnabled}
+              onTask={inspectTask}
             />
-          )}
-          {selection?.kind === 'plan' && (
-            <PlanItemInspector
+          </>
+        )}
+        {selection?.kind === 'handoff' && (
+          <>
+            <h3>{selection.message.kind}</h3>
+            <p>
+              {selection.proposal
+                ? 'Recorded proposal — no dispatch authority'
+                : 'Recorded engineering message'}
+            </p>
+            <dl>
+              <dt>Sender / recipient</dt>
+              <dd>
+                {selection.message.fromAgent} → {selection.message.toAgent}
+              </dd>
+              <dt>Work item</dt>
+              <dd>{selection.message.workItemId}</dd>
+              <dt>Message sequence</dt>
+              <dd>#{selection.message.sequence}</dd>
+              <dt>Run</dt>
+              <dd className="digest">{selection.message.runId}</dd>
+              <dt>Plan</dt>
+              <dd className="digest">{selection.message.planSha256}</dd>
+              <dt>Source fingerprint</dt>
+              <dd className="digest">{selection.message.sourceSha256}</dd>
+              {selection.message.messageId && (
+                <>
+                  <dt>Message identity</dt>
+                  <dd className="digest">{selection.message.messageId}</dd>
+                </>
+              )}
+              {selection.message.leaseId && (
+                <>
+                  <dt>Lease</dt>
+                  <dd className="digest">{selection.message.leaseId}</dd>
+                </>
+              )}
+              {selection.message.assignmentSequence !== null && (
+                <>
+                  <dt>Assignment sequence</dt>
+                  <dd>#{selection.message.assignmentSequence}</dd>
+                </>
+              )}
+              {selection.message.summary && (
+                <>
+                  <dt>Saved proposal</dt>
+                  <dd>{selection.message.summary}</dd>
+                </>
+              )}
+            </dl>
+            <p className="muted">Historical selection retained; not current authorization.</p>
+            <ExactRunInspection
               key={selectionVersion}
-              plan={selection.plan}
-              taskId={selection.taskId}
-              latest={!planning.loading && !planning.error ? (planning.value?.plan ?? null) : null}
-              fresh={
-                !planning.loading &&
-                !planning.error &&
-                activity.projectId === projectId &&
-                activity.status !== 'Stale'
-              }
+              runId={selection.message.runId}
+              planSha256={selection.message.planSha256}
+              workItemId={selection.message.workItemId}
+              onTask={inspectTask}
             />
-          )}
-          {selection?.kind === 'event' && (
-            <>
-              <h3>{selection.event.label}</h3>
-              <dl>
-                <dt>Actor</dt>
-                <dd>{selection.event.actor}</dd>
-                <dt>Kind / category</dt>
-                <dd>
-                  {selection.event.kind} · {selection.event.category}
-                </dd>
-                <dt>Origin</dt>
-                <dd>{selection.event.origin}</dd>
-                {selection.event.toActor && (
-                  <>
-                    <dt>Recorded recipient</dt>
-                    <dd>{selection.event.toActor}</dd>
-                  </>
-                )}
-                {selection.event.referenceType && selection.event.referenceId && (
-                  <>
-                    <dt>Exact reference</dt>
-                    <dd>
-                      {selection.event.referenceType} ·{' '}
-                      <span className="digest">{selection.event.referenceId}</span>
-                    </dd>
-                  </>
-                )}
-                <dt>Saved sequence</dt>
-                <dd>#{selection.event.sequence}</dd>
-                <dt>Timestamp</dt>
-                <dd>{selection.event.createdUtc}</dd>
-              </dl>
-              <p className="muted">Selected saved event, not inferred current state.</p>
-              <EventEvidence
-                key={selectionVersion}
-                event={selection.event}
-                observatoryEnabled={observatoryEnabled}
-                onTask={inspectTask}
-              />
-            </>
-          )}
-          {selection?.kind === 'handoff' && (
-            <>
-              <h3>{selection.message.kind}</h3>
-              <p>
-                {selection.proposal
-                  ? 'Recorded proposal — no dispatch authority'
-                  : 'Recorded engineering message'}
-              </p>
-              <dl>
-                <dt>Sender / recipient</dt>
-                <dd>
-                  {selection.message.fromAgent} → {selection.message.toAgent}
-                </dd>
-                <dt>Work item</dt>
-                <dd>{selection.message.workItemId}</dd>
-                <dt>Message sequence</dt>
-                <dd>#{selection.message.sequence}</dd>
-                <dt>Run</dt>
-                <dd className="digest">{selection.message.runId}</dd>
-                <dt>Plan</dt>
-                <dd className="digest">{selection.message.planSha256}</dd>
-                <dt>Source fingerprint</dt>
-                <dd className="digest">{selection.message.sourceSha256}</dd>
-                {selection.message.messageId && (
-                  <>
-                    <dt>Message identity</dt>
-                    <dd className="digest">{selection.message.messageId}</dd>
-                  </>
-                )}
-                {selection.message.leaseId && (
-                  <>
-                    <dt>Lease</dt>
-                    <dd className="digest">{selection.message.leaseId}</dd>
-                  </>
-                )}
-                {selection.message.assignmentSequence !== null && (
-                  <>
-                    <dt>Assignment sequence</dt>
-                    <dd>#{selection.message.assignmentSequence}</dd>
-                  </>
-                )}
-                {selection.message.summary && (
-                  <>
-                    <dt>Saved proposal</dt>
-                    <dd>{selection.message.summary}</dd>
-                  </>
-                )}
-              </dl>
-              <p className="muted">Historical selection retained; not current authorization.</p>
-              <ExactRunInspection
-                key={selectionVersion}
-                runId={selection.message.runId}
-                planSha256={selection.message.planSha256}
-                workItemId={selection.message.workItemId}
-                onTask={inspectTask}
-              />
-            </>
-          )}
-          <ProjectDeliveryInspection selected={selection !== null} />
-          {projectId && <p className="muted">Project-scoped read-only inspection.</p>}
-        </>
-      )}
+          </>
+        )}
+        <ProjectDeliveryInspection selected={selection !== null} />
+      </AccordionPanel>
     </aside>
   );
 }
@@ -676,8 +799,8 @@ export function TeamConversation({ activity }: { activity: ActivityState }) {
   const [open, setOpen] = useState(false);
   const { select } = useFloor();
   const { projectId } = useProjectScope();
-  const run = useProjectQuery('latest-run', readRun, open);
-  const communications = useProjectQuery(
+  const run = useProjectDisplay('latest-run', readRun, open);
+  const communications = useProjectDisplay(
     'agent-messages:0',
     readCommunications,
     open && !!run.value,

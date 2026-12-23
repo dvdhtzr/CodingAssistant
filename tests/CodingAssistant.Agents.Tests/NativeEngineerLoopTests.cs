@@ -121,6 +121,17 @@ public sealed class NativeEngineerLoopTests
     }
 
     [Fact]
+    public async Task Aborted_answer_without_native_tools_uses_one_of_the_three_attempts()
+    {
+        using var fixture = new Fixture(true, [Aborted, Answer(Valid)], null, nativeAtlas: false);
+        fixture.Request = fixture.Request with { ExistingFiles = [] };
+        var result = await fixture.RunAsync();
+        Assert.Equal(Sha256Hex.Of(Valid).Value, result.ResponseSha256);
+        Assert.Equal(["1:EMPTY_OR_INVALID_RESPONSE"], fixture.Rejections);
+        Assert.Equal(2, fixture.Handler.Bodies.Count);
+    }
+
+    [Fact]
     public async Task Noncooperative_atlas_timeout_produces_local_model_unavailable()
     {
         using var fixture = new Fixture(true, TimeSpan.FromMilliseconds(10), Tool("notes"), Answer(Valid));
@@ -170,6 +181,8 @@ public sealed class NativeEngineerLoopTests
         Assert.Equal(3, rejected.Handler.Bodies.Count);
     }
 
+    private const string Aborted = """{"error":"prediction aborted, token repeat limit reached"}""";
+
     private static string Tool(string query) => JsonSerializer.Serialize(new
     {
         done = true,
@@ -196,10 +209,10 @@ public sealed class NativeEngineerLoopTests
         internal Fixture(bool streaming, TimeSpan atlasLookupTimeout, params string[] replies)
             : this(streaming, atlasLookupTimeout, replies, null) { }
 
-        internal Fixture(bool streaming, string[] replies, string taskContract)
-            : this(streaming, default, replies, taskContract) { }
+        internal Fixture(bool streaming, string[] replies, string? taskContract, bool nativeAtlas = true)
+            : this(streaming, default, replies, taskContract, nativeAtlas) { }
 
-        private Fixture(bool streaming, TimeSpan atlasLookupTimeout, string[] replies, string? taskContract)
+        private Fixture(bool streaming, TimeSpan atlasLookupTimeout, string[] replies, string? taskContract, bool nativeAtlas = true)
         {
             Handler = new Handler(streaming, replies);
             Streaming = streaming;
@@ -229,9 +242,9 @@ public sealed class NativeEngineerLoopTests
             var activity = new Activity();
             var gate = new InferenceGate(Scheduler, Leases, activity, activity, TimeProvider.System,
                 NullLogger<InferenceGate>.Instance);
-            Qualification = new EngineerProtocolQualification(Request.Model, Digest, "0.99.0", streaming, true,
+            Qualification = new EngineerProtocolQualification(Request.Model, Digest, "0.99.0", streaming, nativeAtlas,
                 EngineerProtocolQualification.CurrentContractRevision, Sha256Hex.Of("fixture only").Value);
-            var admission = new EngineerProtocolAdmission(streaming, true, true, [Qualification],
+            var admission = new EngineerProtocolAdmission(streaming, nativeAtlas, true, [Qualification],
                 new AgentInvokerTests.DigestCatalog(), new FixtureVersion());
             Loop = new NativeEngineerLoop(new NativeEngineerRoundInvoker(gate, admission,
                 Authority, new OllamaEngineerRoundTransport(Handler)), Authority, Inspector, Inspector,
@@ -266,9 +279,10 @@ public sealed class NativeEngineerLoopTests
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
             BeforeReply?.Invoke();
             await Task.Delay(1, cancellationToken);
-            return new HttpResponseMessage(HttpStatusCode.OK)
+            var reply = _replies.Dequeue();
+            return new HttpResponseMessage(reply == Aborted ? HttpStatusCode.InternalServerError : HttpStatusCode.OK)
             {
-                Content = new StringContent(_replies.Dequeue(), Encoding.UTF8, streaming ? "application/x-ndjson" : "application/json"),
+                Content = new StringContent(reply, Encoding.UTF8, streaming ? "application/x-ndjson" : "application/json"),
             };
         }
     }

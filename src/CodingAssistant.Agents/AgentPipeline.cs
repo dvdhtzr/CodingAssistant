@@ -69,7 +69,7 @@ public sealed partial class AgentPipeline(IAgentInvoker invoker, ILogger<AgentPi
     private readonly RoleObservationCoverage? _roleCoverage = roleCoverage;
 
     private static readonly HashSet<ErrorCode> RetryableTransport =
-        [ErrorCode.ModelOutputRejected, ErrorCode.ModelOutputTruncated, ErrorCode.ModelThinkingOnly];
+        [ErrorCode.ModelOutputRejected, ErrorCode.ModelOutputTruncated, ErrorCode.ModelOutputAborted, ErrorCode.ModelThinkingOnly];
 
     internal bool ObservesInitialEngineer => _observer is not null;
 

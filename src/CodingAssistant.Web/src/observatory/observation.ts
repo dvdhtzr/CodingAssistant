@@ -979,6 +979,7 @@ const rejectionCategories = new Set([
 const decisionCodes = new Set([
   'MODEL_OUTPUT_REJECTED',
   'MODEL_OUTPUT_TRUNCATED',
+  'MODEL_OUTPUT_ABORTED',
   'MODEL_THINKING_ONLY',
   'ATLAS_TOOL_LIMIT',
   'LOCAL_MODEL_UNAVAILABLE',

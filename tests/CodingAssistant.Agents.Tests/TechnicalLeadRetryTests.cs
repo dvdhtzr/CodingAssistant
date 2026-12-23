@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CodingAssistant.Agents.Planning;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Collaboration;
@@ -51,6 +52,61 @@ public sealed class TechnicalLeadRetryTests
         Assert.Contains(reason, correction.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("private", correction.Text, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task A_finished_review_is_not_requested_again_and_the_reply_format_offers_only_open_ones()
+    {
+        const string blocker = """{"toAgent":"ProductOwner","kind":"BlockerRaised","summary":"The owner decides."}""";
+        var invoker = new Script(Valid.Replace("Inspect", "private", StringComparison.Ordinal), blocker);
+        var request = Request() with { FinishedReviews = [AgentRole.LeadSoftwareEngineer] };
+
+        Assert.Equal(blocker, (await Agent(invoker).ProposeAsync(request, Token)).RawReply);
+
+        var correction = invoker.Calls[1].Messages[^1].Text;
+        Assert.Contains("already finished", correction, StringComparison.Ordinal);
+        Assert.Contains("\"ReviewRequested\" for \"QaEngineer\", \"BlockerRaised\", \"RepairRequested\"", correction, StringComparison.Ordinal);
+        Assert.DoesNotContain("private", correction, StringComparison.Ordinal);
+        Assert.Contains("Never request that review again", invoker.Calls[0].Policy, StringComparison.Ordinal);
+        Assert.Equal(["QaEngineer"], ReviewRoles(invoker.Calls[0]));
+
+        // Always refused: the host then takes its own step.
+        var stubborn = new Script(Valid, Valid, Valid, blocker);
+        Assert.Equal(ErrorCode.ModelOutputRejected, (await Assert.ThrowsAsync<DomainException>(() =>
+            Agent(stubborn).ProposeAsync(request, Token))).Error);
+
+        var both = new Script(blocker);
+        await Agent(both).ProposeAsync(request with { FinishedReviews = [AgentRole.LeadSoftwareEngineer, AgentRole.QaEngineer] }, Token);
+        Assert.Empty(ReviewRoles(both.Calls[0]));
+
+        var open = new Script(Valid);
+        Assert.Equal(Valid, (await Agent(open).ProposeAsync(Request(), Token)).RawReply);
+        Assert.Equal(["LeadSoftwareEngineer", "QaEngineer"], ReviewRoles(open.Calls[0]));
+    }
+
+    [Fact]
+    public async Task Reply_format_allows_a_requested_role_only_where_it_belongs()
+    {
+        var invoker = new Script(Valid);
+        await Agent(invoker).ProposeAsync(Request(), Token);
+
+        var shapes = invoker.Calls[0].ResponseSchema!.Value.GetProperty("anyOf").EnumerateArray().ToArray();
+        Assert.Equal(AgentCommunication.Kinds.Except(["FindingRaised", "FindingChallenged"]).Order(), shapes.SelectMany(Kinds).Order());
+        Assert.All(shapes, shape =>
+        {
+            Assert.False(shape.GetProperty("additionalProperties").GetBoolean());
+            Assert.Equal(Kinds(shape).Any(k => k is "ReviewRequested" or "RepairRequested"),
+                shape.GetProperty("required").EnumerateArray().Any(p => p.GetString() == "requestedRole"));
+        });
+    }
+
+    private static string[] Kinds(JsonElement shape) => Texts(shape, "kind");
+
+    private static string[] ReviewRoles(AgentCall call) =>
+        [.. call.ResponseSchema!.Value.GetProperty("anyOf").EnumerateArray().Where(s => Kinds(s).Contains("ReviewRequested"))
+            .SelectMany(s => Texts(s, "requestedRole"))];
+
+    private static string[] Texts(JsonElement shape, string property) =>
+        [.. shape.GetProperty("properties").GetProperty(property).GetProperty("enum").EnumerateArray().Select(v => v.GetString()!)];
 
     [Fact]
     public async Task Transport_rejections_are_retried_and_three_failures_stop()

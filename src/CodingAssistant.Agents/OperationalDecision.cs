@@ -47,6 +47,7 @@ internal sealed record OperationalDecision(string Phase, string Outcome, string?
     public static string SafeCode(ErrorCode error) =>
         error == ErrorCode.ModelOutputRejected ? "MODEL_OUTPUT_REJECTED"
         : error == ErrorCode.ModelOutputTruncated ? "MODEL_OUTPUT_TRUNCATED"
+        : error == ErrorCode.ModelOutputAborted ? "MODEL_OUTPUT_ABORTED"
         : error == ErrorCode.ModelThinkingOnly ? "MODEL_THINKING_ONLY"
         : error == ErrorCode.AtlasToolLimit ? "ATLAS_TOOL_LIMIT"
         : error == ErrorCode.LocalModelUnavailable ? "LOCAL_MODEL_UNAVAILABLE"

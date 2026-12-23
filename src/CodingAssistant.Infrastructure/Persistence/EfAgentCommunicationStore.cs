@@ -54,6 +54,11 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
             {
                 throw new DomainException(ErrorCode.SourceChanged);
             }
+
+            if (FinishedReviews.RequestedAgain(proposal.Draft, decision.FinishedReviews))
+            {
+                throw new DomainException(ErrorCode.InvalidInput);
+            }
         }
 
         var session = await EfCollaborationStore.FindAsync(context, scope.ProjectId, sessionId, cancellation);

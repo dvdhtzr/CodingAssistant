@@ -38,6 +38,33 @@ public sealed partial class DelegatedRepairGrantTests
         return (run, CollaborationSession.Admit(HexId.New(), binding, binding.Digest(), "START " + binding.Digest(), Now), policy);
     }
 
+    [Theory]
+    [InlineData("notes-page:1", "<p>old</p>", true)]
+    [InlineData("notes-page:1", "<p> old </p>", false)]
+    [InlineData("invented:1", "<p>old</p>", false)]
+    public void A_saved_Qa_report_never_contains_unproven_evidence(string criterion, string quote, bool saved)
+    {
+        var (source, session, _) = Ready();
+        var binding = new LeadReviewBinding(source.Run.Id, source.Run.PlanSha256, source.Run.SpecificationSha256,
+            source.Run.ArchitectureSha256, source.SourceFingerprint(), session.LineageSha256, PlanningScenario.Model,
+            Sha256Hex.Of("fixture reviewer").Value);
+        var job = Job.Create("review.qa", source.Run.ProjectId, JsonSerializer.Serialize(binding),
+            Sha256Hex.Parse(binding.Digest(AgentRole.QaEngineer)), 1, Now);
+        var review = LeadReviewRun.Admit(job, binding, Now, AgentRole.QaEngineer);
+        var reports = source.Sources.Select(file => new QaReviewFile(file.Path, file.Sha256, HexId.New(), Sha256Hex.Of(file.Path).Value,
+            new QaFileAssessment("Static assessment of the file.", [], ["Open the page and create a note."],
+                file.Path == "index.html" ? [new QaImplementationEvidence(criterion, quote, "The markup contains the text.")] : [], []))).ToArray();
+        if (saved)
+        {
+            review.CompleteQa(reports, source, Now);
+            Assert.Equal(LeadReviewState.Reviewed, review.State);
+            return;
+        }
+
+        Assert.Throws<DomainException>(() => review.CompleteQa(reports, source, Now));
+        Assert.Equal(LeadReviewState.Running, review.State);
+    }
+
     private static RepairProposal Proposal(EngineeringRunState source, CollaborationSession session, bool classify)
     {
         var binding = new LeadReviewBinding(source.Run.Id, source.Run.PlanSha256, source.Run.SpecificationSha256,

@@ -57,16 +57,10 @@ public sealed class CausalSelectionWireTests
         Assert.Equal(12288, root.GetProperty("options").GetProperty("num_predict").GetInt32());
         Assert.Equal(32768, root.GetProperty("options").GetProperty("num_ctx").GetInt32());
 
-        // Lead and planning retain generic JSON; file QA now has its own explicit
-        // AK3 schema, and must not inherit the causal selection schema.
+        // These purposes serve answers of different shapes, so the purpose alone asks for generic JSON only.
         Assert.Equal("json", OllamaChatClient.ResponseFormat(AgentPurpose.LeadSoftwareEngineer));
+        Assert.Equal("json", OllamaChatClient.ResponseFormat(AgentPurpose.QaEngineer));
         Assert.Equal("json", OllamaChatClient.ResponseFormat(AgentPurpose.TechnicalLead));
-        var qaSchema = JsonSerializer.SerializeToElement(OllamaChatClient.ResponseFormat(AgentPurpose.QaEngineer));
-        Assert.Equal("object", qaSchema.GetProperty("type").GetString());
-        Assert.False(qaSchema.GetProperty("additionalProperties").GetBoolean());
-        Assert.Equal(new[] { "summary", "findings", "manualChecks", "implementationEvidence", "crossFileObservations" },
-            qaSchema.GetProperty("required").EnumerateArray().Select(item => item.GetString()));
-        Assert.NotEqual(CanonicalJson.Hash(schema), CanonicalJson.Hash(qaSchema));
     }
 
     [Fact]

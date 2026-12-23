@@ -54,7 +54,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
         }
 
         var conversation = Conversation(messages, options);
-        var body = JsonSerializer.Serialize(BuildRequest(conversation));
+        var body = JsonSerializer.Serialize(BuildRequest(conversation, options?.ResponseFormat));
         using var client = new HttpClient(handler ?? new HttpClientHandler
         {
             UseProxy = false,
@@ -90,7 +90,10 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
                 if (!response.IsSuccessStatusCode)
                 {
                     outcome = "HttpError";
-                    throw new DomainException(ErrorCode.LocalModelUnavailable);
+                    var reason = await OllamaErrorReply.ReadAsync(response.Content, cancellationToken);
+                    var code = OllamaErrorReply.Code(reason);
+                    LogHttpError(purpose, (int)response.StatusCode, reason ?? "no error text", code.Code);
+                    throw new DomainException(code);
                 }
 
                 payload = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -183,78 +186,17 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
     {
     }
 
-    /// <summary>Response format per purpose: the interview has a JSON schema; specifications are Markdown.</summary>
+    /// <summary>Response format per purpose, for a call that brings no schema of its own: the interview has a JSON schema; specifications are Markdown.</summary>
     internal static object? ResponseFormat(AgentPurpose purpose) => purpose switch
     {
         AgentPurpose.Interview => ProductOwnerContracts.InterviewOutputSchema,
         AgentPurpose.BehavioralContractReview => BehavioralVerdictSchema,
-        AgentPurpose.QaEngineer => QaFileSchema,
         AgentPurpose.CausalEvidenceSelection => CausalSelectionContract.ResponseSchema,
         AgentPurpose.McpFixtureSelection => McpSelectionSchema,
         AgentPurpose.McpFixtureContinuation => McpContinuationSchema,
         AgentPurpose.Specification or AgentPurpose.DraftFile or AgentPurpose.HtmlPreview => null,
         _ => "json",
     };
-
-    // Provider-side shape guidance only; QaReviewContract still validates every response
-    // against the exact approved criteria and source. The provider cannot grant acceptance.
-    private static readonly object QaFileSchema = new
-    {
-        type = "object",
-        additionalProperties = false,
-        required = new[] { "summary", "findings", "manualChecks", "implementationEvidence", "crossFileObservations" },
-        properties = new
-        {
-            summary = QaText(16, 1600),
-            findings = QaArray(0, 6, new
-            {
-                type = "object",
-                additionalProperties = false,
-                required = new[] { "severity", "requirement", "evidence", "recommendation", "criterionId", "sourceExcerpt" },
-                properties = new
-                {
-                    severity = new { type = "string", @enum = new[] { "Critical", "Major", "Minor" } },
-                    requirement = QaText(8, 260),
-                    evidence = QaText(12, 500),
-                    recommendation = QaText(12, 500),
-                    criterionId = new { anyOf = new object[] { new { type = "string" }, new { type = "null" } } },
-                    sourceExcerpt = new { anyOf = new object[] { QaText(8, 240), new { type = "null" } } },
-                },
-            }),
-            manualChecks = QaArray(1, 6, QaText(12, 350)),
-            implementationEvidence = QaArray(0, 4, new
-            {
-                type = "object",
-                additionalProperties = false,
-                required = new[] { "criterionId", "sourceExcerpt", "explanation" },
-                properties = new
-                {
-                    criterionId = new { type = "string" },
-                    sourceExcerpt = QaText(8, 240),
-                    explanation = QaText(12, 240),
-                },
-            }),
-            crossFileObservations = QaArray(0, 3, new
-            {
-                type = "object",
-                additionalProperties = false,
-                required = new[] { "criterionId", "causePath", "causeExcerpt", "explanation" },
-                properties = new
-                {
-                    criterionId = new { type = "string" },
-                    causePath = new { type = "string" },
-                    causeExcerpt = QaText(8, 240),
-                    explanation = QaText(12, 240),
-                },
-            }),
-        },
-    };
-
-    private static object QaText(int minimum, int maximum) =>
-        new { type = "string", minLength = minimum, maxLength = maximum };
-
-    private static object QaArray(int minimum, int maximum, object items) =>
-        new { type = "array", minItems = minimum, maxItems = maximum, items };
 
     private static readonly object McpSelectionSchema = new
     {
@@ -315,12 +257,12 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
         return conversation;
     }
 
-    private object BuildRequest(List<(string Role, string Content)> conversation) => new
+    private object BuildRequest(List<(string Role, string Content)> conversation, ChatResponseFormat? requested) => new
     {
         model,
         stream = false,
         think = false,
-        format = ResponseFormat(purpose),
+        format = requested is ChatResponseFormatJson { Schema: { } schema } ? schema : ResponseFormat(purpose),
         messages = conversation.Select(m => new { role = m.Role, content = m.Content }).ToArray(),
         options = new
         {
@@ -338,7 +280,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
                 AgentPurpose.Specification => 4800,
                 AgentPurpose.TechnicalLead => 3500,
                 AgentPurpose.SoftwareEngineer => 8000,
-                AgentPurpose.QaEngineer => 2200,
+                AgentPurpose.QaEngineer => 3500,
                 AgentPurpose.BehavioralContractReview => 768,
                 AgentPurpose.CausalEvidenceSelection => 12288,
                 AgentPurpose.McpFixtureSelection => 256,
@@ -351,7 +293,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
             },
             num_ctx = purpose switch
             {
-                AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer => 16384,
+                AgentPurpose.SoftwareEngineer or AgentPurpose.LeadSoftwareEngineer or AgentPurpose.QaEngineer => 16384,
                 AgentPurpose.CausalEvidenceSelection => 32768,
                 AgentPurpose.Specification => 12288,
                 AgentPurpose.HtmlPreview => 2048,
@@ -362,4 +304,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Ollama {Purpose} output rejected: {Summary} result={Code}")]
     private partial void LogRejected(AgentPurpose purpose, string summary, string code);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Ollama {Purpose} request failed: HTTP {Status}: {Reason} result={Code}")]
+    private partial void LogHttpError(AgentPurpose purpose, int status, string reason, string code);
 }
