@@ -274,6 +274,7 @@ public sealed class DriftAndArchiveAtlasTests
                 {
                     ("Sample-root/README.md", hostileReadme),
                     ("Sample-root/.github/workflows/ci.yml", "on: push\njobs: {}\n"),
+                    ("Sample-root/tools/requirements.txt", "requests==2.0"),
                     ("Sample-root/Sample/Order.cs", "namespace Sample; public class Order {}"),
                     ("Sample-root/node_modules/dependency.js", "untrusted dependency"),
                     ("Sample-root/obj/Debug/generated.cs", "// build output"),
@@ -297,6 +298,8 @@ public sealed class DriftAndArchiveAtlasTests
             "the README is part of the import");
         Check(imported.Files.Any(f => f.Path == ".github/workflows/ci.yml"),
             "a workflow description is part of the import");
+        Check(imported.Files.Any(f => f.Path == "tools/requirements.txt"),
+            "a file that names dependencies is read by its exact name");
         var readme = imported.Files.Single(f => f.Path == "README.md");
         Check(readme.Content == hostileReadme,
             "a README that tries to give instructions is saved exactly as written, as data");

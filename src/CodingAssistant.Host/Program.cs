@@ -150,6 +150,7 @@ api.MapRepairProposalEndpoints();
 api.MapRepairRecoveryEndpoints();
 api.MapRepairCycleEndpoints();
 api.MapAtlasImportEndpoints();
+api.MapProjectGuideEndpoints();
 api.MapDraftEndpoints();
 api.MapTaskBuildEndpoints();
 api.MapM1ExecutionEndpoints();

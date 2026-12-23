@@ -58,7 +58,7 @@ public static class AtlasImportEndpoints
         return api;
     }
 
-    private static AtlasImportedRepository View(AtlasImport i) =>
+    internal static AtlasImportedRepository View(AtlasImport i) =>
         new(i.Id, i.ProjectId.Value, i.RepositoryUrl, i.CommitSha, i.SourceRevision, i.Coverage, i.FileCount, i.ExcludedFiles,
             i.CreatedUtc.UtcDateTime.ToString("O"));
 

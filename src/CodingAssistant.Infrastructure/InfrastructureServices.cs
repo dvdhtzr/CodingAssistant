@@ -92,6 +92,7 @@ public static class InfrastructureServices
         services.AddSingleton<IObservatoryLineageReader, EfObservatoryLineageReader>();
         services.AddSingleton<IObservatoryArtifactReader, EfObservatoryArtifactReader>();
         services.AddSingleton<IAtlasImportStore, EfAtlasImportStore>();
+        services.AddSingleton<IProjectGuideStore, EfProjectGuideStore>();
         services.AddSingleton<IDraftStore, EfDraftStore>();
         services.AddSingleton<ITaskBuildStore, EfTaskBuildStore>();
         services.AddSingleton<IM1IntentStore, EfM1IntentStore>();

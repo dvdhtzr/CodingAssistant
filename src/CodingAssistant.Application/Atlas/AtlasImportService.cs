@@ -2,10 +2,14 @@ using CodingAssistant.Application.Projects;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Atlas;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Projects;
 
 namespace CodingAssistant.Application.Atlas;
 
 public sealed record AtlasImportRequest(string? RepositoryUrl, string? CommitSha);
+
+/// <summary>Opens one public GitHub commit as a new project. A retry with the same request ID opens the same project.</summary>
+public sealed record OpenGitHubProjectRequest(string? RequestId, string? RepositoryUrl, string? CommitSha);
 
 /// <summary>Downloads the archive of one exact public GitHub commit (implemented in Infrastructure; fixed origin).</summary>
 public interface IGitHubArchiveDownloader
@@ -31,6 +35,9 @@ public interface IAtlasImportStore
     Task<AtlasImport?> FindAsync(ProjectId projectId, string importId, CancellationToken cancellation);
 
     Task<AtlasImportFile?> FileAsync(ProjectId projectId, string importId, string path, CancellationToken cancellation);
+
+    /// <summary>Every saved file of an import, for reading facts and choosing excerpts.</summary>
+    Task<IReadOnlyList<GuideFile>> FilesAsync(ProjectId projectId, string importId, CancellationToken cancellation);
 
     /// <summary>
     /// Saves an import with its files. Returns the existing import for the same commit if one was saved meanwhile;
@@ -92,12 +99,47 @@ public sealed class AtlasImportService(
             throw new DomainException(ErrorCode.AtlasImportLimit);
         }
 
+        return await SaveAsync(projectId, await DownloadAsync(commit, cancellation), cancellation);
+    }
+
+    /// <summary>
+    /// Creates a project for one exact commit and imports it. The commit is downloaded and read first, so an address
+    /// that cannot be opened leaves no empty project behind.
+    /// </summary>
+    public async Task<AtlasImport> OpenAsync(OpenGitHubProjectRequest request, CancellationToken cancellation)
+    {
+        var requestId = HexId.Require(request.RequestId);
+        var commit = GitHubCommit.Parse(request.RepositoryUrl, request.CommitSha);
+        var name = commit.Owner + "/" + commit.Repo;
+        var create = new CreateProjectRequest(requestId, name[..Math.Min(name.Length, Project.MaxTitleLength)],
+            "Understand the public GitHub project " + commit.RepositoryUrl + " at commit " + commit.Commit + ".");
+        if (await projects.FindByRequestAsync(requestId, cancellation) is not null)
+        {
+            // A retry: the project may exist without its import when saving stopped in between.
+            var saved = await projects.CreateAsync(create, cancellation);
+            return await ImportAsync(saved.Id, new AtlasImportRequest(commit.RepositoryUrl, commit.Commit), cancellation);
+        }
+
+        var download = await DownloadAsync(commit, cancellation);
+        var project = await projects.CreateAsync(create, cancellation);
+        return await SaveAsync(project.Id, download, cancellation);
+    }
+
+    private sealed record Download(string Id, GitHubCommit Commit, AtlasImportBuild Build);
+
+    private async Task<Download> DownloadAsync(GitHubCommit commit, CancellationToken cancellation)
+    {
         var archive = await downloader.DownloadAsync(commit, cancellation);
         var id = HexId.New();
-        var build = builder.Build(id, archive, commit.Owner + "/" + commit.Repo);
+        return new Download(id, commit, builder.Build(id, archive, commit.Owner + "/" + commit.Repo));
+    }
+
+    private Task<AtlasImport> SaveAsync(ProjectId projectId, Download download, CancellationToken cancellation)
+    {
+        var (id, commit, build) = download;
         var import = AtlasImport.Create(id, projectId, commit, build.SourceRevision, build.Coverage, build.Files.Count,
             build.ExcludedFiles, build.GraphJson, clock.GetUtcNow());
-        return await store.AddAsync(import, [.. build.Files.Select(f => AtlasImportFile.Create(id, f.Path, f.Sha256, f.Content))],
+        return store.AddAsync(import, [.. build.Files.Select(f => AtlasImportFile.Create(id, f.Path, f.Sha256, f.Content))],
             cancellation);
     }
 }
