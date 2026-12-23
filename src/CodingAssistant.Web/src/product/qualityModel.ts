@@ -371,6 +371,8 @@ export function deliveryDetails(raw: unknown, project: string) {
 
 /** Why a review stopped, in words. The saved code stays visible next to it. */
 export function failureText(code: string | null): string {
+  if (code === 'LOCAL_MODEL_NOT_LOADED')
+    return 'The local model could not be loaded, which usually means too little memory was free. Close other programs, or unload another model, and start the review again.';
   if (code === 'LOCAL_MODEL_UNAVAILABLE')
     return 'CodingAssistant did not get a complete answer from the local model.';
   if (code === 'MODEL_OUTPUT_REJECTED')

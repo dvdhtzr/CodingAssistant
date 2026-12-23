@@ -2328,3 +2328,17 @@ summary:focus-visible,
 .quality-fold > .next-step {
   margin-top: 0;
 }
+
+/* The one fold that holds everything the owner does not need while reading the step and
+   the two reviews. It sits apart from the folds inside it. */
+.quality-details {
+  margin-top: 18px;
+}
+.quality-details > summary {
+  font-size: 1.05rem;
+}
+
+/* A section that ended up with nothing in it takes no room. */
+.quality :is(section, article, ul, ol, dl, p):empty {
+  display: none;
+}
