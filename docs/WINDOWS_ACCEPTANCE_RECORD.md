@@ -8,8 +8,8 @@ the AEI baseline refers to, so write what happened, not what was meant to happen
 
 **Accepted candidate:** `e2405e64b23a9fb5a26cec2312ba3be0ef0933c7`, the merge of
 [pull request #380](https://github.com/dvdhtzr/CodingAssistant/pull/380) and the head of `main` at the
-time of the run. It contains all of milestones A to E. Parts 2 to 4 use a later commit, `e02d1d1f`; see
-"Part 1 a fourth time" below.
+time of the run. It contains all of milestones A to E. Parts 2 to 4 use a later commit, `4ad1cb12`; see
+"Part 1 a fifth time" below.
 
 **Machine and toolchain, as the run reported them:** Windows NT 10.0.26300.0, PowerShell 5.1.26100.10248,
 .NET SDK 10.0.405, Node.js v26.13.0.
@@ -117,15 +117,16 @@ Pull requests #384 to #388 were merged after `026d5de1`. They change the Quality
 cycle, among other things, so the complete script was run again on the new head of `main`,
 `e02d1d1f01af4d6ee945b09086b14798a1803dd6`, in a clean checkout on the same machine and toolchain. It ran on
 2026-12-23 from 15:03:20 to 15:08:38 UTC (10:03 to 10:08 local time) and passed on the first try. Full
-validation took 5.1 minutes. **`e02d1d1f` is the new candidate for parts 2 to 4.**
+validation took 5.1 minutes. `e02d1d1f` was the candidate for parts 2 to 4 until `4ad1cb12` replaced it; see
+"Part 1 a fifth time".
 
 - .NET tests: 2085 in total, 2011 passed, 0 failed, 74 skipped.
 - Web tests: 92 unit tests and 10 browser tests passed.
 - Coverage of files with Windows-only code: 1748 of 3478 lines (50%).
 - The database upgrades match the code. The real data and the checkout were unchanged.
 
-**Known fault in this candidate: the recheck fails when the owner has rejected a finding.** Part 1 does not
-notice it, because no test runs a recheck with a rejected finding.
+**Known fault in this commit, fixed in `4ad1cb12`: the recheck fails when the owner has rejected a finding.**
+Part 1 did not notice it, because no test ran a recheck with a rejected finding.
 
 - If at least one finding is classified as anything other than `ImplementationDefect`, the recheck ends as
   Failed with `SOURCE_CHANGED`. The repair cycle then stops with `RepairRecheckUnsuccessful`, and the
@@ -134,19 +135,54 @@ notice it, because no test runs a recheck with a rejected finding.
   `EfRepairRecheckStore.CompleteAsync` still expects only the older results and refuses to save the recheck.
 - Proof: a temporary test with two findings, in a separate copy with scripted model replies. With both classified
   as defects the recheck succeeded. With one classified as `NonBlockingImprovement` it failed as described. With
-  a trial fix in `EfRepairRecheckStore.cs` both passed. The fix is not in the product.
+  a trial fix in `EfRepairRecheckStore.cs` both passed. The trial fix itself was not used; the product
+  fix came with pull request #389.
 - Effect on part 2: the saved Lead review has 5 wrong findings, so an honest classification leads to this fault.
-  The recheck should not be authorized until it is fixed.
+  The recheck should not be authorized on this commit.
 
 The report, the temporary test and the trial fix are in
 `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-e02d1d1f` on the owner's machine. They are
 not in the repository.
 
+### Part 1 a fifth time, on the recheck fix - PASSED
+
+[Pull request #389](https://github.com/dvdhtzr/CodingAssistant/pull/389) fixes the fault above. The complete
+script ran on its head, `80019711a1da4b80d8f71ef92fed101b63800e1e`, in a clean checkout on the same machine and
+toolchain, on 2026-12-23 from 15:32:00 to 15:36:46 UTC (10:32 to 10:36 local time). It passed on the first try.
+Full validation took 4.6 minutes.
+
+**The merge came before the result.** The pull request was merged at 15:32:17 UTC, 17 seconds after the run had
+started, although it was meant to be merged after a passed run. The merge is
+`4ad1cb1212cdcca6ea20fa93bb888e8ae884b215`. It has the same git tree as `80019711`, so the result also holds for
+it. **`4ad1cb12` is the new candidate for parts 2 to 4.**
+
+- .NET tests: 2096 in total, 2022 passed, 0 failed, 74 skipped. The skipped tests are the same as in the run of
+  `e02d1d1f`.
+- Web tests: 93 unit tests and 10 browser tests passed.
+- Coverage of files with Windows-only code: 1747 of 3478 lines (50%).
+- The database upgrades match the code. The real data and the checkout were unchanged.
+
+What changed for part 2:
+
+- A recheck is saved for every classification the owner can choose. 7 of the 9 new recheck tests fail without
+  the fix.
+- After a recheck the page leads to the next round: Lead review, classification, repair, recheck.
+- Two rounds were clicked through twice on throwaway copies of the saved project, with scripted model replies.
+  That shows that the steps work. It says nothing about the real models, and it does not count for part 2.
+
+Known limit: after the last round the page stops at "Look at what is still missing" with
+`BEHAVIORAL_CONTRACT_REVIEW_REQUIRED`. The Host has calls for that review, but the page has no button for it, so
+the page cannot reach "Done". This acceptance gate was not changed; the owner decides how to handle it.
+
+The report is in
+`%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-80019711\report-1` on the owner's machine.
+It is not in the repository.
+
 ### Part 2 — one real project: in progress
 
 **Three commits are involved.** The project "Restaurant Bill" was planned and its source was generated on
 `7a8573ca`. Its reviews failed there. The Lead review finished on `026d5de1`, and the QA review failed there. The
-remaining steps are to run on `e02d1d1f` or a later fix, on the same saved project and source. The boxes for
+remaining steps are to run on `4ad1cb12` or a later fix, on the same saved project and source. The boxes for
 those steps stay open until the owner has run them.
 
 The project's requirements deliberately include rules that small models often miss: strict number input, and
