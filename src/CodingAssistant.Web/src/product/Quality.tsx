@@ -4,8 +4,9 @@ import { useState, useCallback } from 'react';
 import type { ProductClient } from './client';
 import { useProjectQuery } from './scope';
 import { useOwnerAction } from './ownerAction';
-import { readRun } from './Engineering';
+import { readPolicy, readRun } from './Engineering';
 import {
+  boundRun,
   deliveryView,
   sameSource,
   nullable,
@@ -30,7 +31,39 @@ import {
 import { AtlasWorkspace } from './AtlasWorkspace';
 import { PublicAtlasImports } from './PublicAtlasImports';
 import { RepairWorkspace } from './RepairWorkspace';
-import { readCycles, readProposal } from './repairReadback';
+import { readCycles, readPlans, readProposal, readRecovery, recoveryRoot } from './repairReadback';
+import {
+  alternateRoot,
+  approveCheck,
+  approveRepair,
+  askTechnicalLead,
+  checkable,
+  readAdvice,
+  readQuestionTask,
+  repairable,
+  saveDecisions,
+  withdrawPermission,
+} from './repairActions';
+import {
+  findingRows,
+  firstUndecided,
+  flowStage,
+  planKind,
+  questionAllowed,
+  refusal,
+  type Pick,
+} from './reviewFlowModel';
+import {
+  AdviceNote,
+  AskPanel,
+  DecidePanel,
+  FlowSteps,
+  Options,
+  RepairPanel,
+  reviewName,
+  type Option,
+} from './ReviewFlow';
+import { readPlan } from './Planning';
 import { HistoricalIssues } from './IssueWorkspace';
 
 export const readDelivery = async (c: ProductClient, p: string, s: AbortSignal) => {
@@ -363,16 +396,21 @@ export function Quality({
   const [scopeOpen, setScopeOpen] = useState(false),
     [atlasOpen, setAtlasOpen] = useState(false),
     [importsOpen, setImportsOpen] = useState(false);
-  const [confirm, setConfirm] = useState<{
-    kind: ReviewKind;
-    verb: 'start' | 'stop';
-    binding: string;
-  } | null>(null);
+  // A choice from the list of other options. It counts only for the code it was made for.
+  const [open, setOpen] = useState<
+    | { source: string; panel: 'decide'; kind: ReviewKind }
+    | { source: string; panel: 'repair'; planId: string }
+    | { source: string; panel: 'ask' }
+    | null
+  >(null);
+  const [picks, setPicks] = useState<Record<string, Record<string, Pick>>>({});
   const reload = () => {
     latest.reload();
     delivery.reload();
     lead.reload();
     qa.reload();
+    proposal.reload();
+    cycles.reload();
   };
   const action = useOwnerAction(onBusy, reload);
   const readback = (s: AbortSignal) =>
@@ -381,15 +419,20 @@ export function Quality({
       readDelivery(action.client, action.projectId, s),
       readLead(action.client, action.projectId, s),
       readQa(action.client, action.projectId, s),
+      readProposal(action.client, action.projectId, s),
+      readCycles(action.client, action.projectId, s),
     ]);
   const run = latest.value,
     d = delivery.value?.summary ?? null;
-  const error = latest.error || delivery.error || lead.error || qa.error;
+  const error =
+    latest.error || delivery.error || lead.error || qa.error || proposal.error || cycles.error;
   const disabled =
     latest.loading ||
     delivery.loading ||
     lead.loading ||
     qa.loading ||
+    proposal.loading ||
+    cycles.loading ||
     !!error ||
     action.busy ||
     action.uncertain;
@@ -403,98 +446,115 @@ export function Quality({
     !!d.lineageSha256 &&
     run.run.state === 'Generated';
   const reviewActive = lead.value?.state === 'Running' || qa.value?.state === 'Running';
-  const key = (kind: ReviewKind, verb: 'start' | 'stop') =>
-    verb === 'start'
-      ? (d?.runId ?? '') + ':' + (d?.sourceSha256 ?? '') + ':' + (d?.lineageSha256 ?? '')
-      : ((kind === 'lead' ? lead.value : qa.value)?.bindingSha256 ?? '');
-  function dispatch() {
-    if (
-      disabled ||
-      !confirm ||
-      key(confirm.kind, confirm.verb) !== confirm.binding ||
-      (manualDispatchBlocked && confirm.verb === 'start')
-    )
-      return;
-    const { kind, verb } = confirm;
-    setConfirm(null);
-    const r = kind === 'lead' ? lead.value : qa.value;
-    if (verb === 'start' && eligible && !reviewActive && run && d?.sourceSha256)
-      void action.run(
-        async (s) =>
-          reviewView(
-            await action.client.engineering(
-              kind === 'lead' ? 'V9StartLeadReview' : 'V9StartQaReview',
-              action.projectId,
-              s,
-              { body: { runId: run.run.id, sourceSha256: d.sourceSha256 } },
-            ),
-            action.projectId,
-            kind,
-          ),
-        readback,
-      );
-    if (verb === 'stop' && r?.state === 'Running')
-      void action.run(
-        async (s) =>
-          reviewView(
-            await action.client.engineering(
-              kind === 'lead' ? 'V9CancelLeadReview' : 'V9CancelQaReview',
-              action.projectId,
-              s,
-              { path: { reviewId: r.id } },
-            ),
-            action.projectId,
-            kind,
-            r.id,
-          ),
-        readback,
-      );
-  }
   const reviews = { lead: lead.value, qa: qa.value };
   const step = qualityStep(shownJourney, reviews);
-  const repairOpen =
-    shownJourney.stage === 'recovery' || !!proposal.value?.current || !!cycles.value?.length;
-  const startDisabled = disabled || manualDispatchBlocked || !eligible || reviewActive || !!confirm;
+  const generated = run?.run.state === 'Generated' && !!d?.currentSource;
+  const plans = useProjectQuery('repair-plans', readPlans, generated);
+  const planning = useProjectQuery('implementation-plan', readPlan);
+  const policy = useProjectQuery('delegation-policy', readPolicy);
+  const root = recoveryRoot(cycles.value ?? [], run?.run.id ?? null);
+  const readRoot = useCallback(
+    (c: ProductClient, p: string, s: AbortSignal) => readRecovery(c, p, s, root!),
+    [root],
+  );
+  const recovery = useProjectQuery('repair-root:' + String(root), readRoot, !!root);
+  const reviewed = (kind: ReviewKind) =>
+    reviews[kind]?.state === 'Reviewed' && currentReview(reviews[kind], run, d);
+  const usable = (plans.value ?? []).filter((p) => repairable(p, run, d));
+  const found = (kind: ReviewKind) =>
+    reviewed(kind)
+      ? findingRows(reviews[kind], usable.find((p) => p.reviewId === reviews[kind]?.id) ?? null)
+      : [];
+  const hasFindings = found('lead').length + found('qa').length > 0;
+  const runId = run?.run.id ?? '';
+  const readTask = useCallback(
+    (c: ProductClient, p: string, s: AbortSignal) => readQuestionTask(c, p, s, run!),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a finished run does not change; the object is new on every read
+    [runId],
+  );
+  const task = useProjectQuery(
+    'question-task:' + runId,
+    readTask,
+    generated && hasFindings && !coordinationOwned,
+  );
+  const readLastAdvice = useCallback(
+    (c: ProductClient, p: string, s: AbortSignal) => readAdvice(c, p, s, runId),
+    [runId],
+  );
+  const advice = useProjectQuery(
+    'lead-advice:' + runId,
+    readLastAdvice,
+    generated && hasFindings && !coordinationOwned,
+  );
+  const approvedPlan = planning.value?.plan ?? null;
+  const answered = action.error ? refusal(action.error) : '';
+
+  function startReview(kind: ReviewKind) {
+    if (startDisabled || !run || !d?.sourceSha256) return;
+    const source = d.sourceSha256;
+    setOpen(null);
+    void action.run(
+      async (s) =>
+        reviewView(
+          await action.client.engineering(
+            kind === 'lead' ? 'V9StartLeadReview' : 'V9StartQaReview',
+            action.projectId,
+            s,
+            { body: { runId: run.run.id, sourceSha256: source } },
+          ),
+          action.projectId,
+          kind,
+        ),
+      readback,
+    );
+  }
+  function stopReview(kind: ReviewKind) {
+    const r = reviews[kind];
+    if (disabled || r?.state !== 'Running') return;
+    void action.run(
+      async (s) =>
+        reviewView(
+          await action.client.engineering(
+            kind === 'lead' ? 'V9CancelLeadReview' : 'V9CancelQaReview',
+            action.projectId,
+            s,
+            { path: { reviewId: r.id } },
+          ),
+          action.projectId,
+          kind,
+          r.id,
+        ),
+      readback,
+    );
+  }
+  async function saveAnswers(kind: ReviewKind) {
+    const review = reviews[kind];
+    if (disabled || !review || !reviewed(kind)) return;
+    let saved: Awaited<ReturnType<typeof saveDecisions>> | null = null;
+    const ok = await action.run(async (s) => {
+      saved = await saveDecisions(
+        action.client,
+        action.projectId,
+        s,
+        review,
+        kind,
+        picks[review.id] ?? {},
+      );
+    }, readback);
+    const result = saved as Awaited<ReturnType<typeof saveDecisions>> | null;
+    if (ok && result)
+      setOpen(
+        result.candidatePaths.length
+          ? { source: result.sourceSha256, panel: 'repair', planId: result.id }
+          : null,
+      );
+  }
+  const startDisabled = disabled || manualDispatchBlocked || !eligible || reviewActive;
   const refresh = (
     <button disabled={action.busy} onClick={() => void action.reconcile(readback)}>
       Refresh saved evidence
     </button>
   );
-  const start = (kind: ReviewKind, primary = false) => (
-    <button
-      className={primary ? 'primary' : undefined}
-      disabled={startDisabled}
-      onClick={() => setConfirm({ kind, verb: 'start', binding: key(kind, 'start') })}
-    >
-      Start independent {kind === 'lead' ? 'Lead' : 'QA'} review
-    </button>
-  );
-  const confirmation = confirm && (
-    <div className="confirmation">
-      <p>
-        {confirm.verb === 'start'
-          ? 'Have the configured local reviewer read exactly this saved source?'
-          : 'Stop this exact independent review?'}
-      </p>
-      <p className="digest">{confirm.binding}</p>
-      <div className="button-row">
-        <button
-          className="primary"
-          disabled={
-            disabled ||
-            (manualDispatchBlocked && confirm.verb === 'start') ||
-            key(confirm.kind, confirm.verb) !== confirm.binding
-          }
-          onClick={dispatch}
-        >
-          Confirm {confirm.verb}
-        </button>
-        <button onClick={() => setConfirm(null)}>Cancel</button>
-      </div>
-    </div>
-  );
-  // The confirmation opens beside the button that asked for it.
-  const confirmInStep = confirm?.verb === 'start' && confirm.kind === step.target;
   function reveal(id: string) {
     const target = document.getElementById(id);
     if (!target) return;
@@ -503,131 +563,394 @@ export function Quality({
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: 'start' });
   }
+  // The saved state decides the step. The owner can pick another option while nothing is running.
+  const choosable =
+    !coordinationOwned &&
+    ['lead', 'qa', 'decide', 'repair', 'recovery', 'source'].includes(step.target ?? '');
+  const chosen = choosable && open && open.source === d?.sourceSha256 ? open : null;
+  const panel = chosen?.panel ?? step.target;
+  const decideKind = chosen?.panel === 'decide' ? chosen.kind : firstUndecided(reviews, usable);
+  const files = usable.filter((p) => p.candidatePaths.length);
+  const repairPlan =
+    (chosen?.panel === 'repair' ? files.find((p) => p.id === chosen.planId) : null) ??
+    files.find((p) => p.id === proposal.value?.id) ??
+    files[0] ??
+    null;
+  const alternate = alternateRoot(
+    repairPlan,
+    cycles.value ?? [],
+    recovery.loading || recovery.error ? null : recovery.value,
+    lead.value,
+    run,
+    d,
+  );
+  const cy = checkable(cycles.value ?? [], run, d);
+  const lineage = !!delivery.value?.details.repair;
+  const unsure = usable.find((p) =>
+    p.decisions.some((x) => x.classification === 'NeedsVerification'),
+  );
+  const lookAgain: ReviewKind | null =
+    step.target === 'recovery' && shownJourney.status === 'blocked' && !lineage
+      ? unsure
+        ? planKind(unsure)
+        : 'lead'
+      : null;
+  const repairDisabled =
+    disabled || manualDispatchBlocked || plans.loading || !!plans.error || recovery.loading;
+
+  const source = d?.sourceSha256 ?? '';
+  const reviewOption = (kind: ReviewKind): Option => ({
+    label:
+      (reviewed(kind) ? 'Run' : 'Start') +
+      ` the ${reviewName(kind)} review` +
+      (reviewed(kind) ? ' again' : ''),
+    note: reviewed(kind)
+      ? 'It makes a new list of findings, and you decide on that list from the start.'
+      : 'A local model reads the code. It changes nothing.',
+    disabled: startDisabled,
+    run: () => startReview(kind),
+  });
+  const decideOptions = (['lead', 'qa'] as const).flatMap((kind): Option[] => {
+    const left = found(kind).filter((f) => !f.decision).length;
+    return left && !(panel === 'decide' && decideKind === kind)
+      ? [
+          {
+            label: `Decide on the ${reviewName(kind)} findings`,
+            note:
+              left +
+              (left === 1 ? ' finding has' : ' findings have') +
+              ' no decision yet.' +
+              (panel === 'repair'
+                ? ' After a repair, both reviews start again on the new code.'
+                : ''),
+            run: () => setOpen({ source, panel: 'decide', kind }),
+          },
+        ]
+      : [];
+  });
+  const repairOptions = files
+    .filter((p) => !(panel === 'repair' && p.id === repairPlan?.id))
+    .map((p): Option => ({
+      label: `Repair the ${reviewName(planKind(p))} findings`,
+      note: 'You already decided on these. The repair still needs your approval.',
+      run: () => setOpen({ source, panel: 'repair', planId: p.id }),
+    }));
+  const askOptions: Option[] =
+    panel !== 'ask' && task.value && boundRun(run, approvedPlan) && !advice.value?.running
+      ? [
+          {
+            label: advice.value ? 'Ask the Technical Lead again' : 'Ask the Technical Lead first',
+            note: 'It reads the reviews and gives advice. This is optional.',
+            run: () => setOpen({ source, panel: 'ask' }),
+          },
+        ]
+      : [];
+  const reports: Option = {
+    label: 'Read the full review reports',
+    note: 'Opens the details below.',
+    run: () => reveal('journey-reviews'),
+  };
+  // After saving, the page may already show the step that the saved state asks for.
+  const elsewhere =
+    !!chosen &&
+    (panel !== step.target ||
+      (panel === 'decide' && decideKind !== firstUndecided(reviews, usable)) ||
+      (panel === 'repair' && !!repairPlan && repairPlan.id !== proposal.value?.id));
+  const back: Option[] = elsewhere
+    ? [{ label: 'Go back', note: 'To: ' + step.title, run: () => setOpen(null) }]
+    : [];
+  const reviewOptions = (['lead', 'qa'] as const)
+    .filter((kind) => kind !== panel && kind !== lookAgain)
+    .map(reviewOption);
+  const running = (['lead', 'qa'] as const).filter((kind) => reviews[kind]?.state === 'Running');
+  const repairDetails: Option = {
+    label: 'Show the repair details',
+    note: 'Every repair, check and recovery choice.',
+    run: () => reveal('journey-repair'),
+  };
+  let options: Option[] = [];
+  if (coordinationOwned) options = [];
+  else if (panel === 'lead' || panel === 'qa')
+    options = [
+      ...decideOptions,
+      ...repairOptions,
+      ...reviewOptions,
+      ...(shownJourney.round
+        ? [
+            {
+              ...repairDetails,
+              label: 'See what the check found',
+              note: 'Opens the result of the last round below.',
+            },
+          ]
+        : []),
+    ];
+  else if (panel === 'decide' || panel === 'repair')
+    options = [
+      ...back,
+      ...repairOptions,
+      ...decideOptions,
+      ...askOptions,
+      ...reviewOptions,
+      reports,
+    ];
+  else if (panel === 'ask') options = back;
+  else if (panel === 'check')
+    options = [
+      {
+        label: 'Look at the repaired code',
+        note: 'Opens the saved files below.',
+        run: () => reveal('quality-source'),
+      },
+      repairDetails,
+    ];
+  else if (panel === 'recovery')
+    options = [
+      ...repairOptions,
+      ...decideOptions,
+      ...askOptions,
+      ...(eligible ? reviewOptions : []),
+      ...(lookAgain ? [repairDetails] : []),
+    ];
+  else if (panel === 'source')
+    options = [...decideOptions, ...repairOptions, ...reviewOptions, reports];
+  else if (running.length)
+    options = running.map((kind) => ({
+      label: `Stop the ${reviewName(kind)} review`,
+      note: 'You can start it again later.',
+      disabled,
+      run: () => stopReview(kind),
+    }));
+  else if (shownJourney.stage === 'recovery' && step.target === null) options = [repairDetails];
+
+  const heading =
+    panel === step.target
+      ? { title: step.title, body: step.body }
+      : panel === 'decide'
+        ? {
+            title: 'Which findings should be fixed?',
+            body: 'The local models can be wrong, so decide on each finding. Nothing is saved until you press Save decisions.',
+          }
+        : panel === 'repair'
+          ? {
+              title: 'Approve this repair?',
+              body: 'Your decisions are saved. Nothing changes in the code until you approve.',
+            }
+          : {
+              title: 'Ask the Technical Lead?',
+              body: 'It reads both reviews and tells you what it would do next. This is optional.',
+            };
+  const decideReview = reviews[decideKind];
+  const adviceNote = !coordinationOwned &&
+    advice.value &&
+    (advice.value.running || ['decide', 'repair', 'recovery'].includes(panel ?? '')) && (
+      <AdviceNote
+        advice={advice.value}
+        policy={policy.value}
+        disabled={disabled || policy.loading}
+        onWithdraw={() => {
+          const shown = policy.value;
+          if (shown)
+            void action.run(
+              (s) => withdrawPermission(action.client, action.projectId, s, shown),
+              readback,
+            );
+        }}
+      />
+    );
   return (
     <section className="quality">
       <div className="section-heading">
         <h2>Quality & Delivery</h2>
         {step.target !== 'refresh' && refresh}
       </div>
+      <FlowSteps stage={flowStage(shownJourney)} repaired={!!cycles.value?.length} />
       {error && (
         <p role="alert" className="error">
           {error} New review actions disabled.
         </p>
       )}
-      {action.error && (
+      {answered && (
         <p role="alert" className="error">
-          {action.error}
+          {answered}
         </p>
       )}
-      <section className="quality-next" aria-label="Next step">
-        <p className="eyebrow">Next step</p>
-        <h3>{step.title}</h3>
-        <p>{step.body}</p>
-        {(step.target === 'lead' || step.target === 'qa') &&
-          (coordinationOwned ? (
-            <p className="muted">An approved coordination controls the reviews.</p>
-          ) : confirmInStep ? (
-            confirmation
-          ) : (
-            start(step.target, true)
-          ))}
-        {step.target === 'refresh' && refresh}
-        {step.target === 'repair' && (
-          <button className="primary" onClick={() => reveal('journey-repair')}>
-            Go to repair
-          </button>
-        )}
-        {step.target === 'source' && (
-          <button className="primary" onClick={() => reveal('quality-source')}>
-            Go to the source
-          </button>
-        )}
-        {step.target === 'evidence' && (
-          <button className="primary" onClick={() => reveal('quality-evidence')}>
-            Show the evidence
-          </button>
-        )}
-        {step.target === 'engineering' && (
-          <button className="primary" onClick={onEngineering}>
-            Open engineering workspace
-          </button>
-        )}
-      </section>
-      <section id="journey-reviews" tabIndex={-1}>
-        <h3>Independent reviews</h3>
-        <div className="quality-reviews">
-          {(['lead', 'qa'] as const).map((kind) => {
-            const r = reviews[kind],
-              name = kind === 'lead' ? 'Lead' : 'QA';
-            return (
-              <div key={kind} data-next={step.target === kind}>
-                <p className="eyebrow">Review {kind === 'lead' ? 1 : 2} of 2</p>
-                {r ? (
-                  <ReviewDetails review={r} kind={kind} current={currentReview(r, run, d)} />
-                ) : (
-                  <article className="planning-card quality-review">
-                    <h4>
-                      {kind === 'lead' ? 'Lead Software Engineer' : 'QA Engineer'} · Not started
-                    </h4>
-                    <p className="muted">No saved {name} review.</p>
-                  </article>
-                )}
-                {!coordinationOwned && step.target !== kind && r?.state !== 'Running' && (
-                  <details>
-                    <summary>
-                      {r?.state === 'Reviewed' && currentReview(r, run, d)
-                        ? `Request another independent ${name} review`
-                        : `Start the ${name} review now instead`}
-                    </summary>
-                    {!eligible && (
-                      <p className="muted">
-                        A review can start once the saved source is complete and its history is
-                        recorded.
-                      </p>
-                    )}
-                    {start(kind)}
-                  </details>
-                )}
-                {r?.state === 'Running' && (
-                  <button
-                    disabled={disabled || !!confirm}
-                    onClick={() => setConfirm({ kind, verb: 'stop', binding: key(kind, 'stop') })}
-                  >
-                    Stop {name} review
-                  </button>
-                )}
-                {confirm?.kind === kind && !confirmInStep && confirmation}
-              </div>
-            );
-          })}
+      <section className="quality-next" id="journey-quality" tabIndex={-1} aria-label="Next step">
+        <div>
+          <p className="eyebrow">{elsewhere ? 'Your choice' : 'Next step'}</p>
+          <h3>{heading.title}</h3>
+          <p>{heading.body}</p>
+          {coordinationOwned && (
+            <p className="muted">An approved coordination controls the reviews and repairs.</p>
+          )}
+          {panel !== 'repair' && adviceNote}
+          {!coordinationOwned && (panel === 'lead' || panel === 'qa' || lookAgain) && (
+            <button
+              className="primary"
+              disabled={startDisabled}
+              onClick={() => startReview(lookAgain ?? (panel as ReviewKind))}
+            >
+              {lookAgain
+                ? `Run the ${reviewName(lookAgain)} review again`
+                : `Start the ${reviewName(panel as ReviewKind)} review`}
+            </button>
+          )}
+          {!coordinationOwned && panel === 'decide' && decideReview && reviewed(decideKind) && (
+            <DecidePanel
+              review={decideReview}
+              kind={decideKind}
+              plan={usable.find((p) => p.reviewId === decideReview.id) ?? null}
+              picks={picks[decideReview.id] ?? {}}
+              onPick={(key, pick) =>
+                setPicks((old) => ({
+                  ...old,
+                  [decideReview.id]: { ...old[decideReview.id], [key]: pick },
+                }))
+              }
+              disabled={repairDisabled}
+              onSave={() => void saveAnswers(decideKind)}
+            />
+          )}
+          {!coordinationOwned &&
+            panel === 'repair' &&
+            (repairPlan ? (
+              <RepairPanel
+                key={repairPlan.id + ':' + repairPlan.revision}
+                plan={repairPlan}
+                alternate={!!alternate}
+                disabled={repairDisabled}
+                onApprove={(paths) => {
+                  if (repairDisabled) return;
+                  setOpen(null);
+                  void action.run(
+                    (s) =>
+                      approveRepair(
+                        action.client,
+                        action.projectId,
+                        s,
+                        repairPlan,
+                        paths,
+                        alternate,
+                      ),
+                    readback,
+                  );
+                }}
+              />
+            ) : (
+              <p role="status">Reading your saved decisions.</p>
+            ))}
+          {panel === 'repair' && adviceNote}
+          {!coordinationOwned && panel === 'check' && (
+            <button
+              className="primary"
+              disabled={disabled || manualDispatchBlocked || !cy}
+              onClick={() => {
+                if (cy)
+                  void action.run(
+                    (s) => approveCheck(action.client, action.projectId, s, cy.id),
+                    readback,
+                  );
+              }}
+            >
+              Approve the check
+            </button>
+          )}
+          {panel === 'ask' && (
+            <AskPanel
+              plan={approvedPlan}
+              sourceSha256={source}
+              allowed={questionAllowed(policy.value, approvedPlan)}
+              replaces={
+                policy.value?.status === 'Approved' && !questionAllowed(policy.value, approvedPlan)
+              }
+              disabled={
+                disabled ||
+                manualDispatchBlocked ||
+                policy.loading ||
+                planning.loading ||
+                !!policy.error ||
+                !!planning.error
+              }
+              onAsk={() => {
+                if (!run || !d || !approvedPlan) return;
+                setOpen(null);
+                void action.run(
+                  (s) => askTechnicalLead(action.client, action.projectId, s, approvedPlan, run, d),
+                  readback,
+                );
+              }}
+            />
+          )}
+          {panel === 'refresh' && refresh}
+          {panel === 'recovery' && !lookAgain && (
+            <button className="primary" onClick={() => reveal('journey-repair')}>
+              Show the repair details
+            </button>
+          )}
+          {panel === 'source' && (
+            <button className="primary" onClick={() => reveal('quality-source')}>
+              Go to the source
+            </button>
+          )}
+          {panel === 'evidence' && (
+            <button className="primary" onClick={() => reveal('quality-evidence')}>
+              Show the evidence
+            </button>
+          )}
+          {panel === 'engineering' && (
+            <button className="primary" onClick={onEngineering}>
+              Open engineering workspace
+            </button>
+          )}
         </div>
-        {onKnowledge && !coordinationOwned && (
-          <details>
-            <summary>Optional Knowledge for independent review</summary>
-            <div className="button-row">
-              <button
-                disabled={action.busy || manualDispatchBlocked}
-                onClick={() => onKnowledge('lead')}
-              >
-                Select Knowledge for Lead review
-              </button>
-              <button
-                disabled={action.busy || manualDispatchBlocked}
-                onClick={() => onKnowledge('qa')}
-              >
-                Select Knowledge for QA review
-              </button>
-            </div>
-          </details>
-        )}
+        <Options options={options} />
       </section>
       <details className="quality-fold quality-details" id="quality-details" tabIndex={-1}>
         <summary>
-          Details <small>Repair, evidence, saved source and tools</small>
+          Details <small>Full reports, repair controls, evidence, saved source and tools</small>
         </summary>
-        <details className="quality-fold" open={repairOpen}>
+        <section id="journey-reviews" tabIndex={-1}>
+          <h3>Independent reviews</h3>
+          <div className="quality-reviews">
+            {(['lead', 'qa'] as const).map((kind) => {
+              const r = reviews[kind];
+              return (
+                <div key={kind}>
+                  <p className="eyebrow">Review {kind === 'lead' ? 1 : 2} of 2</p>
+                  {r ? (
+                    <ReviewDetails review={r} kind={kind} current={currentReview(r, run, d)} />
+                  ) : (
+                    <article className="planning-card quality-review">
+                      <h4>
+                        {kind === 'lead' ? 'Lead Software Engineer' : 'QA Engineer'} · Not started
+                      </h4>
+                      <p className="muted">No saved {reviewName(kind)} review.</p>
+                    </article>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {onKnowledge && !coordinationOwned && (
+            <details>
+              <summary>Optional Knowledge for independent review</summary>
+              <div className="button-row">
+                {(['lead', 'qa'] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    disabled={action.busy || manualDispatchBlocked}
+                    onClick={() => onKnowledge(kind)}
+                  >
+                    Select Knowledge for {reviewName(kind)} review
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
+        </section>
+        <details className="quality-fold">
           <summary>
-            Repair <small>{repairOpen ? 'In use' : 'Only if the reviews find problems'}</small>
+            Full repair controls <small>Every repair, check and recovery choice</small>
           </summary>
           <RepairWorkspace
             journey={journey}

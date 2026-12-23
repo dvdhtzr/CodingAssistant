@@ -52,12 +52,12 @@ function binding(value: unknown, p: string): Binding {
   };
 }
 type Preview = { binding: Binding; bindingSha256: string };
-function preview(value: unknown, p: string): Preview {
+export function preview(value: unknown, p: string): Preview {
   const v = record(value);
   noExecution(v, ['repairAuthorized', 'executionEnabled']);
   return { binding: binding(v.binding, p), bindingSha256: digest(v.bindingSha256) };
 }
-function session(value: unknown, p: string) {
+export function session(value: unknown, p: string) {
   const v = record(value);
   noExecution(v, ['repairAuthorized', 'executionEnabled', 'verified']);
   return {

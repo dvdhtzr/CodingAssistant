@@ -320,11 +320,10 @@ try {
   step('independent Lead and QA reviews');
   for (const kind of ['Lead', 'QA']) {
     await journeyClick(
-      button('Start independent ' + kind + ' review'),
-      'Start independent ' + kind + ' review',
-      'authorization-presentation',
+      button('Start the ' + kind + ' review'),
+      'Start the ' + kind + ' review',
+      'exact-authorization',
     );
-    await journeyClick(button('Confirm start'), 'Confirm start', 'exact-authorization');
     const review = await readUntil(
       url + '/' + kind.toLowerCase() + '-reviews/latest',
       (v) => v.snapshot?.state === 'Reviewed',
