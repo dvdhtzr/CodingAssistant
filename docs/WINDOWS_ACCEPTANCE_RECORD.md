@@ -637,7 +637,7 @@ Windows PowerShell event log.
 
 No decision was made on them.
 
-### Part 4 — upgrade, reset and restore, on a copy: run by the owner on 9bccfa59, one confirmation still open
+### Part 4 — upgrade, reset and restore, on a copy: PASSED on 9bccfa59, run by the owner
 
 All times are UTC on 2026-12-23. dave ran `CopyLive`, `Save` and `Restore` on a copy of the real data. Claude compared counts and
 checksums per table and project, from private copies that were deleted afterwards. The real data has one project, so dave
@@ -653,9 +653,9 @@ created a second one in the copy before `Save`.
   repairs; their removal was only seen in the trial below.
 - [x] The other project did not change, and source generation can be started again. dave, 21:30: "it works". The saved data has
   the approved plan and no job or run in the way. The generation itself was not started.
-- [ ] After `Restore`, the project is as it was before the reset. `Restore` ran at 21:31:01. The data matched the saved copy,
+- [x] After `Restore`, the project is as it was before the reset. dave, 21:32: "code is there". `Restore` ran at 21:31:01. The data matched the saved copy,
   except for one unapproved team preview from 21:31:42, after the restart. The page creates it when "Show what I would allow"
-  is pressed. Still open: dave to confirm that the project looks as before.
+  is pressed.
 
 The files of the real data had the same checksums before and after.
 
@@ -677,5 +677,14 @@ and `Restore` from a copy of the script with another folder and port check. `Cop
 
 ### Outcome
 
-Milestone F is **not accepted yet**: parts 1, 2 and 3 passed, and one box of part 4 is open.
-The trial in part 2 does not count towards acceptance.
+**All four parts of the Windows acceptance passed for `9bccfa59` on 2026-12-23.** That commit was still the head of `main` at
+the end. Weak points of this result:
+
+- Part 2 used one project across five commits. On `9bccfa59` itself, only repair round 3, its check and the last Lead review ran
+  with real models. The planning, the source generation and the last completed QA reviews ran on earlier commits.
+- On `9bccfa59`, Claude ran part 1. dave's own passing run was on `b010ab65`.
+- The project with real data had no reviews or repairs, so the reset removed those only in the trial with the
+  "Restaurant Bill" copy. After the reset, source generation was offered but not started.
+- The reset list starts on "QA / Quality", and the page does not say when a reset removes nothing.
+- The application cannot show a project as "Done": `BEHAVIORAL_CONTRACT_REVIEW_REQUIRED` has no button.
+- The generated program was never run. Its payment list starts with the smaller amount, and its test page cannot pass.
