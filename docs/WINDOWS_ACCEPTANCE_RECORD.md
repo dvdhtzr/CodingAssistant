@@ -576,6 +576,33 @@ to the originals, the database check is ok, and the last migration is `202612220
   did not get further than the first. Every finding it looked at is addressed." New reviews could still be started, and after
   one the message was gone. So "Stopped" is misleading here, and it does not block the next step.
 
+#### Round 3 on 9bccfa59, run by the owner
+
+All times are UTC on 2026-12-23.
+
+- 20:53:03: the application copied the database to `data\backups` before the upgrade, and then started.
+- 20:55:16: dave saved the decisions on the 8 findings of the third QA review: "Fix it" for 3 and 4, "Not a problem" for the
+  other 6.
+- 20:55:35 to 20:57:37: the approved repair of `index.html` ran, with one accepted answer from `qwen2.5-coder:14b`.
+- 20:59:24 to 21:00:04: the check ran, with one accepted answer from `qwen3.6:35b-a3b`. It called both findings addressed.
+
+Claude compared the files by reading them; no generated code was run. Only `index.html` changed.
+
+| # | Check | What the source shows |
+|---|---|---|
+| 3 | Addressed | Fixed: the tip percentage is now in whole hundredths (lines 133 and 136) |
+| 4 | Addressed | Fixed: line 162 prints how many people pay each amount, with the "$" sign |
+
+- The check was right about both.
+- By recalculating the formulas with separate code: in 8.7 million combinations no tip was off by a cent, and the shares
+  always added up to the total.
+- **One small flaw is new:** the list now starts with the smaller amount, for example "$12.34 x 2, $12.35 x 3". AC-04 wants the
+  larger one first. The cause is line 161, where JavaScript sorts whole-number keys from small to large.
+- Still open in `tests.html`: line 134 has the wrong amount, and the element that line 147 looks for is missing.
+
+**State of part 2 after round 3:** the steps that the application can show are done. The two open boxes need dave's
+confirmation that no step needed a manual fix to a file or the database. The checklist asks for no further review.
+
 Round 3 was clicked through on a throwaway copy with scripted model replies, starting from this state. That does not count for
 part 2.
 
