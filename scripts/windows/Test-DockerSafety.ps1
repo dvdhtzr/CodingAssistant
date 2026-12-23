@@ -3,7 +3,7 @@
 Repeats the Docker safety checks with the Docker and Node.js versions installed now.
 
 .DESCRIPTION
-Runs the existing checks in tools/m4 one after another, on hand-written samples only. It never runs generated
+Runs the checks in tools/m4 one after another, on hand-written samples only. It never runs generated
 code, downloads nothing and does not open the execution gate. Docker Desktop must be running.
 See docs/qualification/DOCKER_SAFETY_CHECKS.md.
 
@@ -109,6 +109,7 @@ try {
     Invoke-Check 'A run tied to these exact programs' { node tools/m4/windows_pinned_dispatch_qualification.mjs --run-fixed-control }
     Invoke-Check 'Cancel and crash, tied to these exact programs' { node tools/m4/windows_pilot_interruption_qualification.mjs --run-pinned }
     Invoke-Check 'The route for project files, with samples' { node tools/m4/static_web_candidate_dispatch.mjs --run-fixed-controls }
+    Invoke-Check 'Any simple web project, with good, broken and cheating samples' { node tools/m4/windows_simple_web_qualification.mjs --run }
     Invoke-Check 'No container is left behind' {
         $left = @(docker ps -a --filter 'name=^/ca-' --format '{{.Names}}')
         if ($LASTEXITCODE -ne 0) { throw 'Docker could not list its containers.' }

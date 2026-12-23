@@ -1,0 +1,57 @@
+# Test lists for simple web projects
+
+A test list says what a person would do on a page and what they should then see. It is plain data. CodingAssistant's own code carries it out in a browser inside Docker, so neither a model nor the project decides whether a test passes.
+
+Only hand-written samples can be run today. Generated projects stay refused by the [execution gate](../EXECUTION_PROMOTION_REQUIREMENTS.md).
+
+## An example
+
+```json
+{
+  "contract": "simple-web-steps-v1",
+  "tests": [
+    {
+      "id": "tip-on-100",
+      "title": "A bill of 100 with a 15% tip is 115",
+      "source": { "kind": "requirement", "reference": "The page adds the tip to the bill" },
+      "steps": [
+        { "action": "type", "field": "Bill", "text": "100" },
+        { "action": "click", "name": "Calculate" },
+        { "action": "expect-near", "near": "Total", "text": "115.00" }
+      ]
+    }
+  ]
+}
+```
+
+`source.kind` is `requirement`, `owner`, `bug-report` or `existing-project`. The last two are for later work on existing projects.
+
+## Steps
+
+| Action | Values | What happens |
+| --- | --- | --- |
+| `open` | `page` | Opens another page of the project |
+| `type` | `field`, `text` | Replaces the text in an input box |
+| `choose` | `field`, `option` | Picks an option from a list |
+| `tick`, `untick` | `field` | Sets a checkbox, or picks a radio button |
+| `click` | `name` | Clicks one button or link |
+| `press` | `key` | Presses Enter, Escape, Tab, Backspace, Delete or an arrow key |
+| `reload` | | Loads the page again |
+| `restart` | | Closes the browser and opens the project again, once per test |
+| `expect` | `text` | The text is visible somewhere on the page |
+| `expect-near` | `near`, `text` | The text is visible in the same row or block as a label |
+| `expect-missing` | `text` | The text is not visible |
+| `expect-field` | `field`, `text` | An input box holds exactly this text |
+
+Fields and buttons are found by the name a person sees, such as a label. Each name must fit exactly one field or button. A number must match completely: `15.00` does not match `115.00`. Every test ends with an `expect` step and gets a new, empty browser.
+
+## Limits
+
+- 20 tests of 30 steps. 12 files of `.html`, `.css`, `.js` or `.json`, 64 KB each and 160,000 bytes together.
+- Hidden, transparent, tiny and off-screen text does not count. Text in the background colour does count, so this cheat is not caught.
+- A page that always shows one fixed answer is only caught when the list asks for more than one answer.
+- A passing list shows that these steps work. It does not show that the project has no other mistakes.
+
+## The files
+
+`tools/m4/simple_web_*.mjs`: `test_list` defines the format, `page_check` looks for missing files and spelling mistakes in code, `driver` uses the page, `test_runner` carries out the list, and `container` runs all of it in Docker with the settings that were already approved. `windows_simple_web_qualification.mjs --run` runs the samples and is part of [the safety checks](DOCKER_SAFETY_CHECKS.md).

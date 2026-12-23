@@ -21,6 +21,7 @@ The last lines must include `DOCKER SAFETY: PASSED`. The report folder holds `su
 - The container has no network, no Windows folders, no administrator rights and no access to Docker itself, and the ten escape attempts fail.
 - The browser's own protection works inside the container.
 - The good sample passes, and the broken and cheating samples are rejected.
+- Any simple web project can be tested with a [list of steps](SIMPLE_WEB_TEST_LISTS.md), shown with a bill page and eight broken or cheating copies of it.
 - Cancelling and crashing leave no container behind.
 - How much memory Docker's Linux system takes, read after each check.
 
