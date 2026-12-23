@@ -48,7 +48,9 @@ export function JourneyGuide({
         </p>
         <p>{state.reason}</p>
         {activity.status === 'Degraded' && (
-          <p className="muted">Activity connection unavailable; using saved Host readback.</p>
+          <p className="muted">
+            The live connection is down. This shows the last state that was saved.
+          </p>
         )}
       </div>
       {error && (
