@@ -252,25 +252,29 @@ Claude ran the complete script on this commit in `C:\ca-acceptance`, on the same
 The report is in `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-9bccfa59\report-1` on the owner's
 machine. It is not in the repository.
 
-### Part 2 — one real project: in progress
+### Part 2 — one real project: PASSED on 2026-12-23, across several commits
 
 **Five commits are involved.** The project "Restaurant Bill" was planned and its source was generated on
 `7a8573ca`. Its reviews failed there. The Lead review finished on `026d5de1`, and the QA review failed there. The
-QA review and the Technical Lead decision finished on `4ad1cb12`. Rounds 1 and 2 ran on `07c92646`. The remaining
-steps are to run on `9bccfa59` or a later fix, on the same saved project. The boxes for those steps stay open until the owner has run
-them.
+QA review and the Technical Lead decision finished on `4ad1cb12`. Rounds 1 and 2 ran on `07c92646`, and round 3 on
+`9bccfa59`, all on the same saved project.
 
 The project's requirements deliberately include rules that small models often miss: strict number input, and
 amounts in whole cents.
 
-- [ ] Discovery, requirements, architecture and plan each end in something the owner can approve. The owner
-  gave these approvals in the application. Still open: dave to confirm that no step needed a manual fix.
+- [x] Discovery, requirements, architecture and plan each end in something the owner can approve. The saved data
+  has the specification, both architecture decisions and the plan as approved, from 15:57:47 to 15:59:23 UTC on 2026-12-22.
 - [x] Source generation finishes. 7 of 7 tasks completed, with one model call each, of 42 to 101 seconds.
 - [x] The Lead and QA reviews finish. Both finished on the same source, after the failures described below.
 - [x] A confirmed defect leads to a repair proposal, and no repair starts before the owner approves it.
 - [x] After approval, the repair and its independent recheck finish. Both finished in round 1, which fixed two of its
   three findings; see "Round 1" below.
-- [ ] No step needed a manual fix to a file or the database.
+- [x] No step needed a manual fix to a file or the database. dave, 2026-12-23, 21:06 UTC: "never changed the file or
+  database for restaurant bill". The failures below were fixed in CodingAssistant itself, not in the project or its data.
+
+**Known leftovers, accepted as they are:** the list of payments starts with the smaller amount; `tests.html` cannot
+report "All tests passed" because of lines 134 and 147; and the application cannot show a project as "Done", because
+`BEHAVIORAL_CONTRACT_REVIEW_REQUIRED` has no button. No box in part 2 asks for "Done".
 
 **First Lead review: FAILED** on 2026-12-22 at 16:15:43 UTC with `LOCAL_MODEL_UNAVAILABLE`, after one model
 call. No QA review existed yet.
@@ -600,9 +604,6 @@ Claude compared the files by reading them; no generated code was run. Only `inde
   larger one first. The cause is line 161, where JavaScript sorts whole-number keys from small to large.
 - Still open in `tests.html`: line 134 has the wrong amount, and the element that line 147 looks for is missing.
 
-**State of part 2 after round 3:** the steps that the application can show are done. The two open boxes need dave's
-confirmation that no step needed a manual fix to a file or the database. The checklist asks for no further review.
-
 Round 3 was clicked through on a throwaway copy with scripted model replies, starting from this state. That does not count for
 part 2.
 
@@ -610,12 +611,31 @@ Before this trial, milestone B's repair loop had only ever run against scripted 
 find no defect, plant one, as the checklist directs: a part 2 that never triggers an escalation leaves the
 least-proven behaviour in the application still unproven.
 
-### Part 3 — restart during a long run: not run
+### Part 3 — restart during a long run: PASSED on 9bccfa59, run by the owner
 
-- [ ] The application starts, and the job shows as interrupted instead of running.
-- [ ] Nothing started again by itself.
-- [ ] The step can be resumed or started again from the page.
-- [ ] A second copy refuses to start on the same data directory, and the running job continues.
+All times are UTC on 2026-12-23. The long run was the Lead review of the round 3 source. Claude read the saved data and the
+Windows PowerShell event log.
+
+- [x] The application starts, and the job shows as interrupted instead of running. The review began at 21:02:54. Ctrl+C
+  stopped it at 21:03:09 during its first model call, and it was saved as `Interrupted`. After the restart the page said "Run
+  the Lead review again" and "The last attempt was stopped."
+- [x] Nothing started again by itself. The restarted application opened its database at about 21:03:36. No job or event
+  followed until dave started the review at 21:05:18.
+- [x] The step can be resumed or started again from the page. The second review succeeded at 21:05:55, with two accepted
+  model answers. There is one interrupted and one finished review, and the database check is ok.
+- [x] A second copy refuses to start on the same data directory, and the running job continues. The second `Start` command
+  began at 21:05:23, while the review was running. It said "CodingAssistant is already running with this data directory. This
+  copy will close and running work is not affected." The review was not disturbed.
+
+**The new Lead findings** (6 on `index.html`, 6 on `tests.html`) do not change the result of part 2:
+
+- The serious ones are wrong: the page only puts calculated numbers into `innerHTML`, and the input rules already reject
+  `1e3`, `+5` and `-5`. The page also returns the focus to the first input, as the plan's acceptance criterion allows.
+- The proposed change to line 133 would bring back the rounding fault of finding 3. Only its remark about the misleading
+  comment is right.
+- Two remarks are fair but small: `tests.html` tests few invalid inputs, and it only checks that an `aria-live` element exists.
+
+No decision was made on them.
 
 ### Part 4 — upgrade, reset and restore, on a copy: not run
 
@@ -625,5 +645,5 @@ least-proven behaviour in the application still unproven.
 
 ### Outcome
 
-Milestone F is **not accepted**: part 1 passed, part 2 is in progress, and parts 3 and 4 have not run.
+Milestone F is **not accepted yet**: parts 1, 2 and 3 passed, and part 4 has not run.
 The trial in part 2 does not count towards acceptance.
