@@ -37,6 +37,9 @@ public enum AgentPurpose
 
     /// <summary>One part of a guide to an imported commit. Read-only text; never source-producing.</summary>
     ProjectGuide,
+
+    /// <summary>Proposed test steps for a simple web project. Plain data that the owner approves; never source-producing.</summary>
+    WebTestList,
 }
 
 /// <summary>Host-only diagnostic operation identity; never a capability or authority.</summary>

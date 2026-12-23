@@ -79,6 +79,12 @@ public static partial class WebTestListRules
         return Encoding.UTF8.GetByteCount(json) <= MaxBytes ? json : throw new WebTestListException("TEST_LIST_INVALID", "list");
     }
 
+    /// <summary>One step from a flat answer, with only the parts that its action has.</summary>
+    public static WebTestStep Shape(string action, string? target, string? value) =>
+        Actions.TryGetValue(action, out var rule)
+            ? new WebTestStep(action, rule.Target is null ? null : target, rule.Value is null ? null : value)
+            : new WebTestStep(action, target, value);
+
     /// <summary>Reads a list that <see cref="Canonical"/> wrote.</summary>
     public static IReadOnlyList<WebTestCase> Read(string json)
     {
@@ -282,13 +288,19 @@ public sealed class WebTestList
             throw new DomainException(Domain.ErrorCode.StaleRevision);
         }
 
-        Save(tests);
+        var proposed = Tests.ToDictionary(t => t.Id, StringComparer.Ordinal);
+        Save([.. tests.Select(t => WithOrigin(t, proposed.GetValueOrDefault(t.Id ?? "")))]);
         (Status, UpdatedUtc) = (WebTestListStatus.Approved, now);
     }
 
     public void Fail(string code, DateTimeOffset now) => End(WebTestListStatus.Failed, code, now);
 
     public void Interrupt(DateTimeOffset now) => End(WebTestListStatus.Interrupted, null, now);
+
+    // A test that the owner wrote or changed no longer counts as derived from the requirement alone.
+    private static WebTestCase WithOrigin(WebTestCase test, WebTestCase? proposed) =>
+        proposed is null || test.Steps is null ? test with { Source = new WebTestSource("owner", test.Source?.Reference ?? "") }
+        : test with { Source = test.Title == proposed.Title && test.Steps.SequenceEqual(proposed.Steps) ? proposed.Source : proposed.Source with { Kind = "owner" } };
 
     private void End(WebTestListStatus status, string? code, DateTimeOffset now)
     {

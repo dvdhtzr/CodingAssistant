@@ -1,4 +1,3 @@
-using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
@@ -62,7 +61,7 @@ public sealed class WebTestListHandler(IWebTestStore store, IEngineeringVerifica
 
 /// <summary>Carries out one approved run and saves its result. A run that was cut off is never repeated by itself.</summary>
 public sealed class WebTestRunHandler(IWebTestStore store, IEngineeringVerificationReader sources, ISourceSmokeScopeInspector scopes,
-    IWebTestRunner runner, IActivityNotifier notifier, TimeProvider clock) : IJobHandler
+    IWebTestRunner runner, TimeProvider clock) : IJobHandler
 {
     public string Kind => WebTestService.RunJobKind;
 
@@ -90,11 +89,8 @@ public sealed class WebTestRunHandler(IWebTestStore store, IEngineeringVerificat
             }
 
             var report = await runner.RunAsync(new WebTestRunRequest(run.Id, "engineering-run:" + run.RunId, run.SourceSha256,
-                source.State.Sources, list.TestsJson!, run.Pins), async stage =>
-                {
-                    await store.UpdateRunAsync(project, run.Id, r => r.Reach(stage), CancellationToken.None);
-                    await notifier.NotifyAsync(project, CancellationToken.None);
-                }, cancellation);
+                source.State.Sources, list.TestsJson!, run.Pins),
+                stage => store.UpdateRunAsync(project, run.Id, r => r.Reach(stage), CancellationToken.None), cancellation);
             var tests = list.Tests;
             await store.UpdateRunAsync(project, run.Id, r => r.Record(report, tests, clock.GetUtcNow()), CancellationToken.None);
             cancellation.ThrowIfCancellationRequested();

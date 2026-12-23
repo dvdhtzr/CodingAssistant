@@ -8,5 +8,5 @@ namespace CodingAssistant.Application.Engineering;
 /// </summary>
 public interface IWebTestResults
 {
-    Task<string?> ForSourceAsync(ProjectId projectId, string runId, string sourceSha256, CancellationToken cancellation);
+    Task<string?> ForSourceAsync(ProjectId projectId, string sourceSha256, CancellationToken cancellation);
 }

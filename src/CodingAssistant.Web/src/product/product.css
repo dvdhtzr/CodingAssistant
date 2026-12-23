@@ -2418,3 +2418,17 @@ summary:focus-visible,
   max-height: 340px;
   overflow: auto;
 }
+
+/* Tests of a simple web page in Docker. */
+.web-tests section {
+  margin-block: 1.25rem;
+}
+.web-test-list > li {
+  margin-block: 0.9rem;
+}
+.web-test-list > li[data-included='false'] {
+  opacity: 0.6;
+}
+.web-test-list .button-row {
+  margin-block: 0.4rem;
+}

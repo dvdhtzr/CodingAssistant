@@ -9,6 +9,7 @@ using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
+using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
 using Microsoft.AspNetCore.Hosting;
@@ -150,6 +151,8 @@ public sealed class TestHost : WebApplicationFactory<Program>
                 QualificationChatFactory?.Invoke(Chat, provider.GetRequiredService<ILoggerFactory>()) ?? Chat);
             services.AddSingleton<Application.Atlas.IGitHubArchiveDownloader>(Archives);
             services.AddSingleton<Application.Atlas.IGitHubNewestCommit>(Archives);
+            // No test may start a container because the owner's own safety check happened to pass.
+            services.AddSingleton(new WebTestRunnerOptions(null, Path.Combine(_dataDirectory, "no-docker-safety.json")));
             QualificationServices?.Invoke(services);
         });
     }
@@ -410,6 +413,14 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
                        {"text":"This place does not exist.","path":"Sample/Missing.cs","startLine":1,"endLine":2}]}
         """;
 
+    /// <summary>The test list that the model proposes for a page.</summary>
+    public string WebTestReply { get; set; } = """
+        {"tests":[{"title":"The heading is shown","criterionId":"notes-page:1","steps":[{"action":"expect","target":"","value":"Notes"}]},
+                  {"title":"A wrong amount","criterionId":"notes-page:1","steps":[{"action":"expect","target":"","value":"12.00"}]}]}
+        """;
+
+    public ReplyGate? WebTestGate { get; set; }
+
     public ReplyGate? GuideGate { get; set; }
 
     public ConcurrentQueue<string> GuideMessages { get; } = new();
@@ -435,6 +446,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         AgentPurpose.Architecture => new Fixed(this, Recommendation),
         AgentPurpose.TechnicalLead => new TechnicalLeadRouted(this),
         AgentPurpose.ProjectGuide => new GuideRouted(this),
+        AgentPurpose.WebTestList => new GatedFixed(this, WebTestReply, WebTestGate),
         _ => this,
     };
 

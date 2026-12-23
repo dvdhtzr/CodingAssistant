@@ -16,6 +16,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\Test-D
 
 The last lines must include `DOCKER SAFETY: PASSED`. The report folder holds `summary.txt` and the full log. Each check also saves its own evidence in `%LOCALAPPDATA%\CodingAssistant\qualifications`, as before.
 
+When every check passes, the script saves `%LOCALAPPDATA%\CodingAssistant\docker-safety.json`. CodingAssistant refuses to [test a project in Docker](SIMPLE_WEB_TEST_LISTS.md) without this file, or when Docker, Node.js or a script in `tools/m4` changed after it was saved. A new run of the script removes the file first. The file allows nothing by itself.
+
 ## What it covers
 
 - The container has no network, no Windows folders, no administrator rights and no access to Docker itself, and the ten escape attempts fail.

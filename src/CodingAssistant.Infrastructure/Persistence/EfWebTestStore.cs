@@ -15,6 +15,8 @@ namespace CodingAssistant.Infrastructure.Persistence;
 /// <summary>Owner of <c>web_test_lists</c> and <c>web_test_runs</c>. Every read is scoped to the project.</summary>
 internal sealed class EfWebTestStore(IDbContextFactory<AppDbContext> contexts) : IWebTestStore, IWebTestResults
 {
+    private const int MaxFailuresShown = 5;
+
     public async Task<WebTestList?> LatestListAsync(ProjectId projectId, string planSha256, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
@@ -81,11 +83,11 @@ internal sealed class EfWebTestStore(IDbContextFactory<AppDbContext> contexts) :
         await context.SaveChangesAsync(cancellation);
     }
 
-    public async Task<string?> ForSourceAsync(ProjectId projectId, string runId, string sourceSha256, CancellationToken cancellation)
+    public async Task<string?> ForSourceAsync(ProjectId projectId, string sourceSha256, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         var run = await context.WebTestRuns.AsNoTracking()
-            .Where(r => r.ProjectId == projectId && r.RunId == runId && r.SourceSha256 == sourceSha256 && r.State == WebTestRunState.Recorded &&
+            .Where(r => r.ProjectId == projectId && r.SourceSha256 == sourceSha256 && r.State == WebTestRunState.Recorded &&
                 r.Status != "VERIFICATION_BLOCKED")
             .OrderByDescending(r => r.StartedUtc).ThenByDescending(r => r.Id).FirstOrDefaultAsync(cancellation);
         if (run?.Report is not { } report)
@@ -99,19 +101,20 @@ internal sealed class EfWebTestStore(IDbContextFactory<AppDbContext> contexts) :
             return null;
         }
 
-        // Passed tests are named only. A failed one is given with its steps, so the cause can be found.
+        // Short on purpose: it shares the model's context with the files. A failed test is given with its steps up to the failure.
         var results = report.Results.ToDictionary(r => r.Id, StringComparer.Ordinal);
+        var failed = list.Tests.Where(t => results.TryGetValue(t.Id, out var r) && !r.Passed).ToArray();
         return JsonSerializer.Serialize(new
         {
             status = report.Status,
-            fileProblems = report.Problems,
-            passed = list.Tests.Where(t => results.TryGetValue(t.Id, out var r) && r.Passed).Select(t => t.Title),
-            failed = list.Tests.Where(t => results.TryGetValue(t.Id, out var r) && !r.Passed).Select(t => new
+            fileProblems = report.Problems.Take(MaxFailuresShown),
+            testsPassed = report.Results.Count(r => r.Passed),
+            testsFailed = failed.Length,
+            firstFailures = failed.Take(MaxFailuresShown).Select(t => new
             {
                 t.Title,
                 requirement = t.Source.Reference,
-                steps = t.Steps.Select(s => string.Join(" | ", new[] { s.Action, s.Target, s.Value }.Where(x => x is not null))),
-                failedStep = results[t.Id].Step,
+                steps = t.Steps.Take(results[t.Id].Step ?? t.Steps.Count).Select(s => string.Join(" | ", new[] { s.Action, s.Target, s.Value }.Where(x => x is not null))),
                 reason = results[t.Id].Reason,
                 textOnPage = results[t.Id].Seen,
             }),

@@ -1,5 +1,7 @@
 # Owner-invoked generated Static Web ZIP smoke — first real source-specific test
 
+> **History.** The command described here was removed in December 2026, because it could run any ZIP without the application's checks. `smoke_generated_zip.mjs` now only reads ZIP files for other checks, and nothing starts `generated_zip_smoke_guest.mjs` any more; it stays because the frozen evaluator list names it. The path that replaced it is in [Test lists for simple web projects](SIMPLE_WEB_TEST_LISTS.md).
+
 This is a **working but deliberately limited smoke-test lane**, not the
 final independent QA executor. It is a pragmatic response to real Windows
 M4.7 evidence: 9/11 isolation checks passed, with confirmed container

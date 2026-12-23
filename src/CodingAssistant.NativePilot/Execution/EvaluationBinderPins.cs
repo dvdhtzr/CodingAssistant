@@ -28,6 +28,7 @@ internal static class EvaluationBinderPins
     {
         "tools/m4/calculation_journal_contract.mjs",
         "tools/m4/smoke_generated_zip.mjs",
+        "tools/m4/generated_zip_smoke_guest.mjs",
         "tools/m4/static_web_evaluation_admission.mjs",
         "tools/m4/static_web_evaluation_candidate.mjs",
         "tools/m4/static_web_evaluation_host_bridge.mjs",

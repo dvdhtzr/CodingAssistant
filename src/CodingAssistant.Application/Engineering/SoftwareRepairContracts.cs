@@ -24,6 +24,9 @@ public sealed record SoftwareRepairRequest(
     public Func<CancellationToken, Task>? RequireCurrentAsync { get; init; }
     public string? ExpectedModelDigest { get; init; }
     public string[]? StagedPaths { get; init; }
+
+    /// <summary>What the host saw when the version to repair was tested in Docker, if it was.</summary>
+    public string? WebTestResults { get; init; }
 }
 
 /// <summary>

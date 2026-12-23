@@ -17,7 +17,9 @@ public enum WebTestRunState
 /// <summary>The exact programs, container image and check files of a run.</summary>
 public sealed record WebTestPins(string NodeSha256, string DockerSha256, string ToolsSha256, string EngineVersion, string ImageDigest);
 
-public sealed record WebTestResult(string Id, bool Passed, int? Step, string? Reason, string Seen);
+/// <summary><c>Seen</c> is text from the page and never trusted. The title and the failed step come from the approved list.</summary>
+public sealed record WebTestResult(string Id, bool Passed, int? Step, string? Reason, string Seen, string? Title = null,
+    WebTestStep? FailedStep = null);
 
 public sealed record WebTestProblem(string Code, string File, string Reference);
 
@@ -126,7 +128,7 @@ public sealed class WebTestRun
         }
 
         var kept = Consistent(report, tests)
-            ? report
+            ? report with { Results = [.. report.Results.Zip(tests, (r, t) => r with { Title = t.Title, FailedStep = r.Step is { } n ? t.Steps[n - 1] : null })] }
             : report with { Status = "VERIFICATION_BLOCKED", Problems = [], Results = [], Reason = report.Reason ?? "SIMPLE_WEB_REPORT_INVALID" };
         (Status, ReportJson, ContainerRemoved, State, FinishedUtc) =
             (kept.Status, JsonSerializer.Serialize(kept, Json), kept.ContainerRemoved, WebTestRunState.Recorded, now);
