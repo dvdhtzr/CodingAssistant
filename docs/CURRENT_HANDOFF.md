@@ -39,10 +39,11 @@ validation result and the trial with real models, and was merged into `main` on 
 The branch `claude/project-thread-9s1o21`, restarted from that merge, gives Overview, Product Owner,
 Team and Engineering the same style: one next step, one main button, the other options beside it and
 the rest under Details. Every approval still sends the exact saved versions. The host is unchanged.
-Its frontend checks pass on sample data; full validation and a run with real models have not been
-done. It is not merged, and it waits for the rest of the Windows acceptance and the owner's yes.
+Together with the GitHub project guide below, it was merged into `main` on 2026-12-23 at `523d8699`,
+on the owner's approval. On exactly that commit, full validation passed, a new project ran from the
+first question to both reviews with real models, and a guide of a real repository was written.
 
-The branch `claude/project-thread-g8yzxw` adds "Open a GitHub project": the owner pastes the address of one
+The branch `claude/project-thread-g8yzxw`, merged at the same time, adds "Open a GitHub project": the owner pastes the address of one
 public commit, the app reads facts from it without a model, and a local model writes a guide in which every
 statement names a file and lines that the app checked. It has been tested with a fixed archive and scripted
 model replies only. No real repository, no real model and no full validation run yet. The branch is not merged.
