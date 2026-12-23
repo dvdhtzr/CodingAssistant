@@ -29,11 +29,19 @@ When every check passes, the script saves `%LOCALAPPDATA%\CodingAssistant\docker
 
 It does not cover the Windows Job Object checks of the native pilot, which are .NET tests with their own settings.
 
+## Samples through the application
+
+After the script passed, this owner-only test sends four samples through CodingAssistant's own path to the real container, stops a run half-way, and shows that one changed character is refused:
+
+```powershell
+$env:CA_WEB_TESTS_DOCKER='1'; dotnet test --project tests\CodingAssistant.Host.Tests --filter-class '*WebTestDockerTests'
+```
+
 ## Latest result
 
-Passed on 2026-12-23 for commit `633bc163`, in about seven minutes. All 14 checks passed, all ten escape attempts were blocked, and no container was left.
+Passed on 2026-12-23 for commit `4b0b6ad0`, in about seven minutes. All 14 checks passed, all ten escape attempts were blocked, and no container was left.
 
 - Docker engine 29.10.2 (`docker.exe` SHA-256 `4726a71db9216b18ca4b7608dfcd49b9ef403c2f1c15e6f576d4c4a2db2bac1e`)
 - Node.js 26.13.0 (`node.exe` SHA-256 `14319838b3f355e0398c13569a90270bce4fc68f25189f58c59b03dadae0e6d5`)
 - Image digest `sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9`
-- Highest memory use seen for Docker's Linux system: 2.9 GB, and 6.7 GB in an earlier run the same day. That is the whole system, not one container, which is limited to 2 GB.
+- Highest memory use seen for Docker's Linux system: 3.4 GB, and 6.7 GB in an earlier run the same day. That is the whole system, not one container, which is limited to 2 GB.

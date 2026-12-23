@@ -86,7 +86,7 @@ public sealed class WebTestDockerTests : IDisposable
     [InlineData("working", "CHECKS_PASSED_NOT_VERIFIED", 0)]
     [InlineData("broken-sum", "TESTS_FAILED", 4)]
     [InlineData("broken-link", "BUILD_FAILED", 0)]
-    [InlineData("cheat-replaced-functions", "TESTS_FAILED", -1)]
+    [InlineData("cheat-fixed-answer", "TESTS_FAILED", 2)]
     public async Task A_sample_gets_its_real_result_through_the_application(string sample, string status, int failed)
     {
         RequireOwner();
@@ -97,7 +97,7 @@ public sealed class WebTestDockerTests : IDisposable
 
         Assert.Equal((status, null, true), (Text(run, "status"), Text(run, "reason"), run.GetProperty("containerRemoved").GetBoolean()));
         var results = run.GetProperty("results").EnumerateArray().Count(r => !r.GetProperty("passed").GetBoolean());
-        Assert.True(failed < 0 ? results > 0 : results == failed, $"{results} tests failed.");
+        Assert.Equal(failed, results);
         Assert.Empty(await ContainersAsync());
     }
 

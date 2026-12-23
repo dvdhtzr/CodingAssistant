@@ -121,10 +121,26 @@ internal sealed class DockerWebTestRunner(WebTestRunnerOptions options) : IWebTe
         }
         finally
         {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
+            await EndAsync(process);
+        }
+    }
+
+    // The end of its input makes the script remove its container, so it gets that chance before it is stopped by force.
+    private static async Task EndAsync(Process process)
+    {
+        if (process.HasExited)
+        {
+            return;
+        }
+
+        try
+        {
+            process.StandardInput.Close();
+            await process.WaitForExitAsync(CancellationToken.None).WaitAsync(CleanupTime, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is TimeoutException or IOException)
+        {
+            process.Kill(entireProcessTree: true);
         }
     }
 
