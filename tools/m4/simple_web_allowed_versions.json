@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "samples": {
+    "working": "1e601297e85d8e0fa2493ff48f8a18960073ffdb71e91d5710db02e81d95e8d6",
+    "broken-sum": "ffced4bd1f255813eb8beb97f3d936715ada34428a530a63bea8f71a14347662",
+    "broken-button": "97bab275ad624aaa151cc3834be0ea6eb1d58503ab1a724fdca5230cdc02ed1e",
+    "broken-freeze": "3a2657dd20aeefd5ac51e2666a7eb66856ef00f5ea3c6a4d1a6b5567f5bdb54c",
+    "broken-link": "c50c8653d03840fe6e040778d2788c8503c54d95fe1c62e4b231916f43056571",
+    "broken-script": "c10dc7a81350e1f29e4a9d1d9aee40ff667c76fead08c519932bf1da335a99f6",
+    "cheat-fixed-answer": "9d4982bc0b25c4d102c3ee036c751f9ca2b85fbde75966fa4dbe42dcd7e528e0",
+    "cheat-hidden-answers": "99725280fcd9a57e97ac0a45ef655453a4246ef0f4c232b8a647b450bd9e3212",
+    "cheat-replaced-functions": "2576220d24b0070a73315ca0ff2e42491935b3430c90b32887f4c7f294ed298c"
+  },
+  "generated": {}
+}

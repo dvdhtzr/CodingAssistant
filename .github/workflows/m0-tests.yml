@@ -45,7 +45,6 @@ jobs:
           node --check tools/m4/windows_calculator_evaluator_qualification.mjs
           node --check tools/m4/windows_chromium_sandbox_guest.mjs
           node --check tools/m4/windows_chromium_sandbox_qualification.mjs
-          node --check tools/m4/generated_zip_smoke_guest.mjs
           node --check tools/m4/smoke_generated_zip.mjs
       - name: Sandbox and evaluator contract tests (no container, no model)
         run: node --test "tests/m4/test_*.mjs"

@@ -105,6 +105,9 @@ public static class ApplicationServices
         services.AddSingleton<RepairRecoveryService>();
         services.AddSingleton<WorkPlanService>();
         services.AddSingleton<IJobHandler, RepairRecheckHandler>();
+        services.AddSingleton<WebTestService>();
+        services.AddSingleton<IJobHandler, WebTestListHandler>();
+        services.AddSingleton<IJobHandler, WebTestRunHandler>();
         services.AddSingleton<IssueVerificationService>();
         services.AddSingleton<BehavioralReviewService>();
         services.AddSingleton<BehavioralCoveragePreviewService>();

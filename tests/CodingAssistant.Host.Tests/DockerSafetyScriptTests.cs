@@ -17,9 +17,10 @@ public sealed class DockerSafetyScriptTests : IDisposable
 
         Assert.Equal(0, exit);
         Assert.Contains(Passed, output);
-        Assert.Equal(13, calls.Count(call => call.StartsWith("node tools/m4/", StringComparison.Ordinal)));
-        // Generated projects have their own command. This script must never use it.
-        Assert.DoesNotContain(calls, call => call.Contains("smoke_generated_zip", StringComparison.Ordinal));
+        Assert.Equal(15, calls.Count(call => call.StartsWith("node tools/m4/", StringComparison.Ordinal)));
+        // The program that tests projects is started by CodingAssistant only, never by this script.
+        Assert.DoesNotContain(calls, call => call.Contains("simple_web_project", StringComparison.Ordinal));
+        AssertOrder(calls, "simple_web_receipt.mjs --clear", "windows_docker_qualification.mjs", "simple_web_receipt.mjs --write");
         Assert.Contains(Passed, await File.ReadAllTextAsync(Path.Combine(_script.Root, "report", "summary.txt"),
             TestContext.Current.CancellationToken));
     }
@@ -38,6 +39,9 @@ public sealed class DockerSafetyScriptTests : IDisposable
         Assert.DoesNotContain(Passed, output);
         Assert.Contains("DOCKER SAFETY: FAILED at " + check, output);
         Assert.Contains(calls, call => call.StartsWith("docker ps", StringComparison.Ordinal));
+        // The old result is gone and no new one is written, so CodingAssistant stays blocked.
+        Assert.Contains(calls, call => call.Contains("simple_web_receipt.mjs --clear", StringComparison.Ordinal));
+        Assert.DoesNotContain(calls, call => call.Contains("simple_web_receipt.mjs --write", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -48,6 +52,13 @@ public sealed class DockerSafetyScriptTests : IDisposable
         Assert.NotEqual(0, exit);
         Assert.Contains("Docker is not running", output);
         Assert.DoesNotContain(calls, call => call.StartsWith("node", StringComparison.Ordinal));
+    }
+
+    private static void AssertOrder(string[] calls, params string[] parts)
+    {
+        var places = parts.Select(part => Array.FindIndex(calls, call => call.Contains(part, StringComparison.Ordinal))).ToArray();
+        Assert.DoesNotContain(-1, places);
+        Assert.Equal(places.Order(), places);
     }
 
     private Task<(int Exit, string Output, string[] Calls)> RunAsync(string failing) =>

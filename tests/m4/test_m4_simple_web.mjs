@@ -10,11 +10,14 @@ import {parseSimpleWebReport,emptyReport,BINDINGS} from '../../tools/m4/simple_w
 import {PageFailure,printable} from '../../tools/m4/simple_web_driver.mjs';
 import {runTestList} from '../../tools/m4/simple_web_test_runner.mjs';
 import {runSimpleWeb} from '../../tools/m4/simple_web_run.mjs';
-import {simpleWebBundle,simpleWebTransport,GUEST_MODULES} from '../../tools/m4/simple_web_bundle.mjs';
+import {bindSimpleWebFiles,simpleWebBundle,simpleWebTransport,GUEST_MODULES} from '../../tools/m4/simple_web_bundle.mjs';
 import {prepareSimpleWebPolicy} from '../../tools/m4/simple_web_policy.mjs';
 import {parseSimpleWebStream,runInContainer} from '../../tools/m4/simple_web_container.mjs';
 import {main} from '../../tools/m4/windows_simple_web_qualification.mjs';
 import {SAMPLES,SAMPLE_TESTS,sampleFiles,sampleMatches} from '../../tools/m4/simple_web_samples.mjs';
+import {PassThrough} from 'node:stream';
+import {allowedVersions,main as projectMain,parseRequest,runProject} from '../../tools/m4/simple_web_project.mjs';
+import {clearReceipt,imageDigest,receiptPath,toolsSha256,writeReceipt} from '../../tools/m4/simple_web_receipt.mjs';
 import {readArchivedPilotAttempt,readPilotAttempt} from '../../tools/m4/static_web_pilot_attempt_journal.mjs';
 import {digest,request,safe,syntaxProbe} from './simple_web_support.mjs';
 
@@ -167,6 +170,8 @@ function fakeDocker(policy,{tamper=x=>x}={}){
   };
   const docker=command=>{
     const ok=x=>({status:0,stdout:typeof x==='string'?x:JSON.stringify(x)});
+    if(command[0]==='version')return ok('29.1.2');
+    if(command[0]==='image')return ok(image);
     if(command[0]==='context')return command[1]==='show'?ok('desktop-linux'):ok({Endpoints:{docker:{Host:'npipe:////./pipe/dockerDesktopLinuxEngine'}}});
     if(command[0]==='info')return ok({ID:'engine-1',OSType:'linux',Architecture:'x86_64',OperatingSystem:'Docker Desktop',PidsLimit:true,MemoryLimit:true,SecurityOptions:['name=seccomp,profile=unconfined']});
     if(command[0]==='ps')return ok(state==='none'?'':id);
@@ -233,3 +238,64 @@ test('the command accepts no project and stops at the first surprise',async()=>{
   const child=spawnSync(process.execPath,['tools/m4/windows_simple_web_qualification.mjs','--project','x'],{encoding:'utf8',timeout:20000});
   assert.equal(child.status,2);
 });
+// The same file is checked by CodingAssistant's own tests, so both sides accept and refuse the same lists.
+test('test lists follow the contract that CodingAssistant shares',()=>{
+  const {good,bad}=JSON.parse(fs.readFileSync(new URL('./web_test_list_contract.json',import.meta.url),'utf8'));
+  for(const {list,sha256} of good)assert.equal(testListSha256(list),sha256);
+  assert.deepEqual(good[0].list,JSON.parse(JSON.stringify(SAMPLE_TESTS)));
+  for(const {list,code} of bad)assert.throws(()=>checkTestList(list),{message:code});
+});
+const projectRequest=(files=sampleFiles('working'),change={})=>({schemaVersion:1,attemptId:'a'.repeat(32),origin:'engineering-run:'+'b'.repeat(32),
+  sourceSha256:bindSimpleWebFiles(files,'x').files.sourceFingerprint,files,testList:SAMPLE_TESTS,
+  receipt:{engineVersion:'29.1.2',toolsSha256:toolsSha256(),imageDigest:imageDigest(image)},...change});
+test('only the hand-written samples are allowed to run',async()=>{
+  const list=JSON.parse(fs.readFileSync('tools/m4/simple_web_allowed_versions.json','utf8'));
+  assert.deepEqual(list.samples,Object.fromEntries(Object.keys(SAMPLES).map(n=>[n,bindSimpleWebFiles(sampleFiles(n),'x').files.sourceFingerprint])));
+  assert.deepEqual(list.generated,{});
+  assert.throws(()=>allowedVersions('{"schemaVersion":1,"samples":{},"generated":{"any":"*"}}'));
+  const never=()=>assert.fail('Docker must not be used');
+  const other=sampleFiles('working').map(f=>f.path==='app.js'?{...f,content:f.content+'\n'}:f);
+  await assert.rejects(runProject(projectRequest(other),{docker:never,attach:never}),{message:'SIMPLE_WEB_VERSION_NOT_ALLOWED'});
+  // A request that names an allowed version but brings other files is refused as well.
+  await assert.rejects(runProject(projectRequest(other,{sourceSha256:list.samples.working}),{docker:never,attach:never}),{message:'SIMPLE_WEB_SOURCE_CHANGED'});
+});
+test('an update of Docker, its image or the checks blocks a project before a container exists',()=>inFolder(async root=>{
+  const receipt=projectRequest().receipt;
+  for(const [change,message] of [[{engineVersion:'29.9.9'},'SIMPLE_WEB_ENGINE_CHANGED'],[{toolsSha256:'0'.repeat(64)},'SIMPLE_WEB_CHECKS_CHANGED'],
+    [{imageDigest:'other'},'SIMPLE_WEB_IMAGE_CHANGED']]){
+    const fake=fakeDocker(setup().policy);
+    await assert.rejects(runProject(projectRequest(undefined,{receipt:{...receipt,...change}}),{root,env:{},docker:fake.docker,platform:'win32',
+      attach:()=>assert.fail('must not start')}),{message});
+    assert.equal(fake.left(),false);
+  }
+}));
+async function talk(lines,run,{end=true}={}){
+  const input=new PassThrough(),output=new PassThrough();let text='';output.on('data',d=>{text+=d;});
+  const done=projectMain({input,output,run});
+  for(const line of lines)input.write(line+'\n');
+  if(end)input.end();
+  await done;return text.trim().split('\n').map(JSON.parse);
+}
+test('stages and one result are written, and cancel or a closed input stops the run',async()=>{
+  const request=JSON.stringify(projectRequest());
+  const report={status:'TESTS_FAILED',containerId:'c'.repeat(64),containerRemoved:true,cleanupDebt:false,reason:null,report:{problems:[],results:[],security:{}}};
+  const lines=await talk([request],async(_,{onStage})=>{onStage('START');return report;},{end:false});
+  assert.deepEqual(lines,[{stage:'START'},{result:{...report,attemptId:'a'.repeat(32),report:{problems:[],results:[]}}}]);
+  const stopped={...report,status:'VERIFICATION_BLOCKED',report:null,reason:'SIMPLE_WEB_RUN_CANCELLED'};
+  const waits=(_,{signal})=>new Promise(resolve=>signal.aborted?resolve(stopped):signal.addEventListener('abort',()=>resolve(stopped)));
+  for(const [sent,end] of [[[request,'cancel'],false],[[request],true]])
+    assert.equal((await talk(sent,waits,{end})).at(-1).result.reason,'SIMPLE_WEB_RUN_CANCELLED');
+  for(const bad of ['','{}',JSON.stringify({...projectRequest(),allowed:['x']}),JSON.stringify(projectRequest(undefined,{attemptId:'../x'}))]){
+    assert.throws(()=>parseRequest(bad),{message:'SIMPLE_WEB_REQUEST_INVALID'});
+    assert.equal((await talk([bad],()=>assert.fail('must not run'))).at(-1).result.status,'VERIFICATION_BLOCKED');
+  }
+});
+test('the record of a passed safety check names the exact programs and can be removed',()=>inFolder(async root=>{
+  const env={LOCALAPPDATA:root,CA_PILOT_DOCKER_EXE:process.execPath,CA_PILOT_DOCKER_SHA256:'d'.repeat(64),CA_PILOT_NODE_SHA256:'e'.repeat(64)};
+  assert.throws(()=>writeReceipt('main',{env}),{message:'SIMPLE_WEB_RECEIPT_COMMIT_REQUIRED'});
+  writeReceipt('f'.repeat(40),{env,docker:()=>({status:0,stdout:'29.1.2\n'}),image});
+  const saved=JSON.parse(fs.readFileSync(receiptPath(env),'utf8'));
+  assert.deepEqual([saved.status,saved.engineVersion,saved.toolsSha256,saved.imageDigest],['PASSED','29.1.2',toolsSha256(),imageDigest(image)]);
+  clearReceipt(env);clearReceipt(env);
+  assert.equal(fs.existsSync(receiptPath(env)),false);
+}));

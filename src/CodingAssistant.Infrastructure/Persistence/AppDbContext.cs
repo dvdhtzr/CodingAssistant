@@ -106,6 +106,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<M1RunEvent> M1RunEvents => Set<M1RunEvent>();
 
+    public DbSet<WebTestList> WebTestLists => Set<WebTestList>();
+
+    public DbSet<WebTestRun> WebTestRuns => Set<WebTestRun>();
+
     public DbSet<SourceSmokeReceipt> SourceSmokeReceipts => Set<SourceSmokeReceipt>();
 
     public DbSet<NativeEvaluationReview> NativeEvaluationReviews => Set<NativeEvaluationReview>();
