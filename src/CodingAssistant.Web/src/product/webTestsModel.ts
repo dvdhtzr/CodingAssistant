@@ -156,6 +156,22 @@ export const dockerWords = (reason: string | null) =>
             ? 'The checks themselves were changed since they last ran. '
             : 'It has not passed yet. ') + 'Run scripts\\windows\\Test-DockerSafety.ps1.';
 
+/** The short name of an action, next to the name and the text that the owner can correct. */
+export const actionWords: Readonly<Record<TestStep['action'], string>> = {
+  open: 'Open the page',
+  type: 'Type in a field',
+  choose: 'Choose in a list',
+  tick: 'Tick',
+  untick: 'Untick',
+  click: 'Click',
+  press: 'Press a key',
+  reload: 'Load the page again',
+  restart: 'Open the project again',
+  expect: 'See a text',
+  'expect-near': 'See a text next to',
+  'expect-missing': 'Not see a text',
+  'expect-field': 'A field holds',
+};
 export function stepWords({ action, target, value }: TestStep): string {
   const quoted = '“' + value + '”';
   switch (action) {

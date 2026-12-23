@@ -3,6 +3,7 @@ import type { ProductClient } from './client';
 import { heldReadback, useProjectQuery, useProjectScope } from './scope';
 import { useOwnerAction } from './ownerAction';
 import {
+  actionWords,
   approvedTests,
   busyWork,
   changeStep,
@@ -239,9 +240,9 @@ function Approval({
             <details>
               <summary>Correct this test</summary>
               {test.steps.map((s, i) => (
-                <div className="button-row" key={i}>
+                <div className="web-test-step" key={i}>
                   <span>
-                    {i + 1}. {s.action}
+                    {i + 1}. {actionWords[s.action]}
                   </span>
                   {s.target !== null && (
                     <input
@@ -302,7 +303,7 @@ function Start({
   return (
     <section aria-label="Run the tests">
       <h3>{ready ? 'Run the tests on this version?' : 'The tests cannot run yet'}</h3>
-      <ul>
+      <ul className="web-test-needs">
         {needed.map((c) => (
           <li key={c.name} data-done={c.done}>
             {c.done ? '✓ ' : '○ '}
