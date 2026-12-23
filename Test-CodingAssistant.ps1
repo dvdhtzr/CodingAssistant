@@ -12,7 +12,11 @@ $web = Join-Path $root 'src\CodingAssistant.Web'
 # $ErrorActionPreference does not apply to native programs. Every build and test command
 # must go through this function, or its failure would be ignored and reported as PASSED.
 function Invoke-Checked([string]$Name, [scriptblock]$Command) {
-    $global:LASTEXITCODE = 0
+    # Windows PowerShell turns redirected native warnings into errors, which 'Stop' would end the
+    # run on. The exit code decides instead, and it starts at -1 so that a program that is
+    # missing also fails. The setting lasts until the function returns.
+    $global:LASTEXITCODE = -1
+    $ErrorActionPreference = 'Continue'
     & $Command
     if ($LASTEXITCODE -ne 0) {
         throw "CODINGASSISTANT CONSOLIDATED VALIDATION: FAILED at '$Name' (exit code $LASTEXITCODE)"

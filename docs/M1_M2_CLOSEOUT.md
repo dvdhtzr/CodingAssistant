@@ -91,3 +91,10 @@ explicit `AddM1QualificationLifecycleForQualification` registration. The
 default composition root does not call this registration, and the journal
 still records lifecycle state only; it does not dispatch a worker or enable
 production execution.
+
+## Merge into main, 2026-12-23
+
+The lifecycle seam, its SQLite journal, a worker adapter with an injected boundary, and their tests
+moved to `main`. The adapter has no real worker: its tests use a fake one, and the Host does not
+register it. A run whose worker fails, is cancelled or has unconfirmed cleanup becomes
+`RecoveryBlocked`. Every gate marked OPEN above is still open.

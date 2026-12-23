@@ -1,6 +1,9 @@
 # Windows-native qualification plan
 
-Status: approved implementation direction; execution remains disabled.
+Status: direction only; execution remains disabled. Of the migration below, `main` has the
+native pin record from step 1 and the model-free lifecycle seam. The container isolation gates in
+[execution promotion requirements](EXECUTION_PROMOTION_REQUIREMENTS.md) stay in force until the
+owner approves replacing them.
 
 CodingAssistant targets Windows 11 only. Docker, container images, container
 sockets, Podman, WSL-backed container guests, and image digests are not runtime
