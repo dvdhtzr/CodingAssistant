@@ -574,6 +574,21 @@ const operations = {
     route: '/api/projects/{projectId}/web-tests/{id}/cancel',
     status: 200,
   },
+  V9RepositoryRuns: {
+    method: 'GET',
+    route: '/api/projects/{projectId}/atlas-imports/{importId}/runs',
+    status: 200,
+  },
+  V9StartRepositoryRun: {
+    method: 'POST',
+    route: '/api/projects/{projectId}/atlas-imports/{importId}/runs',
+    status: 200,
+  },
+  V9CancelRepositoryRun: {
+    method: 'POST',
+    route: '/api/projects/{projectId}/atlas-imports/{importId}/runs/{runId}/cancel',
+    status: 200,
+  },
   V9ProjectGuide: {
     method: 'GET',
     route: '/api/projects/{projectId}/atlas-imports/{importId}/guide',

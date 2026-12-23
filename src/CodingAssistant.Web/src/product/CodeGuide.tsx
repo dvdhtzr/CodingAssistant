@@ -5,6 +5,7 @@ import { useOwnerAction } from './ownerAction';
 import { text } from './planningModel';
 import { importedPath, type ImportedRepository } from './importModel';
 import { LeftOut, readImports } from './PublicAtlasImports';
+import { RepositoryRuns } from './RepositoryRuns';
 import {
   guidePage,
   guideSteps,
@@ -162,7 +163,7 @@ function Guide({
         <strong>{page.import.repositoryUrl.slice('https://github.com/'.length)}</strong> at commit{' '}
         <code className="digest">{page.import.commitSha}</code>
         <br />
-        <span className="muted">Read only. Nothing was built or run.</span>
+        <span className="muted">Opening it only reads it. Nothing runs until you start it.</span>
       </p>
       <ol className="flow-steps guide-steps" aria-label="Progress">
         {guideSteps(guide).map((s) => (
@@ -195,6 +196,7 @@ function Guide({
         onStop={stop}
         onDownload={(id) => void download(id)}
       />
+      <RepositoryRuns importId={importId} onBusy={onBusy} />
       {guide && guide.sections.length > 0 && (
         <section className="guide-text" aria-label="Guide">
           {guide.sections.map((s) => (
@@ -370,8 +372,7 @@ function HowItRuns({ run, importId }: { run: RunPlan; importId: string }) {
       <h2>How it would run</h2>
       <p>{outlookWords[run.outlook]}</p>
       <p className="muted">
-        Read from the saved files, without a model. Nothing was built or started, so only a real run
-        can confirm it.
+        Read from the saved files, without a model. Only a real run can confirm it.
       </p>
       <ul className="run-parts">
         {run.parts.map((p) => (

@@ -104,6 +104,7 @@ public static class InfrastructureServices
         services.TryAddSingleton(WebTestRunnerOptions.Default);
         services.AddSingleton<DockerWebTestRunner>();
         services.AddSingleton<IWebTestRunner>(provider => provider.GetRequiredService<DockerWebTestRunner>());
+        services.AddSingleton<IRepositoryRunStore, EfRepositoryRunStore>();
         services.AddSingleton<IRepositoryArchiveReader, RepositoryArchiveReader>();
         services.TryAddSingleton<IRepositoryRunner>(provider => new DockerRepositoryRunner(
             provider.GetRequiredService<DockerWebTestRunner>().VerifiedDocker, exe => new DockerCommand(exe)));

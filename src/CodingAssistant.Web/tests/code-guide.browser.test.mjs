@@ -122,6 +122,40 @@ const guide = (status, count) => ({
   updatedUtc: time,
   sections: parts.slice(0, count),
 });
+const started = {
+  id: '7'.repeat(32),
+  sourceSha256: 'c'.repeat(64),
+  state: 'Running',
+  step: 'Build',
+  stepPart: 'recipe-web',
+  outcome: null,
+  reason: null,
+  containersRemoved: false,
+  startedUtc: time,
+  finishedUtc: null,
+  steps: [],
+};
+const ended = (state, outcome = null, reason = null, steps = []) => ({
+  ...started,
+  state,
+  outcome,
+  reason,
+  steps,
+  containersRemoved: true,
+  finishedUtc: time,
+});
+const runStep = (kind, status, more = {}) => ({
+  kind,
+  part: kind === 'Safety' ? '' : 'recipe-web',
+  status,
+  seconds: 3,
+  output: '',
+  passed: null,
+  failed: null,
+  skipped: null,
+  failedTests: [],
+  ...more,
+});
 const shot = async (page, name) => {
   if (process.env.CA_SHOTS)
     await page.screenshot({ path: `${process.env.CA_SHOTS}/${name}.png`, fullPage: true });
@@ -136,7 +170,7 @@ async function withPage(run) {
       deviceScaleFactor: process.env.CA_SHOTS ? 2 : 1,
     });
     page.setDefaultTimeout(8000);
-    const state = { imported: false, guide: null, posts: [] };
+    const state = { imported: false, guide: null, posts: [], runs: [], allowed: false };
     await install(page, () => ({ run: null }));
     const project = {
       id: A,
@@ -158,6 +192,22 @@ async function withPage(run) {
         sectionCount: 4,
         guide: state.guide,
       });
+      if (path.includes('/runs')) {
+        if (request.method() === 'POST') {
+          state.posts.push({ path, body: request.postDataJSON() });
+          state.runs = path.endsWith('/cancel') ? [ended('Interrupted')] : [started];
+        }
+        return route.fulfill({
+          json: {
+            importId,
+            sourceRevision: saved.sourceRevision,
+            sourceSha256: state.allowed ? 'c'.repeat(64) : null,
+            dockerReady: true,
+            parts: [{ name: 'recipe-web', build: true, test: true }],
+            runs: state.runs,
+          },
+        });
+      }
       if (path === '') return route.fulfill({ json: state.imported ? [saved] : [] });
       if (path.endsWith('/file'))
         return route.fulfill({
@@ -308,5 +358,74 @@ test('a project without imported code has no code guide in its menu', async () =
     await page.getByRole('button', { name: 'Overview', exact: true }).waitFor();
     await page.getByRole('region', { name: 'Next step' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Code guide' }).count(), 0);
+  });
+});
+
+test('one approval builds and tests an allowed version, and the result says what failed', async () => {
+  await withPage(async (page, url, state) => {
+    state.imported = true;
+    state.allowed = true;
+    await page.goto(url + '#project=' + A + '&view=guide');
+    const runs = page.getByRole('region', { name: 'Build and test' });
+    await runs.getByRole('heading', { name: 'Build and test this version?' }).waitFor();
+    await runs.getByText('recipe-web: build and test').waitFor();
+    assert.equal(await runs.getByRole('button').count(), 1); // One clear click per approval.
+    await shot(page, '5-build-ask');
+
+    await runs.getByRole('button', { name: 'Build and test once in Docker' }).click();
+    await runs.getByText('Building recipe-web.').waitFor();
+    assert.deepEqual(state.posts, [
+      {
+        path: '/' + importId + '/runs',
+        body: {
+          sourceRevision: saved.sourceRevision,
+          sourceSha256: 'c'.repeat(64),
+          acceptContainerRun: true,
+        },
+      },
+    ]);
+    await shot(page, '6-build-running');
+
+    state.runs = [
+      ended('Recorded', 'Failed', null, [
+        runStep('Safety', 'Passed', { output: '62 attempts to get out were blocked.' }),
+        runStep('Download', 'Passed'),
+        runStep('Build', 'Passed'),
+        runStep('Test', 'Failed', {
+          passed: 9,
+          failed: 1,
+          skipped: 0,
+          output: 'Expected: 4 <img src=x onerror=alert(1)>',
+          failedTests: ['RecipeTests.Adds'],
+        }),
+      ]),
+    ];
+    await runs.getByRole('heading', { name: 'Some tests fail' }).waitFor();
+    await runs.getByText('1 of 10 tests failed.').waitFor();
+    await runs.getByText('RecipeTests.Adds').waitFor(); // The failed step is open already.
+    await runs.getByText('Expected: 4 <img').waitFor();
+    assert.equal(await runs.locator('img').count(), 0);
+    await runs.getByRole('button', { name: 'Build and test again' }).waitFor();
+    await shot(page, '7-build-result');
+
+    await page.setViewportSize({ width: 390, height: 800 });
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      true,
+    );
+    await runs.getByRole('button', { name: 'Build and test again' }).click();
+    await runs.getByRole('button', { name: 'Stop' }).click();
+    await runs.getByRole('heading', { name: 'The run was stopped' }).waitFor();
+    assert.match(state.posts.at(-1).path, /\/cancel$/);
+  });
+});
+
+test('a version that is not allowed has no button that starts it', async () => {
+  await withPage(async (page, url, state) => {
+    state.imported = true;
+    await page.goto(url + '#project=' + A + '&view=guide');
+    const runs = page.getByRole('region', { name: 'Build and test' });
+    await runs.getByText('This version is not allowed').waitFor();
+    assert.equal(await runs.getByRole('button').count(), 0);
   });
 });

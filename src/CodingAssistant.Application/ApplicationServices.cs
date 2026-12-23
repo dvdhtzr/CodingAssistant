@@ -108,6 +108,10 @@ public static class ApplicationServices
         services.AddSingleton<WebTestService>();
         services.AddSingleton<IJobHandler, WebTestListHandler>();
         services.AddSingleton<IJobHandler, WebTestRunHandler>();
+        services.AddSingleton<RepositoryRunService>();
+        services.AddSingleton<RepositoryCleanUp>();
+        services.AddSingleton<IJobHandler, RepositoryRunHandler>();
+        services.AddSingleton<IJobHandler, RepositoryCleanUpHandler>();
         services.AddSingleton<IssueVerificationService>();
         services.AddSingleton<BehavioralReviewService>();
         services.AddSingleton<BehavioralCoveragePreviewService>();

@@ -713,16 +713,19 @@ public sealed class FixtureArchiveDownloader : Application.Atlas.IGitHubArchiveD
         ("Sample-root/node_modules/dependency.js", "untrusted dependency"),
         ("Sample-root/Assets/image.png", "not source"));
 
+    /// <summary>What the next download returns.</summary>
+    public byte[] Served { get; set; } = Archive;
+
     public Task<byte[]> DownloadAsync(Domain.Atlas.GitHubCommit commit, CancellationToken cancellation)
     {
         Interlocked.Increment(ref _downloads);
         Last = commit;
         return Missing.ContainsKey(commit.Commit)
             ? Task.FromException<byte[]>(new DomainException(ErrorCode.AtlasRepositoryNotAccessible))
-            : Task.FromResult(Archive);
+            : Task.FromResult(Served);
     }
 
-    private static byte[] Build(params (string Name, string Content)[] entries)
+    public static byte[] Build(params (string Name, string Content)[] entries)
     {
         using var output = new MemoryStream();
         using (var zip = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))

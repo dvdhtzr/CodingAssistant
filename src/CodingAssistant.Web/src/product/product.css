@@ -2440,6 +2440,22 @@ summary:focus-visible,
   margin: 6px 0;
 }
 
+/* Building and testing a GitHub project in Docker. */
+.run-steps {
+  list-style: none;
+  padding-left: 0;
+}
+.run-steps > li {
+  margin-block: 6px;
+}
+.run-steps > li[data-status='Failed'] > details > summary,
+.run-steps > li[data-status='TimedOut'] > details > summary {
+  font-weight: 600;
+}
+.run-steps .source-code {
+  max-height: 340px;
+}
+
 /* Tests of a simple web page in Docker. */
 .web-tests section {
   margin-block: 1.25rem;

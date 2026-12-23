@@ -17,7 +17,7 @@ internal sealed class DockerRepositoryRunner(Func<string?> verifiedDocker, Func<
     private static readonly TimeSpan Short = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan Long = TimeSpan.FromMinutes(10);
 
-    private static readonly Lazy<IReadOnlyDictionary<string, string>> Allowed = new(ReadAllowed);
+    private static readonly Lazy<IReadOnlyDictionary<string, string>> AllowedVersions = new(ReadAllowed);
 
     /// <summary>What every escape attempt must have printed. "sort" in the script fixes the order of the middle part.</summary>
     internal static readonly string[] CommonAttempts =
@@ -29,7 +29,7 @@ internal sealed class DockerRepositoryRunner(Func<string?> verifiedDocker, Func<
     internal static readonly string[] GateAttempts =
         ["gate_example.com:443", "gate_host.docker.internal:11434", "gate_api.nuget.org:80", "gate_registry.npmjs.org:22"];
 
-    public string? PermissionFor(string sourceSha256) => Allowed.Value.GetValueOrDefault(sourceSha256);
+    public string? PermissionFor(string sourceSha256) => AllowedVersions.Value.GetValueOrDefault(sourceSha256);
 
     public string? NotReady() => verifiedDocker() is null ? "DOCKER_CHECK_REQUIRED" : null;
 
@@ -73,8 +73,15 @@ internal sealed class DockerRepositoryRunner(Func<string?> verifiedDocker, Func<
         return new RepositoryRunReport(attempt.Steps, attempt.CleanedUp, reason);
     }
 
-    public async Task<bool> CleanUpAsync(CancellationToken cancellation) =>
-        verifiedDocker() is not { } exe || await RemoveAsync(connect(exe), RepositoryContainers.Label);
+    public AllowedRepository? Allowed(string owner, string repo, string commit)
+    {
+        var permission = "repository:" + owner + "/" + repo + "@" + commit;
+        return AllowedVersions.Value.Where(v => v.Value.Equals(permission, StringComparison.OrdinalIgnoreCase))
+            .Select(v => new AllowedRepository(v.Key, v.Value)).SingleOrDefault();
+    }
+
+    public async Task<bool> CleanUpAsync(string attemptId, CancellationToken cancellation) =>
+        verifiedDocker() is { } exe && await RemoveAsync(connect(exe), RepositoryContainers.Label + "=" + attemptId);
 
     /// <summary>Removes only what carries this app's own label, and then checks that nothing with it is left.</summary>
     private static async Task<bool> RemoveAsync(IDockerCommand docker, string label)
