@@ -1,6 +1,6 @@
 # AEI architecture contract and capability mapping — working v1.0
 
-Status: owner-authorized architecture direction on 2026-12-15, following approval of the benchmark charter and preliminary capability mapping; AEI-0 remains pending final accepted baseline. This is a design constraint document, not an authorization amendment, implementation, testing or final AEI-0 acceptance. [AEI_ROADMAP.md](AEI_ROADMAP.md), existing AGENTS.md, architecture decisions, owner approvals, execution/security gates and milestone ordering remain authoritative. [AEI_BENCHMARK_CHARTER.md](AEI_BENCHMARK_CHARTER.md) defines measurement.
+Status: owner-authorized architecture direction on 2026-12-15, following approval of the benchmark charter and preliminary capability mapping; AEI-0 was closed on 2026-12-23, see [AEI_PROGRESS.md](AEI_PROGRESS.md). This is a design constraint document, not an authorization amendment, implementation, testing or final AEI-0 acceptance. [AEI_ROADMAP.md](AEI_ROADMAP.md), existing AGENTS.md, architecture decisions, owner approvals, execution/security gates and milestone ordering remain authoritative. [AEI_BENCHMARK_CHARTER.md](AEI_BENCHMARK_CHARTER.md) defines measurement.
 
 ## Verified scope of this inventory
 
