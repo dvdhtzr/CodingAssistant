@@ -134,7 +134,7 @@ public sealed class ProjectGuideTests
         typeof(ProjectGuide).GetProperty(nameof(ProjectGuide.SectionsJson))!.SetValue(guide,
             "[" + string.Join(',', Part(0, "Keeps orders."), Part(1, "One class."), Part(2, "To change it."), Part(3, "A wrong warning."), Part(4, "Is it used?")) + "]");
 
-        var text = GuideDocument.Markdown(import, ProjectFactCollector.Collect([Order]), guide);
+        var text = GuideDocument.Markdown(import, ProjectFactCollector.Collect([Order]), RunPlanner.Read([Order]), guide);
 
         Assert.Equal(Enum.GetValues<GuideSectionKind>(), guide.Sections.Select(s => s.Kind));
         Assert.Contains("## Open questions\n\n- Is it used?", text, StringComparison.Ordinal);
@@ -148,7 +148,7 @@ public sealed class ProjectGuideTests
         var guide = ProjectGuide.Start(import, "local:9b", null, Now);
         guide.Save(Check(new GuideStatement("See ![x](https://evil.example/a.png) <script>alert(1)</script> www.evil.example", Order.Path, 2, 4)), Now);
 
-        var text = GuideDocument.Markdown(import, ProjectFactCollector.Collect([Order]), guide);
+        var text = GuideDocument.Markdown(import, ProjectFactCollector.Collect([Order]), RunPlanner.Read([Order]), guide);
 
         Assert.Contains("Not built or run", text, StringComparison.Ordinal);
         Assert.Contains("This guide is not complete", text, StringComparison.Ordinal);

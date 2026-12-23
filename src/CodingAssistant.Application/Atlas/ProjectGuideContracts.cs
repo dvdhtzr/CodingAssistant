@@ -9,8 +9,10 @@ public sealed record StartProjectGuideRequest(string? SourceRevision);
 /// <summary>Payload of the durable guide job.</summary>
 public sealed record ProjectGuideJob(string ProjectId, string GuideId);
 
-/// <summary>Everything the guide page shows about one import: the import, its facts, what was left out, and the latest guide.</summary>
-public sealed record ProjectGuidePage(AtlasImport Import, ProjectFacts Facts, IReadOnlyList<string> Diagnostics, ProjectGuide? Guide);
+/// <summary>Everything the guide page shows about one import: the import, its facts, how it would run, what was left
+/// out, and the latest guide.</summary>
+public sealed record ProjectGuidePage(AtlasImport Import, ProjectFacts Facts, RunPlan Run, IReadOnlyList<string> Diagnostics,
+    ProjectGuide? Guide);
 
 /// <summary>What the model sees for one part of the guide. All of it except the kind is untrusted imported data.</summary>
 public sealed record GuideSectionRequest(ProjectId ProjectId, string Model, string? ModelDigest, string ReferenceId,

@@ -379,7 +379,7 @@ export const advancedOperations = [
     status: '200',
     pathParams: ['projectId', 'importId'],
     query: [],
-    responseFields: ['import', 'facts', 'leftOut', 'sectionCount', 'guide'],
+    responseFields: ['import', 'facts', 'run', 'leftOut', 'sectionCount', 'guide'],
   },
   {
     id: 'V9StartProjectGuide',
@@ -388,7 +388,7 @@ export const advancedOperations = [
     status: '200',
     pathParams: ['projectId', 'importId'],
     query: [],
-    responseFields: ['import', 'facts', 'leftOut', 'sectionCount', 'guide'],
+    responseFields: ['import', 'facts', 'run', 'leftOut', 'sectionCount', 'guide'],
     requestFields: ['sourceRevision'],
   },
   {
@@ -398,7 +398,7 @@ export const advancedOperations = [
     status: '200',
     pathParams: ['projectId', 'importId', 'guideId'],
     query: [],
-    responseFields: ['import', 'facts', 'leftOut', 'sectionCount', 'guide'],
+    responseFields: ['import', 'facts', 'run', 'leftOut', 'sectionCount', 'guide'],
   },
   {
     id: 'V9WebTests',

@@ -20,7 +20,7 @@ public sealed class ProjectGuideService(AtlasImportService imports, IAtlasImport
 
     private const int MaxCachedImports = 8;
 
-    private sealed record ImportFacts(ProjectFacts Facts, IReadOnlyList<string> Diagnostics);
+    private sealed record ImportFacts(ProjectFacts Facts, RunPlan Run, IReadOnlyList<string> Diagnostics);
 
     // An import never changes, so its facts are read once per process. Access is always checked before this is used.
     private readonly ConcurrentDictionary<string, ImportFacts> _facts = new(StringComparer.Ordinal);
@@ -29,7 +29,8 @@ public sealed class ProjectGuideService(AtlasImportService imports, IAtlasImport
     {
         var import = await imports.GetAsync(projectId, importId, cancellation);
         var known = await FactsAsync(import, cancellation);
-        return new ProjectGuidePage(import, known.Facts, known.Diagnostics, await guides.LatestAsync(projectId, importId, cancellation));
+        return new ProjectGuidePage(import, known.Facts, known.Run, known.Diagnostics,
+            await guides.LatestAsync(projectId, importId, cancellation));
     }
 
     /// <summary>Starts a guide, or returns the one already being written for this import. The model stays fixed for the whole guide.</summary>
@@ -100,7 +101,8 @@ public sealed class ProjectGuideService(AtlasImportService imports, IAtlasImport
         }
 
         var import = await imports.GetAsync(projectId, importId, cancellation);
-        return GuideDocument.Markdown(import, (await FactsAsync(import, cancellation)).Facts, guide);
+        var known = await FactsAsync(import, cancellation);
+        return GuideDocument.Markdown(import, known.Facts, known.Run, guide);
     }
 
     public Task<int> RecoverAsync(CancellationToken cancellation) => guides.InterruptRunningAsync(clock.GetUtcNow(), cancellation);
@@ -119,8 +121,8 @@ public sealed class ProjectGuideService(AtlasImportService imports, IAtlasImport
             return known;
         }
 
-        var read = new ImportFacts(ProjectFactCollector.Collect(await files.FilesAsync(import.ProjectId, import.Id, cancellation)),
-            Diagnostics(import.GraphJson));
+        var saved = await files.FilesAsync(import.ProjectId, import.Id, cancellation);
+        var read = new ImportFacts(ProjectFactCollector.Collect(saved), RunPlanner.Read(saved), Diagnostics(import.GraphJson));
         if (_facts.Count >= MaxCachedImports)
         {
             _facts.Clear();

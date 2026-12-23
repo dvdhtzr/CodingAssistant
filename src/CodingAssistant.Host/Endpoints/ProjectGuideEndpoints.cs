@@ -24,7 +24,13 @@ public static class ProjectGuideEndpoints
     public sealed record V9ProjectGuide(string Id, string Status, string? ErrorCode, string? JobId, string Model, string CreatedUtc,
         string UpdatedUtc, IReadOnlyList<V9GuideSection> Sections);
 
-    public sealed record V9ProjectGuidePage(AtlasImportedRepository Import, ProjectFacts Facts, IReadOnlyList<string> LeftOut,
+    public sealed record V9RunPart(string Name, string Role, string Tool, int Packages, string? Build, string? Test, string? Start,
+        int? Port, IReadOnlyList<RunNote> Notes, string Path, int Line);
+
+    /// <summary>How the project would be built, tested and started, read from its text. Nothing was run.</summary>
+    public sealed record V9RunPlan(string Outlook, int TotalParts, IReadOnlyList<V9RunPart> Parts, IReadOnlyList<RunNote> Notes);
+
+    public sealed record V9ProjectGuidePage(AtlasImportedRepository Import, ProjectFacts Facts, V9RunPlan Run, IReadOnlyList<string> LeftOut,
         int SectionCount, V9ProjectGuide? Guide);
 
     public static RouteGroupBuilder MapProjectGuideEndpoints(this RouteGroupBuilder api)
@@ -70,7 +76,11 @@ public static class ProjectGuideEndpoints
     }
 
     private static V9ProjectGuidePage View(ProjectGuidePage page) => new(AtlasImportEndpoints.View(page.Import), page.Facts,
-        page.Diagnostics, Enum.GetValues<GuideSectionKind>().Length, page.Guide is { } g ? View(g) : null);
+        View(page.Run), page.Diagnostics, Enum.GetValues<GuideSectionKind>().Length, page.Guide is { } g ? View(g) : null);
+
+    private static V9RunPlan View(RunPlan plan) => new(plan.Outlook.ToString(), plan.TotalParts,
+        [.. plan.Parts.Select(p => new V9RunPart(p.Name, p.Role.ToString(), p.Tool, p.Packages, p.Build, p.Test, p.Start, p.Port, p.Notes,
+            p.Path, p.Line))], plan.Notes);
 
     private static V9ProjectGuide View(ProjectGuide g) => new(g.Id, g.Status.ToString(), g.ErrorCode, g.JobId?.Value, g.Model,
         g.CreatedUtc.UtcDateTime.ToString("O"), g.UpdatedUtc.UtcDateTime.ToString("O"),

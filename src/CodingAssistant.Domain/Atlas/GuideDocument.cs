@@ -8,7 +8,7 @@ public static class GuideDocument
 {
     private const int MaxListed = 40;
 
-    public static string Markdown(AtlasImport import, ProjectFacts facts, ProjectGuide guide)
+    public static string Markdown(AtlasImport import, ProjectFacts facts, RunPlan run, ProjectGuide guide)
     {
         var text = new StringBuilder();
         text.Append("# Guide to ").Append(Escape(import.Owner + "/" + import.Repo)).Append("\n\n")
@@ -30,6 +30,7 @@ public static class GuideDocument
             Section(text, section);
         }
 
+        Run(text, run);
         text.Append("\n## Facts read without a model\n\n");
         foreach (var language in facts.Languages)
         {
@@ -62,6 +63,38 @@ public static class GuideDocument
         if (section.LeftOut > 0)
         {
             text.Append("\nLeft out because the file or lines did not check out: ").Append(Number(section.LeftOut)).Append(".\n");
+        }
+    }
+
+    private static void Run(StringBuilder text, RunPlan run)
+    {
+        if (run.TotalParts == 0)
+        {
+            return;
+        }
+
+        text.Append("\n## How it would run\n\nRead from the files. Nothing was started, so this is an expectation.\n\n");
+        foreach (var part in run.Parts)
+        {
+            text.Append("- ").Append(Escape(part.Name)).Append(": ").Append(Escape(part.Tool)).Append(" (")
+                .Append(Place(part.Path, part.Line, part.Line)).Append(")\n");
+            foreach (var (label, command) in new[] { ("Build", part.Build), ("Test", part.Test), ("Start", part.Start) })
+            {
+                if (command is not null)
+                {
+                    text.Append("    - ").Append(label).Append(": ").Append(Escape(command)).Append('\n');
+                }
+            }
+
+            foreach (var note in part.Notes)
+            {
+                text.Append("    - ").Append(Escape(note.Text)).Append('\n');
+            }
+        }
+
+        foreach (var note in run.Notes)
+        {
+            text.Append("- ").Append(Escape(note.Text)).Append(" (").Append(Place(note.Path, note.Line, note.Line)).Append(")\n");
         }
     }
 

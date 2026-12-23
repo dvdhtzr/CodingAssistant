@@ -2419,6 +2419,27 @@ summary:focus-visible,
   overflow: auto;
 }
 
+.run-commands {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0;
+}
+.run-commands > div {
+  display: flex;
+  gap: 10px;
+}
+.run-commands dt {
+  flex: 0 0 48px;
+  color: var(--muted);
+}
+.run-commands dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.run-note p {
+  margin: 6px 0;
+}
+
 /* Tests of a simple web page in Docker. */
 .web-tests section {
   margin-block: 1.25rem;

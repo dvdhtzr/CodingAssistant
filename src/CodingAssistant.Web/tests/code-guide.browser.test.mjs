@@ -36,6 +36,53 @@ const facts = {
   automation: list(),
   documents: list(at('README.md', 'Document', 'README.md', 1)),
 };
+const runPlan = {
+  outlook: 'Partly',
+  totalParts: 2,
+  parts: [
+    {
+      name: 'recipe-web',
+      role: 'Web',
+      tool: 'Node.js',
+      packages: 3,
+      build: 'npm run build',
+      test: null,
+      start: 'npm run dev',
+      port: 5173,
+      notes: [],
+      path: 'web/package.json',
+      line: 1,
+    },
+    {
+      name: 'recipe-box',
+      role: 'Program',
+      tool: 'Python',
+      packages: 0,
+      build: null,
+      test: null,
+      start: null,
+      port: null,
+      notes: [
+        {
+          stops: true,
+          text: "The app can't run Python projects yet.",
+          path: 'pyproject.toml',
+          line: 1,
+        },
+      ],
+      path: 'pyproject.toml',
+      line: 1,
+    },
+  ],
+  notes: [
+    {
+      stops: false,
+      text: 'It mentions Ollama, a separate program.',
+      path: 'app.py',
+      line: 2,
+    },
+  ],
+};
 const say = (text, path, startLine, endLine) => ({ text, path, startLine, endLine });
 const parts = [
   [
@@ -106,6 +153,7 @@ async function withPage(run) {
       const view = () => ({
         import: saved,
         facts,
+        run: runPlan,
         leftOut: ['EXCLUDED_UNSUPPORTED_FILE_TYPE:3'],
         sectionCount: 4,
         guide: state.guide,
@@ -173,6 +221,10 @@ test('a pasted commit becomes a project, its facts, and a guide to download', as
     await page.getByText(sha).waitFor();
     await page.getByText('Dependencies').click();
     await page.getByText('pyproject.toml, line 7').waitFor();
+    const runs = page.getByRole('region', { name: 'How it would run' });
+    await runs.getByText('3 packages to download').waitFor();
+    await runs.getByText("The app can't run Python projects yet.").waitFor();
+    assert.equal(await runs.getByRole('button').count(), 0); // It only describes; nothing starts here.
     await shot(page, '2-facts');
 
     await next.getByRole('button', { name: 'Write the guide' }).click();

@@ -8,12 +8,16 @@ import { LeftOut, readImports } from './PublicAtlasImports';
 import {
   guidePage,
   guideSteps,
+  outlookWords,
   placeWords,
   reasonWords,
+  roleWords,
   writing,
   type FactList,
   type GuidePage,
   type GuideSection,
+  type RunNote,
+  type RunPlan,
 } from './guideModel';
 
 const never = async () => [];
@@ -202,6 +206,7 @@ function Guide({
           </p>
         </section>
       )}
+      <HowItRuns run={page.run} importId={importId} />
       <Facts page={page} importId={importId} />
     </>
   );
@@ -357,6 +362,81 @@ function SavedLines({
       </code>
     </pre>
   );
+}
+
+function HowItRuns({ run, importId }: { run: RunPlan; importId: string }) {
+  return (
+    <section className="guide-facts" aria-label="How it would run">
+      <h2>How it would run</h2>
+      <p>{outlookWords[run.outlook]}</p>
+      <p className="muted">
+        Read from the saved files, without a model. Nothing was built or started, so only a real run
+        can confirm it.
+      </p>
+      <ul className="run-parts">
+        {run.parts.map((p) => (
+          <li key={p.path}>
+            <strong>{p.name}</strong>{' '}
+            <span className="muted">
+              {roleWords[p.role]} · {p.tool}
+              {p.packages > 0 &&
+                ` · ${p.packages} package${p.packages === 1 ? '' : 's'} to download`}
+              {p.port && ` · port ${p.port}`}
+            </span>
+            {(p.build || p.test || p.start) && (
+              <dl className="run-commands">
+                {(
+                  [
+                    ['Build', p.build],
+                    ['Test', p.test],
+                    ['Start', p.start],
+                  ] as const
+                ).map(
+                  ([name, value]) =>
+                    value && (
+                      <div key={name}>
+                        <dt>{name}</dt>
+                        <dd>
+                          <code>{value}</code>
+                        </dd>
+                      </div>
+                    ),
+                )}
+              </dl>
+            )}
+            <Notes notes={p.notes} importId={importId} />
+            <Place importId={importId} path={p.path} start={p.line} end={p.line} />
+          </li>
+        ))}
+      </ul>
+      {run.totalParts > run.parts.length && (
+        <p className="muted">
+          Showing {run.parts.length} of {run.totalParts} parts.
+        </p>
+      )}
+      <Notes notes={run.notes} importId={importId} places />
+    </section>
+  );
+}
+
+function Notes({
+  notes,
+  importId,
+  places = false,
+}: {
+  notes: readonly RunNote[];
+  importId: string;
+  places?: boolean;
+}) {
+  return notes.map((n) => (
+    <div className="run-note" key={n.text}>
+      <p>
+        <strong>{n.stops ? 'Stops it: ' : 'Good to know: '}</strong>
+        {n.text}
+      </p>
+      {places && <Place importId={importId} path={n.path} start={n.line} end={n.line} />}
+    </div>
+  ));
 }
 
 function Facts({ page, importId }: { page: GuidePage; importId: string }) {

@@ -3,6 +3,60 @@ import { date, digest, flag, id, nullable, rows } from './engineeringModel.ts';
 import { safeInteger, validId } from './model.ts';
 import { importedPath, importedRepository, importRequest } from './importModel.ts';
 
+const roles = ['Web', 'Program', 'Tests', 'Library'] as const;
+const outlooks = ['NothingFound', 'NotYet', 'Partly', 'Possible'] as const;
+const runNote = (raw: unknown) => {
+  const n = record(raw);
+  return {
+    stops: flag(n.stops),
+    text: text(n.text, 400),
+    path: importedPath(n.path),
+    line: safeInteger(n.line, 1),
+  };
+};
+export type RunNote = ReturnType<typeof runNote>;
+const command = (raw: unknown) => nullable(raw ?? null, (c) => text(c, 400));
+function runPlan(raw: unknown) {
+  const r = record(raw),
+    outlook = outlooks.find((o) => o === r.outlook),
+    parts = rows(r.parts, 40, (value) => {
+      const p = record(value),
+        role = roles.find((x) => x === p.role);
+      if (!role) throw Error('Unknown part role');
+      return {
+        name: text(p.name, 200),
+        role,
+        tool: text(p.tool, 200),
+        packages: safeInteger(p.packages),
+        build: command(p.build),
+        test: command(p.test),
+        start: command(p.start),
+        port: nullable(p.port ?? null, (x) => safeInteger(x, 1)),
+        notes: rows(p.notes, 10, runNote),
+        path: importedPath(p.path),
+        line: safeInteger(p.line, 1),
+      };
+    }),
+    totalParts = safeInteger(r.totalParts);
+  if (!outlook || totalParts < parts.length) throw Error('Invalid run plan');
+  return { outlook, totalParts, parts, notes: rows(r.notes, 20, runNote) };
+}
+export type RunPlan = ReturnType<typeof runPlan>;
+export type RunPart = RunPlan['parts'][number];
+
+export const roleWords: Readonly<Record<RunPart['role'], string>> = {
+  Web: 'Opens in a browser',
+  Program: 'Program',
+  Tests: 'Tests',
+  Library: 'Used by the other parts',
+};
+export const outlookWords: Readonly<Record<RunPlan['outlook'], string>> = {
+  Possible: 'Nothing was found that would stop this project from running in Docker.',
+  Partly: 'Some parts could run in Docker, others not yet.',
+  NotYet: 'This project can’t run in Docker yet. The reasons are below.',
+  NothingFound: 'The app found no part that can be started or tested.',
+};
+
 /** What the owner pasted. `commitSha` is null when the address names a project but no exact commit. */
 export function githubAddress(pasted: string) {
   const match =
@@ -99,6 +153,7 @@ export function guidePage(raw: unknown, project: string, importId: string) {
       automation: factList(facts.automation),
       documents: factList(facts.documents),
     },
+    run: runPlan(p.run),
     leftOut: rows(p.leftOut, 100, (d) => text(d, 400)),
     guide: nullable(p.guide, (value) => {
       const g = record(value),
