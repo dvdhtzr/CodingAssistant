@@ -417,7 +417,8 @@ Claude compared the files by reading them; nothing was run. `index.html` is byte
 - The repair also corrected three reversed checks (now lines 109, 117 and 127), which no finding had named. Before, a
   correctly rejected input was reported as a failed test.
 - The new `calculateSplit` copies the cents defect of `index.html`: line 85 does not round to whole cents.
-- The page never reaches "All tests passed", because of line 147.
+- The page never reaches "All tests passed", because of line 147. (Found after round 2: line 134 also prevents it,
+  and comes first. See "Round 2".)
 
 **The new Lead review:** 2 findings are real, 1 is real but badly explained, 1 is debatable and 7 are wrong.
 
@@ -442,6 +443,52 @@ acceptance criterion of the approved plan names it.
 Rounds 2 and 3 were then clicked through on throwaway copies with scripted model replies. That does not count for part 2.
 Two more observations: the "different approach" that the page promises after a round without progress is only a label, no
 model is told about it; and the owner's reasons are saved but not sent to the repair model.
+
+#### Round 2 on 07c92646, run by the owner
+
+All times are UTC on 2026-12-23.
+
+- dave chose "Fix it" for findings 3, 8 and 11 and "Not a problem" for the other 8.
+- 17:50:10 to 17:54:01: the approved repair of `index.html` and `tests.html` ran, with one accepted answer.
+- 17:56:32 to 17:56:53: the recheck ran, with two accepted answers. One more model call was stopped and repeated. The page said
+  "1 of 11 findings is still open after it".
+
+Claude compared the files by reading them; no generated code was run. Three lines changed.
+
+| # | Recheck | What the source shows |
+|---|---|---|
+| 3 | Addressed | Fixed: `index.html` line 132 now rounds to whole cents |
+| 8 | Not addressed | Not fixed: `tests.html` still has no `aria-live` element |
+| 11 | Addressed | Fixed: line 147 now asks for at least one element instead of exactly 3 |
+
+- The recheck was right about all three.
+- The repair also rounded the cents on line 85 of `tests.html`, which no finding had asked for. That is correct.
+- By recalculating the formula: every bill from $0.01 to $1,000.00 becomes the right number of cents, and in about 6 million
+  combinations the shares always add up to the total. In 289 of them the tip on line 136 differs by one cent from the exact
+  result, for example 64.6% of $2.50.
+- Still wrong in `index.html`: line 156 prints a position instead of the number of people. It also leaves out the "$" sign.
+- `tests.html` still cannot reach "All tests passed", for two reasons. Line 134 enters 105 dollars but expects shares of 53
+  and 52 cents; the right input is 1.05. After that, line 147 fails because the element is missing. Claude had missed
+  line 134 in the comparison after round 1. No review has reported it.
+
+**QA review of the repaired source: FINISHED**, from 18:06:15 to 18:07:55 UTC, after three model calls. The first answer
+for `index.html` was rejected because a quote was not in the file (`QA_PRIMARY_EVIDENCE`). It has 7 findings. 1 is real, 1 is
+real but useless, 1 is debatable and 4 are wrong.
+
+| # | Severity | Place | Claim | Verdict |
+|---|---|---|---|---|
+| 1 | Critical | `index.html` 109 | `1e3` is accepted | Wrong: the pattern rejects it |
+| 2 | Major | `index.html` 132 | The tip is not calculated in whole numbers | Real only for the rare cent on line 136. It quotes line 132, which is now right, and its remedy is the code that is already there |
+| 3 | Major | `index.html` 111 | 2.5 people may pass | Wrong: the finding itself says that the pattern rejects it |
+| 4 | Minor | `index.html` 72 | Errors should be linked with `aria-describedby` | Debatable: not required by the specification. Its second claim, stale results, is wrong: line 103 clears them |
+| 5 | Critical | `tests.html` 47 | The app's screen is missing | Wrong: this is the test page |
+| 6 | Critical | `tests.html` 53 | No `aria-live` element | Real for the test page's own check; the same as finding 8 of round 2 |
+| 7 | Critical | `tests.html` 89 | The calculation is not part of the app | Wrong: the app is `index.html` |
+
+It did not report line 156 of `index.html` or line 134 of `tests.html`. No finding of this list is decided.
+
+Round 3 was clicked through on a throwaway copy with scripted model replies, starting from this state. That does not count for
+part 2.
 
 Before this trial, milestone B's repair loop had only ever run against scripted model replies. If the reviews
 find no defect, plant one, as the checklist directs: a part 2 that never triggers an escalation leaves the
