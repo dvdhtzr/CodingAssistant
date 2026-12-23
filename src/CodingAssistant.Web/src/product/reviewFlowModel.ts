@@ -97,6 +97,9 @@ export type FindingRow = {
   recommendation: string;
   decision: { classification: string; rationale: string } | null;
 };
+/** The first sentence, for a heading. The full text must stand near it. */
+export const firstSentence = (text: string) =>
+  /^.{20,}?[.!?](?=\s+["'`(]?[A-Z])/s.exec(text)?.[0] ?? text;
 export const findingKey = (f: { path: string; index: number }) => f.path + ':' + f.index;
 /** The findings of one review, with what the owner already saved about them. */
 export function findingRows(review: Review | null, plan: Proposal | null): FindingRow[] {

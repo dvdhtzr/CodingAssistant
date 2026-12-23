@@ -616,7 +616,13 @@ export function Quality({
       ? [
           {
             label: `Decide on the ${reviewName(kind)} findings`,
-            note: left + (left === 1 ? ' finding has' : ' findings have') + ' no decision yet.',
+            note:
+              left +
+              (left === 1 ? ' finding has' : ' findings have') +
+              ' no decision yet.' +
+              (panel === 'repair'
+                ? ' After a repair, both reviews start again on the new code.'
+                : ''),
             run: () => setOpen({ source, panel: 'decide', kind }),
           },
         ]
@@ -644,7 +650,13 @@ export function Quality({
     note: 'Opens the details below.',
     run: () => reveal('journey-reviews'),
   };
-  const back: Option[] = chosen
+  // After saving, the page may already show the step that the saved state asks for.
+  const elsewhere =
+    !!chosen &&
+    (panel !== step.target ||
+      (panel === 'decide' && decideKind !== firstUndecided(reviews, usable)) ||
+      (panel === 'repair' && !!repairPlan && repairPlan.id !== proposal.value?.id));
+  const back: Option[] = elsewhere
     ? [{ label: 'Go back', note: 'To: ' + step.title, run: () => setOpen(null) }]
     : [];
   const reviewOptions = (['lead', 'qa'] as const)
@@ -659,7 +671,20 @@ export function Quality({
   let options: Option[] = [];
   if (coordinationOwned) options = [];
   else if (panel === 'lead' || panel === 'qa')
-    options = [...decideOptions, ...repairOptions, ...reviewOptions];
+    options = [
+      ...decideOptions,
+      ...repairOptions,
+      ...reviewOptions,
+      ...(shownJourney.round
+        ? [
+            {
+              ...repairDetails,
+              label: 'See what the check found',
+              note: 'Opens the result of the last round below.',
+            },
+          ]
+        : []),
+    ];
   else if (panel === 'decide' || panel === 'repair')
     options = [
       ...back,
@@ -716,6 +741,23 @@ export function Quality({
               body: 'It reads both reviews and tells you what it would do next. This is optional.',
             };
   const decideReview = reviews[decideKind];
+  const adviceNote = !coordinationOwned &&
+    advice.value &&
+    (advice.value.running || ['decide', 'repair', 'recovery'].includes(panel ?? '')) && (
+      <AdviceNote
+        advice={advice.value}
+        policy={policy.value}
+        disabled={disabled || policy.loading}
+        onWithdraw={() => {
+          const shown = policy.value;
+          if (shown)
+            void action.run(
+              (s) => withdrawPermission(action.client, action.projectId, s, shown),
+              readback,
+            );
+        }}
+      />
+    );
   return (
     <section className="quality">
       <div className="section-heading">
@@ -735,29 +777,13 @@ export function Quality({
       )}
       <section className="quality-next" id="journey-quality" tabIndex={-1} aria-label="Next step">
         <div>
-          <p className="eyebrow">{chosen ? 'Your choice' : 'Next step'}</p>
+          <p className="eyebrow">{elsewhere ? 'Your choice' : 'Next step'}</p>
           <h3>{heading.title}</h3>
           <p>{heading.body}</p>
           {coordinationOwned && (
             <p className="muted">An approved coordination controls the reviews and repairs.</p>
           )}
-          {!coordinationOwned &&
-            advice.value &&
-            ['decide', 'repair', 'recovery'].includes(panel ?? '') && (
-              <AdviceNote
-                advice={advice.value}
-                policy={policy.value}
-                disabled={disabled || policy.loading}
-                onWithdraw={() => {
-                  const shown = policy.value;
-                  if (shown)
-                    void action.run(
-                      (s) => withdrawPermission(action.client, action.projectId, s, shown),
-                      readback,
-                    );
-                }}
-              />
-            )}
+          {panel !== 'repair' && adviceNote}
           {!coordinationOwned && (panel === 'lead' || panel === 'qa' || lookAgain) && (
             <button
               className="primary"
@@ -813,6 +839,7 @@ export function Quality({
             ) : (
               <p role="status">Reading your saved decisions.</p>
             ))}
+          {panel === 'repair' && adviceNote}
           {!coordinationOwned && panel === 'check' && (
             <button
               className="primary"

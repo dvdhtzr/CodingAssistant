@@ -378,10 +378,16 @@ export async function readAdvice(c: ProductClient, p: string, s: AbortSignal, ru
   ]);
   const last = decisionList(decisions, open).at(-1);
   if (!last) return null;
+  // Closing a session, as a restart does, raises its revision. The answer keeps the one it was given
+  // in, and everything else it is bound to must still match.
+  const answeredIn =
+    open.state !== 'AwaitingDecision' && last.sessionRevision < open.revision
+      ? { ...open, revision: last.sessionRevision }
+      : open;
   return {
     running: ['Queued', 'Admitted', 'Running'].includes(last.jobState),
     state: last.jobState,
     errorCode: last.errorCode,
-    message: decisionMessage(last, open, decisionMessages(messages, open)) ?? null,
+    message: decisionMessage(last, answeredIn, decisionMessages(messages, answeredIn)) ?? null,
   };
 }

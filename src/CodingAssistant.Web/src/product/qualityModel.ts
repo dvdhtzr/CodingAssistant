@@ -414,6 +414,18 @@ export function qualityStep(
     return { title: 'Reading saved state', body: journey.reason, target: null };
   if (journey.action === 'refresh')
     return { title: 'Refresh the saved state', body: journey.reason, target: 'refresh' };
+  if (journey.stage === 'recovery' && ['running', 'queued'].includes(journey.status))
+    return journey.role === 'Software Engineer'
+      ? {
+          title: 'The repair is running',
+          body: 'The Software Engineer is rewriting the files you approved. This can take several minutes. This page updates by itself.',
+          target: null,
+        }
+      : {
+          title: 'The check is running',
+          body: 'A separate check is reading the repaired code. It changes nothing. This page updates by itself.',
+          target: null,
+        };
   if (journey.status === 'running' || journey.status === 'queued')
     return {
       title:

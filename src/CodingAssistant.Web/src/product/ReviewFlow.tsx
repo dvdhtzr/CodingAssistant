@@ -12,6 +12,7 @@ import {
   draftStatus,
   findingKey,
   findingRows,
+  firstSentence,
   flowSteps,
   planKind,
   questionOperations,
@@ -83,12 +84,13 @@ export function DecidePanel({
         const pick = picks[f.key];
         return (
           <article className="flow-finding" key={f.key} aria-label={f.title}>
-            <h4>{f.title}</h4>
+            <h4>{firstSentence(f.title)}</h4>
             <p className="muted">
               {f.severity} · {f.where}
             </p>
             <details>
               <summary>What the reviewer saw and suggests</summary>
+              {firstSentence(f.title) !== f.title && <p>{f.title}</p>}
               <pre className="saved-text">{f.evidence}</pre>
               <p>{f.recommendation}</p>
             </details>
@@ -179,7 +181,7 @@ export function RepairPanel({
       </p>
       <ul>
         {fixes.map((f) => (
-          <li key={findingKey(f)}>{f.requirement}</li>
+          <li key={findingKey(f)}>{firstSentence(f.requirement)}</li>
         ))}
       </ul>
       {plan.candidatePaths.length > 3 && (

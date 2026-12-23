@@ -158,7 +158,8 @@ test('one click allows and asks the Technical Lead, and nothing more', async () 
     const writes = [];
     let policy = null,
       session = null,
-      asked = false;
+      asked = false,
+      working = false;
     const binding = {
       projectId: { value: A },
       runId,
@@ -176,9 +177,9 @@ test('one click allows and asks the Technical Lead, and nothing more', async () 
       sessionRevision: 1,
       assignmentSequence: 4,
       requestId: '6'.repeat(32),
-      jobState: 'Succeeded',
-      messageSequence: 1,
-      outcome: 'DecisionCommitted',
+      jobState: working ? 'Running' : 'Succeeded',
+      messageSequence: working ? null : 1,
+      outcome: working ? 'Running' : 'DecisionCommitted',
       reviewDispatchState: 'NotRequested',
       reviewId: null,
       errorCode: null,
@@ -320,5 +321,15 @@ test('one click allows and asks the Technical Lead, and nothing more', async () 
     assert.equal(writes[1].body.confirmation, 'APPROVE ' + hash('e'));
     assert.equal(writes[2].body.confirmation, 'START ' + hash('f'));
     assert.equal(writes[3].body.assignmentSequence, 4);
+    // While the Technical Lead works, the page says so.
+    working = true;
+    await page.reload();
+    await advice.getByText('The Technical Lead is reading the reviews.').waitFor();
+    working = false;
+    // A restart closes the session and raises its revision. The saved answer stays readable.
+    session = { ...session, state: 'Interrupted', revision: 2, current: false };
+    await page.reload();
+    await next.getByRole('heading', { name: 'Which findings should be fixed?' }).waitFor();
+    await advice.getByText('Fix the shown amount first.').waitFor();
   });
 });

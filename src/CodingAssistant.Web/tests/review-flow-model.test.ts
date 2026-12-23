@@ -9,6 +9,7 @@ import {
   draftStatus,
   exactQuestionPolicy,
   findingRows,
+  firstSentence,
   firstUndecided,
   flowStage,
   flowSteps,
@@ -92,6 +93,18 @@ test('a draft can be saved only when every open finding has an answer and a reas
   assert.deepEqual(good, { total: 2, decided: 2, problem: null, complete: true });
   // A list saved for another review says nothing about this one.
   assert.equal(findingRows(review('one', ['Major']), list('two', 1, [0]))[0].decision, null);
+});
+
+test('a long finding is headed by its first sentence', () => {
+  assert.equal(
+    firstSentence('The amount shown is wrong. A second sentence.'),
+    'The amount shown is wrong.',
+  );
+  assert.equal(
+    firstSentence('The regex `/^1.5$/` lets 1.5 pass. It should not.'),
+    'The regex `/^1.5$/` lets 1.5 pass.',
+  );
+  assert.equal(firstSentence('No full stop here'), 'No full stop here');
 });
 
 test('the list with the most to decide comes first', () => {
