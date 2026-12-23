@@ -22,6 +22,9 @@ internal static class OllamaErrorReply
         "unable to load model",
         "llama runner process has terminated",
         "error loading model",
+        // The model process ended before it could answer, seen when little memory was free.
+        "llama-server process no longer running",
+        "CUDA error: shared object initialization failed",
     ];
 
     /// <summary>
