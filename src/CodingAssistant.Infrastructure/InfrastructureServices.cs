@@ -18,6 +18,7 @@ using CodingAssistant.Application.Review;
 using CodingAssistant.Application.Skills;
 using CodingAssistant.Infrastructure.Capabilities;
 using CodingAssistant.Infrastructure.Execution;
+using CodingAssistant.Infrastructure.Execution.Repositories;
 using CodingAssistant.Infrastructure.GitHub;
 using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
@@ -101,7 +102,11 @@ public static class InfrastructureServices
         services.AddSingleton<IWebTestStore>(provider => provider.GetRequiredService<EfWebTestStore>());
         services.AddSingleton<IWebTestResults>(provider => provider.GetRequiredService<EfWebTestStore>());
         services.TryAddSingleton(WebTestRunnerOptions.Default);
-        services.AddSingleton<IWebTestRunner, DockerWebTestRunner>();
+        services.AddSingleton<DockerWebTestRunner>();
+        services.AddSingleton<IWebTestRunner>(provider => provider.GetRequiredService<DockerWebTestRunner>());
+        services.AddSingleton<IRepositoryArchiveReader, RepositoryArchiveReader>();
+        services.TryAddSingleton<IRepositoryRunner>(provider => new DockerRepositoryRunner(
+            provider.GetRequiredService<DockerWebTestRunner>().VerifiedDocker, exe => new DockerCommand(exe)));
         services.AddSingleton<IDeliveryEvidenceReader, EfDeliveryEvidenceReader>();
         services.AddSingleton<IRunReviewEvidenceReader, EfRunReviewEvidenceReader>();
         services.AddSingleton<IIssueVerificationStore, EfIssueVerificationStore>();

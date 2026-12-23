@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "samples": {
+    "working": "409c68e1fafff11c36d392d6c74d1472f1b3e0eb8bb44ade5182c730cc7b8154",
+    "broken": "3e6a843e948657ed9314bd1b1beed785ecf1ed3b95405c596388bf5780358121",
+    "escaping": "d821dafed2b94a3cba14a1e2254863dc36257477f0d3d96b89a4e9678cac904f"
+  },
+  "repositories": [
+    {
+      "repository": "dvdhtzr/LessonForge",
+      "commit": "dea240c1edb5cdda8642f1daf8a4dba5f8506e68",
+      "sourceSha256": "83d8de9bbc2a4ef55e3fd63df74b1ef64478c54efcc17a4ba8e7638354dbc87b"
+    }
+  ]
+}
