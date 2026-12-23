@@ -2451,3 +2451,39 @@ summary:focus-visible,
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* The guide to code opened from GitHub. */
+.code-guide {
+  display: grid;
+  gap: 20px;
+}
+.code-guide > * {
+  margin: 0;
+  min-width: 0;
+}
+.guide-commit .digest {
+  overflow-wrap: anywhere;
+}
+.guide-steps {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.guide-text {
+  max-width: 80ch;
+}
+.guide-text ul,
+.guide-facts ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guide-place > summary {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.guide-place .source-code {
+  max-height: 340px;
+  overflow: auto;
+}
