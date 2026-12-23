@@ -438,7 +438,7 @@ function PlanDetails({
         <p className="muted">No risks recorded.</p>
       )}
       <details>
-        <summary>Exact plan binding</summary>
+        <summary>Identifiers for this plan</summary>
         <p className="digest">Plan: {plan.planSha256}</p>
         <p className="digest">Specification: {plan.specificationSha256}</p>
         <p className="digest">Architecture: {plan.architectureSha256}</p>

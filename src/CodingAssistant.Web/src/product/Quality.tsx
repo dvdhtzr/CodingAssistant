@@ -204,14 +204,16 @@ function ScopeEvidence({ runId }: { runId: string }) {
             </article>
           ))}
           <article className="planning-card">
-            <h4>Exact verification scope</h4>
+            <h4>What the review covers</h4>
             <p>
               {q.value.scope.status} · {q.value.scope.verificationStatus}
             </p>
-            <p className="digest">Scope: {q.value.scope.scopeSha256 ?? 'Unavailable'}</p>
-            <p className="digest">Lineage: {q.value.scope.lineageSha256 ?? 'Unproven'}</p>
+            <p className="digest">Covered files: {q.value.scope.scopeSha256 ?? 'Unavailable'}</p>
             <p className="digest">
-              Review binding: {q.value.scope.reviewBindingSha256 ?? 'Unavailable'}
+              Source history: {q.value.scope.lineageSha256 ?? 'Not recorded'}
+            </p>
+            <p className="digest">
+              Link to the review: {q.value.scope.reviewBindingSha256 ?? 'Unavailable'}
             </p>
             <ul>
               {q.value.scope.blockers.map((b, i) => (
@@ -243,11 +245,11 @@ export function ReviewDetails({
         <>
           <p>
             {evidenceLabel(review.disposition.replace(/([a-z])([A-Z])/g, '$1 $2'))} ·{' '}
-            {current ? 'Exact current readback' : 'Historical or not bound to current source'}
+            {current ? 'For the source you have now' : 'For an older version of the source'}
           </p>
           <p className="muted">
-            Independent static assessment · {findingCount} findings · {review.criteria.length} QA
-            criteria · not runtime verification
+            {findingCount} finding{findingCount === 1 ? '' : 's'}
+            {review.criteria.length > 0 && ` · ${review.criteria.length} QA criteria`}
           </p>
         </>
       ) : review.state === 'Running' ? (
@@ -256,11 +258,6 @@ export function ReviewDetails({
         <p>
           {review.state === 'Failed' ? failureText(review.errorCode) : 'This review was stopped.'}{' '}
           There is no result for this source.
-        </p>
-      )}
-      {review.errorCode && (
-        <p className="muted">
-          Saved reason: <code>{review.errorCode}</code>
         </p>
       )}
       {(review.reports.length > 0 || review.criteria.length > 0) && (
@@ -316,15 +313,20 @@ export function ReviewDetails({
         </details>
       )}
       <details>
-        <summary>Exact review binding</summary>
+        <summary>Identifiers for this review</summary>
+        {review.errorCode && (
+          <p className="muted">
+            Saved reason: <code>{review.errorCode}</code>
+          </p>
+        )}
         <p className="digest">
           Review {review.id} · Run {review.runId}
         </p>
         <p className="digest">
-          Source {review.sourceSha256} · Lineage {review.lineageSha256}
+          Source {review.sourceSha256} · Source history {review.lineageSha256}
         </p>
         <p className="digest">
-          Binding {review.bindingSha256} · Model digest {review.modelDigest}
+          Link to the source {review.bindingSha256} · Model {review.modelDigest}
         </p>
       </details>
     </article>
@@ -471,7 +473,7 @@ export function Quality({
     <div className="confirmation">
       <p>
         {confirm.verb === 'start'
-          ? 'Request the configured independent reviewer for this exact source and lineage?'
+          ? 'Have the configured local reviewer read exactly this saved source?'
           : 'Stop this exact independent review?'}
       </p>
       <p className="digest">{confirm.binding}</p>
@@ -579,8 +581,8 @@ export function Quality({
                     </summary>
                     {!eligible && (
                       <p className="muted">
-                        Start is unavailable until the Host reports complete current source and
-                        exact lineage.
+                        A review can start once the saved source is complete and its history is
+                        recorded.
                       </p>
                     )}
                     {start(kind)}
@@ -619,72 +621,83 @@ export function Quality({
           </details>
         )}
       </section>
-      <details className="quality-fold" open={repairOpen}>
+      <details className="quality-fold quality-details" id="quality-details" tabIndex={-1}>
         <summary>
-          Repair <small>{repairOpen ? 'In use' : 'Only if the reviews find problems'}</small>
+          Details <small>Repair, evidence, saved source and tools</small>
         </summary>
-        <RepairWorkspace
-          journey={journey}
-          onBusy={onBusy}
-          run={run}
-          delivery={d}
-          lead={lead.value}
-          qa={qa.value}
-          onHistorical={setHistorical}
-        />
-      </details>
-      {delivery.value && (
-        <DeliveryPanel
-          evidence={delivery.value}
-          open={step.target === 'evidence'}
-          onHistorical={setHistorical}
-        />
-      )}
-      <section>
-        <h3>Source and tools</h3>
-        {run && (
+        <details className="quality-fold" open={repairOpen}>
+          <summary>
+            Repair <small>{repairOpen ? 'In use' : 'Only if the reviews find problems'}</small>
+          </summary>
+          <RepairWorkspace
+            journey={journey}
+            onBusy={onBusy}
+            run={run}
+            delivery={d}
+            lead={lead.value}
+            qa={qa.value}
+            onHistorical={setHistorical}
+          />
+        </details>
+        {delivery.value && (
+          <DeliveryPanel
+            evidence={delivery.value}
+            open={step.target === 'evidence'}
+            onHistorical={setHistorical}
+          />
+        )}
+        <section>
+          <h3>Source and tools</h3>
+          {run && (
+            <>
+              <details className="quality-fold" id="quality-source" tabIndex={-1}>
+                <summary>Inspect saved source and ZIP export</summary>
+                <SourceFiles key={run.run.id} run={run} onBusy={onBusy} />
+              </details>
+              <details
+                className="quality-fold"
+                onToggle={(e) => setScopeOpen(e.currentTarget.open)}
+              >
+                <summary>Read source readiness and verification scope</summary>
+                {scopeOpen && <ScopeEvidence key={run.run.id} runId={run.run.id} />}
+              </details>
+              <details
+                className="quality-fold"
+                onToggle={(e) => setAtlasOpen(e.currentTarget.open)}
+              >
+                <summary>Explore Code Atlas and retained graph checkpoints</summary>
+                {atlasOpen && <AtlasWorkspace key={run.run.id} run={run} />}
+              </details>
+            </>
+          )}
+          <details className="quality-fold" onToggle={(e) => setImportsOpen(e.currentTarget.open)}>
+            <summary>Import or compare a public GitHub commit</summary>
+            {importsOpen && <PublicAtlasImports onBusy={onBusy} />}
+          </details>
+          {run && (
+            <p className="muted">
+              Latest run: {run.run.state} · <code className="digest">{run.run.id}</code>
+            </p>
+          )}
+        </section>
+        {historical && (
           <>
-            <details className="quality-fold" id="quality-source" tabIndex={-1}>
-              <summary>Inspect saved source and ZIP export</summary>
-              <SourceFiles key={run.run.id} run={run} onBusy={onBusy} />
-            </details>
-            <details className="quality-fold" onToggle={(e) => setScopeOpen(e.currentTarget.open)}>
-              <summary>Read source readiness and verification scope</summary>
-              {scopeOpen && <ScopeEvidence key={run.run.id} runId={run.run.id} />}
-            </details>
-            <details className="quality-fold" onToggle={(e) => setAtlasOpen(e.currentTarget.open)}>
-              <summary>Explore Code Atlas and retained graph checkpoints</summary>
-              {atlasOpen && <AtlasWorkspace key={run.run.id} run={run} />}
-            </details>
+            <HistoricalSource
+              key={historical}
+              runId={historical}
+              onBusy={onBusy}
+              onClose={() => setHistorical('')}
+            />
+            <HistoricalIssues
+              key={'issues:' + historical}
+              runId={historical}
+              current={run}
+              delivery={d}
+              onBusy={onBusy}
+            />
           </>
         )}
-        <details className="quality-fold" onToggle={(e) => setImportsOpen(e.currentTarget.open)}>
-          <summary>Import or compare a public GitHub commit</summary>
-          {importsOpen && <PublicAtlasImports onBusy={onBusy} />}
-        </details>
-        {run && (
-          <p className="muted">
-            Latest run: {run.run.state} · <code className="digest">{run.run.id}</code>
-          </p>
-        )}
-      </section>
-      {historical && (
-        <>
-          <HistoricalSource
-            key={historical}
-            runId={historical}
-            onBusy={onBusy}
-            onClose={() => setHistorical('')}
-          />
-          <HistoricalIssues
-            key={'issues:' + historical}
-            runId={historical}
-            current={run}
-            delivery={d}
-            onBusy={onBusy}
-          />
-        </>
-      )}
+      </details>
     </section>
   );
 }
@@ -729,23 +742,16 @@ function DeliveryPanel({
   return (
     <section id="journey-delivery" tabIndex={-1}>
       <h3>Delivery evidence</h3>
-      <p className="muted">
-        Product acceptance and delivery remain unavailable. Static evidence is not a successful
-        build or functional test.
-      </p>
+      <p className="muted">Nothing here is a build or a test run. The code has only been read.</p>
       <details className="quality-fold" id="quality-evidence" tabIndex={-1} open={open}>
         <summary>
           What has and has not been checked <small>{d.blockers.length} still required</small>
         </summary>
-        <p className="muted">
-          Implementation complete, static review, runtime qualification and product acceptance are
-          distinct. Execution and delivery permission remain disabled.
-        </p>
         <DeliveryReadinessSummary evidence={d} />
         <details>
-          <summary>Exact source and lineage</summary>
+          <summary>Fingerprints and source history</summary>
           <p className="digest">{d.sourceSha256 ?? 'No source fingerprint'}</p>
-          <p className="digest">{d.lineageSha256 ?? 'Lineage unproven'}</p>
+          <p className="digest">{d.lineageSha256 ?? 'No source history recorded'}</p>
           {d.artifacts.map((a) => (
             <p key={a.path} className="digest">
               {a.path} · {a.sha256}
@@ -767,7 +773,7 @@ function DeliveryPanel({
         ))}
         {e.repair && (
           <article className="planning-card">
-            <h4>Repair lineage · {e.repair.state}</h4>
+            <h4>Repair history · {e.repair.state}</h4>
             <p>
               {e.repair.consumedAdmissions} consumed / {e.repair.remainingAdmissions} remaining ·{' '}
               {e.repair.openConcerns} open concerns · {e.repair.reason ?? ''}
@@ -780,7 +786,8 @@ function DeliveryPanel({
                 <button onClick={() => onHistorical(r.parentRunId)}>Parent source</button>
                 <button onClick={() => onHistorical(r.childRunId)}>Child source</button>
                 <p className="digest">
-                  {r.bindingSha256} · Recheck verdicts {r.recheckVerdictsSha256 ?? 'Unavailable'}
+                  Link to the source {r.bindingSha256} · Recheck verdicts{' '}
+                  {r.recheckVerdictsSha256 ?? 'Unavailable'}
                 </p>
               </div>
             ))}
@@ -840,10 +847,6 @@ export function DeliveryReadinessSummary({ evidence: d }: { evidence: Delivery }
               : 'Current source is not established'}
           </strong>{' '}
           · {d.artifacts.length} bound artifact{d.artifacts.length === 1 ? '' : 's'}
-        </p>
-        <p className="muted">
-          Static review can identify concerns, but it is not a verified build, functional test, or
-          runtime qualification.
         </p>
         <dl className="evidence-grid">
           {Object.entries(d.verification)

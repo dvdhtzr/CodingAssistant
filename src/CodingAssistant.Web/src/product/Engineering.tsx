@@ -354,7 +354,7 @@ export function Engineering({
       )}
       {plan && (
         <details>
-          <summary>Exact plan binding</summary>
+          <summary>Identifiers for this plan</summary>
           <code className="digest">{plan.planSha256}</code>
         </details>
       )}

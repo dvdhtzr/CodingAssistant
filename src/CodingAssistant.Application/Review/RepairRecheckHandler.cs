@@ -68,8 +68,12 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
     private async Task<IReadOnlyList<RepairRecheckFindingView>> VerdictsAsync(ProjectId project, JobId recheck,
         RepairRecheckWork work, CancellationToken cancellation)
     {
+        // A finding the owner classified as something other than a defect is already answered, with the
+        // owner's own reason. It is not sent to a model, and it does not hold the cycle up.
         var gated = work.Findings.Select(f => (Finding: f,
-            Gate: RepairRecheckGate.Evaluate(f.Finding, work.Child.Sources, work.Binding.AuthorizedPaths))).ToArray();
+            Gate: RepairRecheckGate.SettledByOwner(f.Classification)
+                ? RepairRecheckGate.OwnerRejected
+                : RepairRecheckGate.Evaluate(f.Finding, work.Child.Sources, work.Binding.AuthorizedPaths))).ToArray();
         var verdicts = new Dictionary<(string ReviewId, string Path, int Index), string>();
         var observations = new Dictionary<(string ReviewId, string Path, int Index), OrdinaryRecheckObservation>();
         foreach (var (origin, role) in new[] { ("LeadSoftwareEngineer", AgentRole.LeadSoftwareEngineer), ("QaEngineer", AgentRole.QaEngineer) })
@@ -135,6 +139,7 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
     {
         RepairRecheckGate.Passed => modelVerdict ?? "UnableToDetermine",
         RepairRecheckGate.OutOfScope => "NotChecked",
+        RepairRecheckGate.OwnerRejected => "RejectedByOwner",
         _ => "NotAddressed",
     };
 }

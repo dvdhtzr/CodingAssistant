@@ -371,6 +371,8 @@ export function deliveryDetails(raw: unknown, project: string) {
 
 /** Why a review stopped, in words. The saved code stays visible next to it. */
 export function failureText(code: string | null): string {
+  if (code === 'LOCAL_MODEL_NOT_LOADED')
+    return 'The local model could not be loaded, which usually means too little memory was free. Close other programs, or unload another model, and start the review again.';
   if (code === 'LOCAL_MODEL_UNAVAILABLE')
     return 'CodingAssistant did not get a complete answer from the local model.';
   if (code === 'MODEL_OUTPUT_REJECTED')
@@ -443,12 +445,15 @@ export function qualityStep(
     case 'review-recheck':
       return { title: 'Request the recheck', body: journey.reason, target: 'repair' };
     case 'inspect-recovery':
-      return { title: 'Look at the repair', body: journey.reason, target: 'repair' };
+      // The cycle has two ends. This is one of them, and it is named.
+      return journey.status === 'stopped'
+        ? { title: 'Stopped', body: journey.reason, target: 'repair' }
+        : { title: 'Look at the repair', body: journey.reason, target: 'repair' };
     case 'inspect-delivery':
       return journey.status === 'source-only-complete'
         ? {
-            title: 'Both reviews are finished',
-            body: 'You can read or download the source. It has not been built or run, so it is not verified.',
+            title: 'Done · both reviews are finished',
+            body: 'Both reviews are for the source you have now, and nothing you accepted as real is still open. You can read or download the source. It has not been built or run, so it is not verified.',
             target: 'source',
           }
         : { title: 'Look at what is still missing', body: journey.reason, target: 'evidence' };

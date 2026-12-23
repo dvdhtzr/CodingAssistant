@@ -246,6 +246,30 @@ const roleNames: Record<string, string> = {
   LeadSoftwareEngineer: 'Lead Software Engineer',
   QaEngineer: 'QA Engineer',
 };
+// The round the owner is in: one more than the number of repair cycles already judged.
+function roundNumber(root: { value: { outcomes: readonly string[] } } | null): number {
+  return (root?.value.outcomes.length ?? 0) + 1;
+}
+
+// What the recheck left open, counted, in words.
+function openWords(open: number, total: number): string {
+  if (total === 0) return 'The recheck looked at no finding.';
+  if (open === 0) return 'Every finding it looked at is addressed.';
+  const subject = total === 1 ? '1 finding' : open + ' of ' + total + ' findings';
+  return subject + (open === 1 ? ' is' : ' are') + ' still open after it.';
+}
+
+// Why the application stopped, in the owner's words rather than the rule's.
+function stopWords(reason: string): string {
+  if (reason === 'BudgetExhausted')
+    return 'Stopped: all 8 repairs allowed by this authorization have been used.';
+  if (reason === 'NoProgressAfterStrategyChange')
+    return 'Stopped: a second approach did not get further than the first.';
+  if (reason === 'RepairCycleUnsuccessful') return 'Stopped: a repair did not finish.';
+  if (reason === 'RepairRecheckUnsuccessful') return 'Stopped: a recheck did not finish.';
+  return 'Stopped: ' + reason + '.';
+}
+
 function recoveryState(e: ReadyEvidence): JourneyState | null {
   const { run, delivery, details, recovery, lead, qa } = e;
   const { cycles, proposal, recheck, root, issues } = recovery;
@@ -332,30 +356,64 @@ function recoveryState(e: ReadyEvidence): JourneyState | null {
       );
     if (r.state !== 'Succeeded' || !r.findings)
       return uncertain('The recheck has no proven terminal verdict readback.');
-    if (
-      root?.value.stopped ||
-      root?.value.action === 'Escalate' ||
-      root?.value.action === 'ChangeStrategy'
-    )
+    // What the recheck left behind, and which round produced it. The recheck closes no
+    // finding, so "open" means: the recheck did not confirm it as addressed.
+    // Handled means one of two things: the recheck confirmed the repair, or the owner
+    // classified the finding as something other than a defect and gave a reason.
+    const open = r.findings.filter(
+      (f) => f.gate !== 'OwnerRejected' && (f.gate !== 'Passed' || f.verdict !== 'Addressed'),
+    );
+    const round = roundNumber(root);
+    const left = openWords(open.length, r.findings.length);
+    if (root?.value.stopped || root?.value.action === 'Escalate')
       return state(
         'recovery',
-        'blocked',
+        'stopped',
         'quality',
         'Technical Lead',
-        'Saved recovery: ' +
-          (root?.value.stopped ?? root?.value.action) +
-          ' · ' +
-          root?.value.reason +
-          '. Review exact escalation or alternate strategy evidence.',
+        'Round ' +
+          round +
+          ' ended it. ' +
+          stopWords(root.value.stopped ?? root.value.reason) +
+          ' ' +
+          left +
+          ' Nothing retries by itself.',
         'inspect-recovery',
       );
-    if (r.findings.some((f) => f.gate !== 'Passed' || f.verdict !== 'Addressed'))
+    // A strategy change is not a blockage: the application has already started the next
+    // round's Lead review of the repaired source.
+    if (root?.value.action === 'ChangeStrategy')
+      return state(
+        'recovery',
+        'running',
+        'quality',
+        'Lead / QA reviewers',
+        'Round ' +
+          round +
+          ' did not make progress. ' +
+          left +
+          ' A new Lead review of the repaired source has been started, so the next round can begin.',
+      );
+    if (open.length && root?.value.action === 'Continue')
+      return state(
+        'recovery',
+        'owner-action',
+        'quality',
+        'Technical Lead',
+        'Round ' +
+          round +
+          ' has been rechecked. ' +
+          left +
+          ' Classify what is left and authorize the next repair, or stop here.',
+        'review-repair',
+      );
+    if (open.length)
       return state(
         'recovery',
         'blocked',
         'quality',
         'Technical Lead',
-        'Independent recheck retained unresolved or undetermined findings. Inspect exact recovery evidence.',
+        'Round ' + round + ' has been rechecked. ' + left + ' Look at the saved repair evidence.',
         'inspect-recovery',
       );
   }

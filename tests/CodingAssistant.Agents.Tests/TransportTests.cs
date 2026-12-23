@@ -180,10 +180,14 @@ public sealed class OllamaChatClientTests
     [InlineData("""{"error":"prediction aborted, token repeat limit reached"}""", "MODEL_OUTPUT_ABORTED")]
     [InlineData("""{"error":"model runner has unexpectedly stopped"}""", "LOCAL_MODEL_UNAVAILABLE")]
     [InlineData("""{"error":"other: prediction aborted, token repeat limit reached"}""", "LOCAL_MODEL_UNAVAILABLE")]
+    [InlineData("""{"error":"model requires more system memory (24.0 GiB) than is available (11.7 GiB)"}""", "LOCAL_MODEL_NOT_LOADED")]
+    [InlineData("""{"error":"unable to load model: /root/.ollama/models/blobs/sha256-abc"}""", "LOCAL_MODEL_NOT_LOADED")]
+    [InlineData("""{"error":"llama runner process has terminated: exit status 2"}""", "LOCAL_MODEL_NOT_LOADED")]
+    [InlineData("""{"error":"error loading model: unable to allocate CUDA0 buffer"}""", "LOCAL_MODEL_NOT_LOADED")]
     [InlineData("""{"error":500}""", "LOCAL_MODEL_UNAVAILABLE")]
     [InlineData("not json", "LOCAL_MODEL_UNAVAILABLE")]
     [InlineData("", "LOCAL_MODEL_UNAVAILABLE")]
-    public async Task Only_the_repeated_token_abort_is_an_aborted_answer(string body, string code)
+    public async Task Each_refusal_text_maps_to_its_own_saved_reason(string body, string code)
     {
         using var handler = new RecordingHandler(HttpStatusCode.InternalServerError, body);
         using var client = new OllamaChatClient("qwen3.5:9b", AgentPurpose.LeadSoftwareEngineer,

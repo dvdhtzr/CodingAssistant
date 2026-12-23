@@ -44,6 +44,7 @@ test('the quality page names one next step and where its control is', () => {
   assert.match(again.body, /did not get a complete answer from the local model/);
 
   for (const [errorCode, words] of [
+    ['LOCAL_MODEL_NOT_LOADED', /could not be loaded.*too little memory was free/],
     ['MODEL_OUTPUT_REJECTED', /answers did not pass CodingAssistant's checks/],
     ['MODEL_OUTPUT_ABORTED', /kept repeating itself, so Ollama stopped the answer/],
     ['MODEL_OUTPUT_TRUNCATED', /cut off because it became too long/],

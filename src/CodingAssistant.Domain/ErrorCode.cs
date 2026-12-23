@@ -107,6 +107,7 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode PrivateDataUnavailable = new("PRIVATE_DATA_UNAVAILABLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode LocalModelUnavailable = new("LOCAL_MODEL_UNAVAILABLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode ModelNotInstalled = new("MODEL_NOT_INSTALLED", ErrorCategory.Unavailable);
+    public static readonly ErrorCode LocalModelNotLoaded = new("LOCAL_MODEL_NOT_LOADED", ErrorCategory.Unavailable);
     public static readonly ErrorCode InferenceQueueFull = new("INFERENCE_QUEUE_FULL", ErrorCategory.Unavailable);
     public static readonly ErrorCode InferenceQueueTimeout = new("INFERENCE_QUEUE_TIMEOUT", ErrorCategory.Unavailable);
     public static readonly ErrorCode InferenceLeaseInterrupted = new("INFERENCE_LEASE_INTERRUPTED", ErrorCategory.Unavailable);

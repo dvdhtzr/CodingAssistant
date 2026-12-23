@@ -2,7 +2,7 @@
 
 This page says where the project stands. Keep it to one page: replace what is out of date instead of adding to the top. Detailed history belongs in pull requests.
 
-**As of 2026-12-22**
+**As of 2026-12-23**
 
 ## What works
 
@@ -20,12 +20,24 @@ This page says where the project stands. Keep it to one page: replace what is ou
 
 ## What is happening now
 
-A code review finished on 2026-12-22. Its improvement plan has six milestones, A to F, listed in the [roadmap](ROADMAP.md). A to E are merged into `main` and no pull request is open. F, acceptance on Windows, is prepared and has not been run; it is the only step left in the plan. Nothing else merges into `main` without the owner's explicit approval.
+An unattended run on 2026-12-23 produced three local branches, each made from the one before and
+none pushed: `claude/run-2026-12-23-1-ui` (a calmer Quality & Delivery page, plain wording across
+the other pages, and a saved reason when a local model cannot be loaded),
+`claude/run-2026-12-23-2-cycle` (the repair cycle now names its round, counts what is still open,
+leads to the next round, and ends in "Done" or a named "Stopped"), and
+`claude/run-2026-12-23-3-github` (a commit import now reads README, other `.md` files and `.yml`
+workflow files, and says in plain words what was left out and why). Full validation ends at the
+same two `RehearsalScriptTests` on every one of them, because another copy of the application is
+listening on port 5199; **no stage of that run is called passed.** The whole account, with test
+numbers and what was not built, is in [the run record](RUN_2026-12-23.md).
+
+A code review finished on 2026-12-22. Its improvement plan has six milestones, A to F, listed in the [roadmap](ROADMAP.md). A to E are merged into `main`. Pull request 384 (M1 run tracking) was merged on 2026-12-23. Stages 1 and 2 of the unattended run, pull requests 385 and 386, were merged into `main` on the owner's instruction, without a clean validation run; 387, stage 3, is still open and now targets `main`. F, acceptance on Windows, is prepared and has not been run; it is the only step left in the plan. Nothing else merges into `main` without the owner's explicit approval.
 
 ## What waits for the owner
 
 - Milestone F: the [Windows acceptance](WINDOWS_ACCEPTANCE.md) checklist against `main`, with real models. Part 1 is one unattended script and confirms A to E on Windows; parts 2 to 4 need a person.
 - Acceptance steps that the archived records leave open: AET-11, the Engineering Floor hands-on review (EF6), and the AEI-0 baseline.
+- The eleven items in the "Waiting for dave" table of [the run record](RUN_2026-12-23.md), the first of which is closing every copy of the application so the validation script can pass.
 
 ## Before you change anything
 

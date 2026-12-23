@@ -13,9 +13,27 @@ internal static class OllamaErrorReply
     // Ollama ends an answer with HTTP 500 and this exact text when the model repeats one token too often.
     private const string RepeatedToken = "prediction aborted, token repeat limit reached";
 
-    /// <summary>A request that was started but aborted may be asked again. Anything else means the model is unavailable.</summary>
+    // Ollama refuses to load a model it cannot fit, and says so in its own words. The owner can act on
+    // this one: free memory, or unload another model. Matched on the fragment, because the message
+    // carries the sizes it measured.
+    private static readonly string[] CouldNotLoad =
+    [
+        "requires more system memory",
+        "unable to load model",
+        "llama runner process has terminated",
+        "error loading model",
+    ];
+
+    /// <summary>
+    /// A request that was started but aborted may be asked again. A model that could not be loaded is
+    /// reported separately, because the owner can free memory and try again. Anything else means the
+    /// model is unavailable.
+    /// </summary>
     internal static ErrorCode Code(string? text) =>
-        text == RepeatedToken ? ErrorCode.ModelOutputAborted : ErrorCode.LocalModelUnavailable;
+        text == RepeatedToken ? ErrorCode.ModelOutputAborted
+        : text is not null && CouldNotLoad.Any(fragment => text.Contains(fragment, StringComparison.OrdinalIgnoreCase))
+            ? ErrorCode.LocalModelNotLoaded
+        : ErrorCode.LocalModelUnavailable;
 
     /// <summary>Reads only the documented "error" field, on one line. Null when there is none.</summary>
     internal static async Task<string?> ReadAsync(HttpContent content, CancellationToken cancellation)
