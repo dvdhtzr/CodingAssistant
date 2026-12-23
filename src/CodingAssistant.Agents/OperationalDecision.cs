@@ -50,6 +50,7 @@ internal sealed record OperationalDecision(string Phase, string Outcome, string?
         : error == ErrorCode.ModelOutputAborted ? "MODEL_OUTPUT_ABORTED"
         : error == ErrorCode.ModelThinkingOnly ? "MODEL_THINKING_ONLY"
         : error == ErrorCode.AtlasToolLimit ? "ATLAS_TOOL_LIMIT"
+        : error == ErrorCode.LocalModelNotLoaded ? "LOCAL_MODEL_NOT_LOADED"
         : error == ErrorCode.LocalModelUnavailable ? "LOCAL_MODEL_UNAVAILABLE"
         : error == ErrorCode.ModelNotInstalled ? "MODEL_NOT_INSTALLED"
         : error == ErrorCode.InvalidState ? "INVALID_STATE"

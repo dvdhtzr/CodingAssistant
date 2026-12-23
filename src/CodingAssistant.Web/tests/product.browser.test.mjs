@@ -1423,6 +1423,18 @@ test(
         'engineering',
       );
       await main.getByRole('button', { name: 'Inspect source and quality' }).click();
+      // Everything but the current step and the two reviews now sits in one closed fold.
+      const details = main.locator('#quality-details > summary');
+      await details.waitFor();
+      assert.equal(
+        await main.getByText('Inspect saved source and ZIP export', { exact: true }).isVisible(),
+        false,
+      );
+      assert.equal(
+        await main.getByRole('heading', { name: 'Delivery evidence', exact: true }).isVisible(),
+        false,
+      );
+      await details.click();
       await main.getByText('Inspect saved source and ZIP export', { exact: true }).click();
       await main.locator('.source-code').waitFor();
       assert.match(
@@ -1464,6 +1476,21 @@ test(
       await next.getByRole('heading', { name: 'Run the Lead review again' }).waitFor();
       await next.getByText(/did not get a complete answer from the local model/).waitFor();
       assert.equal(await main.getByText(/0 findings/).count(), 0);
+      // A model that could not be loaded says so, and says what the owner can do about it.
+      lead = { ...lead, errorCode: 'LOCAL_MODEL_NOT_LOADED' };
+      await main.getByRole('button', { name: 'Refresh saved evidence' }).click();
+      await next.getByText(/could not be loaded/).waitFor();
+      await next.getByText(/too little memory was free/).waitFor();
+      await next.getByText(/Close other programs, or unload another model/).waitFor();
+      // The saved code stays, but out of the way.
+      assert.equal(await main.getByText('LOCAL_MODEL_NOT_LOADED', { exact: true }).count(), 1);
+      assert.equal(
+        await main.getByText('LOCAL_MODEL_NOT_LOADED', { exact: true }).isVisible(),
+        false,
+      );
+      lead = { ...lead, errorCode: 'LOCAL_MODEL_UNAVAILABLE' };
+      await main.getByRole('button', { name: 'Refresh saved evidence' }).click();
+      await next.getByText(/did not get a complete answer from the local model/).waitFor();
       // A review that failed after saving one file never reads as "0 findings".
       const failedLead = lead;
       lead = {
@@ -1532,11 +1559,11 @@ test(
       await main.getByText('index.html · 0 findings', { exact: true }).waitFor();
       await main.getByText('Static assessment fixture', { exact: true }).waitFor();
       assert.equal(writes.length, beforeReviewInspect);
+      // The same caution, now said once and in plain words.
       await main
-        .getByText(
-          'Product acceptance and delivery remain unavailable. Static evidence is not a successful build or functional test.',
-          { exact: true },
-        )
+        .getByText('Nothing here is a build or a test run. The code has only been read.', {
+          exact: true,
+        })
         .waitFor();
       assert.deepEqual(unexpected, []);
       assert.equal(await page.locator('iframe').count(), 0);

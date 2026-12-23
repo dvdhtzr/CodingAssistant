@@ -930,6 +930,7 @@ function Overview({
   onContinue: () => void;
 }) {
   const action = nextActionLabel(journey);
+  const blocked = ['blocked', 'failed', 'stopped'].includes(journey.status);
   return (
     <section className="overview" aria-label="Project overview">
       <div className="overview-lead">
@@ -948,15 +949,11 @@ function Overview({
           <small>{journey.role}</small>
         </article>
         <article>
-          <span className="overview-label">Current blocker or saved failure</span>
-          <strong>
-            {journey.status === 'blocked' ||
-            journey.status === 'failed' ||
-            journey.status === 'stopped'
-              ? 'Needs attention'
-              : 'None reported'}
-          </strong>
-          <small>{journey.reason}</small>
+          <span className="overview-label">What is in the way</span>
+          <strong>{blocked ? 'Needs attention' : 'Nothing'}</strong>
+          {/* The guide above already gives the reason. Repeating it here said the same
+              thing twice, and said it under a heading it did not belong to. */}
+          {blocked && <small>{journey.reason}</small>}
         </article>
       </div>
       <section className="overview-path" aria-label="Approval and readiness path">
