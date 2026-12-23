@@ -4,3 +4,4 @@ package-lock.json
 src/product/generated/
 # Fixed test pages. The sandbox evidence is bound to their exact content.
 tests/browser/fixtures/calculation-journal/
+tests/browser/fixtures/bill-splitter/
