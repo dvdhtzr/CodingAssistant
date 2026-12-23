@@ -43,4 +43,20 @@ public sealed class RepairRecheckGateTests
     {
         Assert.Equal("Missing", RepairRecheckGate.Evaluate(Finding("index.html", "<h1>Notes</h1>"), [], ["index.html"]));
     }
+
+    [Theory]
+    [InlineData("NonBlockingImprovement")]
+    [InlineData("SpecificationAmbiguity")]
+    [InlineData("PlanChangeRequired")]
+    [InlineData("NeedsVerification")]
+    public void Owner_classifying_a_finding_as_anything_but_a_defect_settles_it(string classification) =>
+        Assert.True(RepairRecheckGate.SettledByOwner(classification));
+
+    [Fact]
+    public void Owner_classifying_a_finding_as_a_defect_leaves_it_for_the_recheck() =>
+        Assert.False(RepairRecheckGate.SettledByOwner("ImplementationDefect"));
+
+    [Fact]
+    public void An_unclassified_finding_is_not_settled_by_the_owner() =>
+        Assert.False(RepairRecheckGate.SettledByOwner(null));
 }

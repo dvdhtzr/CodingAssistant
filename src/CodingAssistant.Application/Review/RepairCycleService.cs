@@ -49,7 +49,9 @@ public sealed record StagedSuccessorPreview(string ProjectId, string FailedCycle
 public sealed record RepairCycleWork(RepairCycleBinding Binding, EngineeringRunState Child, string Objective,
     IReadOnlyList<EngineeringFinding> Findings);
 
-public sealed record RepairRecheckFinding(string ReviewId, int FindingIndex, EngineeringFinding Finding);
+/// <summary>One finding a recheck must judge, with the owner's own classification of it when there is one.</summary>
+public sealed record RepairRecheckFinding(string ReviewId, int FindingIndex, EngineeringFinding Finding,
+    string? Classification = null);
 
 public sealed record RepairRecheckWork(RepairCycleBinding Binding, EngineeringRunState Child, string Objective,
     IReadOnlyList<RepairRecheckFinding> Findings, string? LineageSha256 = null);
