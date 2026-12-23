@@ -92,6 +92,18 @@ test('writing the code is one click for the exact plan, and a stop goes on from 
   });
 });
 
+test('after a repair the tasks and a new start stay within reach', async () => {
+  await withPage(async (page, url) => {
+    const repaired = { ...savedRun, run: { ...savedRun.run, phase: 'RepairGenerated' } };
+    await install(page, { run: repaired, delivery: delivery() }, () => assert.fail('no write'));
+    await page.goto(url('engineering'));
+    const next = page.getByRole('region', { name: 'Next step' });
+    await next.getByRole('button', { name: 'Look at the tasks' }).waitFor();
+    await next.getByRole('button', { name: 'Write all the code again' }).click();
+    await next.getByRole('heading', { name: 'Write all the code again?' }).waitFor();
+  });
+});
+
 test('reading again keeps the step in place, but its button waits', async () => {
   await withPage(async (page, url) => {
     await install(page, journeyStates['write-code']);

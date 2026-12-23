@@ -406,7 +406,7 @@ export function Engineering({
                     run: () => reveal('journey-authorization'),
                   },
                 ]
-              : step.target === 'quality' && run && !active && !/repair/i.test(run.run.phase)
+              : step.target === 'quality' && run && !active
                 ? [
                     {
                       label: 'Look at the tasks',
