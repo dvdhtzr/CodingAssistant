@@ -482,11 +482,14 @@ public sealed class SoftwareEngineerTests
             request.Plan, request.Architecture, [prior], ["index.html"], [], request.ReferenceId)
         {
             StagedPaths = staged ? ["index.html", "app.js"] : null,
+            WebTestResults = "RESULT-CANARY",
         };
         var invoker = new ScriptedInvoker("private-canary-invalid-json", Valid);
         var agent = new SoftwareRepairAgent(new AgentPipeline(invoker, NullLogger<AgentPipeline>.Instance));
 
         var result = await agent.RepairAsync(repair, Token);
+        Assert.Contains(invoker.Calls[0].Messages, m => m.Text.StartsWith("OBSERVED TEST RESULTS OF THE SAVED FILES", StringComparison.Ordinal) &&
+            m.Text.Contains("RESULT-CANARY", StringComparison.Ordinal));
 
         Assert.Equal("index.html", Assert.Single(result.Changes.Files).Path);
         var correction = invoker.Calls[1].Messages[^1].Text;

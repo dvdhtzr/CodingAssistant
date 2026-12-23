@@ -14,7 +14,7 @@ This page says where the project stands. Keep it to one page: replace what is ou
 
 ## What does not
 
-- **Generated programs are never built or run.** The execution gate is closed. See [execution promotion requirements](EXECUTION_PROMOTION_REQUIREMENTS.md).
+- **Generated programs are never built or run.** The execution gate is closed. See [execution promotion requirements](EXECUTION_PROMOTION_REQUIREMENTS.md). "Try the page in Docker" on the Quality page has the whole path, but only [hand-written samples](qualification/SIMPLE_WEB_TEST_LISTS.md) may run.
 - A project cannot be shown as "Done": the last condition, `BEHAVIORAL_CONTRACT_REVIEW_REQUIRED`, has no button.
 - "Reset workflow" starts on the scope "QA / Quality" and does not say when it removed nothing.
 
@@ -31,7 +31,7 @@ Nothing merges into `main` without the owner's explicit approval.
 ## What waits for the owner
 
 - The start of AEI-1, the benchmark.
-- Running generated code in Docker: the owner approved the first three steps on 2026-12-23. They have not started, and the execution gate stays closed.
+- Running generated code in Docker: the first three steps are built. The owner said yes to one first run of one exact generated version (2026-12-23). Switching it on for all simple web projects still needs the owner's own yes.
 - The unfinished Windows runner work, which is not in `main` and exists only on the owner's machine.
 - Acceptance steps that the archived records leave open: AET-11 and the Engineering Floor hands-on review (EF6). The Windows acceptance did not cover them.
 - The items in the "Waiting for dave" table of [the run record](RUN_2026-12-23.md) that are still open.

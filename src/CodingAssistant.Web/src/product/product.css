@@ -2418,3 +2418,39 @@ summary:focus-visible,
   max-height: 340px;
   overflow: auto;
 }
+
+/* Tests of a simple web page in Docker. */
+.web-tests section {
+  margin-block: 1.25rem;
+}
+.web-test-list > li {
+  margin-block: 0.9rem;
+}
+.web-test-list > li[data-included='false'] {
+  opacity: 0.6;
+}
+.web-tests li > label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.web-tests input[type='checkbox'] {
+  width: auto;
+  margin: 0;
+}
+.web-test-step {
+  display: grid;
+  grid-template-columns: minmax(9rem, 14rem) 1fr 1fr;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block: 0.4rem;
+}
+.web-test-needs {
+  list-style: none;
+  padding-left: 0;
+}
+@media (max-width: 700px) {
+  .web-test-step {
+    grid-template-columns: 1fr;
+  }
+}

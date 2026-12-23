@@ -8,6 +8,8 @@ code, downloads nothing and does not open the execution gate. Docker Desktop mus
 See docs/qualification/DOCKER_SAFETY_CHECKS.md.
 
 It ends with "DOCKER SAFETY: PASSED" and exit code 0 only when every check passed and no container is left.
+Only then CodingAssistant may start the container again: the result is remembered in
+%LOCALAPPDATA%\CodingAssistant\docker-safety.json, and an earlier result is removed when this script starts.
 Works in Windows PowerShell 5.1 and in PowerShell 7.
 #>
 [CmdletBinding()]
@@ -96,6 +98,10 @@ try {
     Add-Summary "node $($env:CA_PILOT_NODE_SHA256)"
     Add-Summary "docker $($env:CA_PILOT_DOCKER_SHA256)"
 
+    # An earlier result must not outlive a check that fails or stops now.
+    node tools/m4/simple_web_receipt.mjs --clear
+    if ($LASTEXITCODE -ne 0) { throw 'The result of the last check could not be removed.' }
+
     # One at a time: the checks share one record of the running container, and each may use 2 GB of memory.
     Invoke-Check 'Isolation of a simple container' { node tools/m4/windows_docker_qualification.mjs --run }
     Invoke-Check 'Browser protection inside the container' { node tools/m4/windows_chromium_sandbox_qualification.mjs --run }
@@ -114,6 +120,10 @@ try {
         $left = @(docker ps -a --filter 'name=^/ca-' --format '{{.Names}}')
         if ($LASTEXITCODE -ne 0) { throw 'Docker could not list its containers.' }
         if ($left.Count -gt 0) { throw "Still there: $($left -join ', ')" }
+    }
+
+    if ($failures.Count -eq 0) {
+        Invoke-Check 'Remember this result for CodingAssistant' { node tools/m4/simple_web_receipt.mjs --write $commit }
     }
 
     if ($script:memory -gt 0) { Add-Summary ('Highest memory use seen for Docker''s Linux system: {0:n1} GB' -f ($script:memory / 1GB)) }

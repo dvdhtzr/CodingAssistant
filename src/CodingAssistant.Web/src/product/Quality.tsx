@@ -64,6 +64,7 @@ import {
 import { Options, reveal, type Option } from './NextStep';
 import { readPlan } from './Planning';
 import { HistoricalIssues } from './IssueWorkspace';
+import { WebTests } from './WebTests';
 
 export const readDelivery = async (c: ProductClient, p: string, s: AbortSignal) => {
   const raw = await c.engineering('V9DeliveryEvidence', p, s);
@@ -392,6 +393,7 @@ export function Quality({
     proposal = useProjectQuery('repair-proposal', readProposal),
     cycles = useProjectQuery('repair-cycles', readCycles);
   const [historical, setHistorical] = useState('');
+  const [testsOpen, setTestsOpen] = useState(false);
   const [scopeOpen, setScopeOpen] = useState(false),
     [atlasOpen, setAtlasOpen] = useState(false),
     [importsOpen, setImportsOpen] = useState(false);
@@ -896,6 +898,18 @@ export function Quality({
         </div>
         <Options options={options} />
       </section>
+      {run?.run.state === 'Generated' && (
+        <details
+          className="quality-fold quality-details"
+          id="quality-web-tests"
+          onToggle={(e) => setTestsOpen(e.currentTarget.open)}
+        >
+          <summary>
+            Try the page in Docker <small>Test steps that you approve, in a closed container</small>
+          </summary>
+          {testsOpen && <WebTests key={run.run.id} onBusy={onBusy} />}
+        </details>
+      )}
       <details className="quality-fold quality-details" id="quality-details" tabIndex={-1}>
         <summary>
           Details <small>Full reports, repair controls, evidence, saved source and tools</small>

@@ -20,6 +20,10 @@ public sealed record LeadReviewRequest(ProjectId ProjectId, string Model, string
     public Func<CancellationToken, Task>? RequireCurrentAsync { get; init; }
     public string? ExpectedModelDigest { get; init; }
 
+    /// <summary>What the host saw when this exact version was tested in Docker, for QA only.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? WebTestResults { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public RoleKnowledgeInvocation? Knowledge { get; init; }
 

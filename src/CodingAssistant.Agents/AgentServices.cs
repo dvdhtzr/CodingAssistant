@@ -10,6 +10,7 @@ using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Drafts;
 using CodingAssistant.Application.Engineering;
+using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Application.KnowledgeWorkflows;
 using CodingAssistant.Application.Planning;
@@ -55,6 +56,7 @@ public static class AgentServices
         services.AddSingleton<IQaSourceReviewer, QaSourceReviewer>();
         services.AddSingleton<IProjectDrafter, ProjectDraftAgent>();
         services.AddSingleton<IProjectGuideWriter, ProjectGuideAgent>();
+        services.AddSingleton<IWebTestListWriter, WebTestListAgent>();
         services.AddSingleton<IHtmlPreviewer, HtmlPreviewAgent>();
         return services;
     }

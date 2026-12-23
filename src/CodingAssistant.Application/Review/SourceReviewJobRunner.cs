@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Coordination;
+using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Application.Knowledge;
@@ -15,7 +16,7 @@ namespace CodingAssistant.Application.Review;
 
 /// <summary>Shared exact-source workflow; each role supplies its own assessment and completion contract.</summary>
 public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog catalog, IActivityNotifier notifier, TimeProvider clock,
-    RoleModelService roleModels, KnowledgeJobPreparation? knowledge = null)
+    RoleModelService roleModels, KnowledgeJobPreparation? knowledge = null, IWebTestResults? webTests = null)
 {
     public async Task<JobOutcome> RunAsync<T>(JobContext job, AgentRole role,
         Func<LeadReviewRequest, EngineeringRunStatus, CancellationToken, Task<T>> assess,
@@ -51,6 +52,8 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
 
             var work = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);
             var results = new List<T>();
+            var tested = role == AgentRole.QaEngineer && webTests is not null
+                ? await webTests.ForSourceAsync(project, work.Review.SourceSha256, cancellation) : null;
             foreach (var file in work.Source.Sources.OrderBy(f => f.Path, StringComparer.Ordinal))
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -67,6 +70,7 @@ public sealed class SourceReviewJobRunner(ILeadReviewStore store, IModelCatalog 
                         await RecordRejectionAsync(project, job.Id, role, file.Path, attempt, category, cancellation);
                     })
                 {
+                    WebTestResults = tested,
                     OnEvidenceLeftOut = async count =>
                     {
                         _ = await store.RequireWorkAsync(project, job.Id, job.BindingSha256, cancellation, role);

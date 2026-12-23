@@ -1,0 +1,1145 @@
+{
+ "good": [
+  {
+   "sha256": "5343560d0f1232a678ef17a090827debbf440ca54da305b64e11b505e6560af2",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "tip-on-100",
+      "title": "A bill of 100 with a 15% tip is 115",
+      "source": {
+       "kind": "requirement",
+       "reference": "The page adds the tip to the bill"
+      },
+      "steps": [
+       {
+        "action": "type",
+        "field": "Bill",
+        "text": "100"
+       },
+       {
+        "action": "click",
+        "name": "Calculate"
+       },
+       {
+        "action": "expect-near",
+        "near": "Tip amount",
+        "text": "15.00"
+       },
+       {
+        "action": "expect-near",
+        "near": "Total",
+        "text": "115.00"
+       }
+      ]
+     },
+     {
+      "id": "tip-on-50",
+      "title": "Another amount and tip give another total",
+      "source": {
+       "kind": "requirement",
+       "reference": "The page adds the tip to the bill"
+      },
+      "steps": [
+       {
+        "action": "type",
+        "field": "Bill",
+        "text": "50"
+       },
+       {
+        "action": "choose",
+        "field": "Tip",
+        "option": "20%"
+       },
+       {
+        "action": "click",
+        "name": "Calculate"
+       },
+       {
+        "action": "expect-near",
+        "near": "Total",
+        "text": "60.00"
+       }
+      ]
+     },
+     {
+      "id": "split-and-round",
+      "title": "The rounded total is split between people",
+      "source": {
+       "kind": "requirement",
+       "reference": "People can share the bill"
+      },
+      "steps": [
+       {
+        "action": "type",
+        "field": "Bill",
+        "text": "41.50"
+       },
+       {
+        "action": "type",
+        "field": "People",
+        "text": "4"
+       },
+       {
+        "action": "tick",
+        "field": "Round up"
+       },
+       {
+        "action": "click",
+        "name": "Calculate"
+       },
+       {
+        "action": "expect-near",
+        "near": "Total",
+        "text": "48.00"
+       },
+       {
+        "action": "expect-near",
+        "near": "Per person",
+        "text": "12.00"
+       }
+      ]
+     },
+     {
+      "id": "empty-bill",
+      "title": "An empty bill gives a message and no total",
+      "source": {
+       "kind": "requirement",
+       "reference": "Mistakes are explained"
+      },
+      "steps": [
+       {
+        "action": "click",
+        "name": "Calculate"
+       },
+       {
+        "action": "expect",
+        "text": "Enter a bill and at least one person."
+       },
+       {
+        "action": "type",
+        "field": "Bill",
+        "text": "10"
+       },
+       {
+        "action": "click",
+        "name": "Calculate"
+       },
+       {
+        "action": "expect-missing",
+        "text": "Enter a bill"
+       }
+      ]
+     },
+     {
+      "id": "clear",
+      "title": "Clear empties the bill",
+      "source": {
+       "kind": "requirement",
+       "reference": "The page can be cleared"
+      },
+      "steps": [
+       {
+        "action": "type",
+        "field": "Bill",
+        "text": "100"
+       },
+       {
+        "action": "click",
+        "name": "Calculate"
+       },
+       {
+        "action": "expect-near",
+        "near": "Total",
+        "text": "115.00"
+       },
+       {
+        "action": "click",
+        "name": "Clear"
+       },
+       {
+        "action": "expect-field",
+        "field": "Bill",
+        "text": ""
+       },
+       {
+        "action": "expect-near",
+        "near": "Total",
+        "text": "0.00"
+       }
+      ]
+     },
+     {
+      "id": "about-page",
+      "title": "The second page opens and leads back",
+      "source": {
+       "kind": "requirement",
+       "reference": "There is a page about privacy"
+      },
+      "steps": [
+       {
+        "action": "click",
+        "name": "About this page"
+       },
+       {
+        "action": "expect",
+        "text": "Your bills stay in this browser."
+       },
+       {
+        "action": "click",
+        "name": "Back to the calculator"
+       },
+       {
+        "action": "expect",
+        "text": "Bill splitter"
+       }
+      ]
+     },
+     {
+      "id": "remembers-bills",
+      "title": "Earlier bills are still there after a restart",
+      "source": {
+       "kind": "requirement",
+       "reference": "The page remembers earlier bills"
+      },
+      "steps": [
+       {
+        "action": "type",
+        "field": "Bill",
+        "text": "100"
+       },
+       {
+        "action": "click",
+        "name": "Calculate"
+       },
+       {
+        "action": "expect",
+        "text": "Paid 115.00"
+       },
+       {
+        "action": "reload"
+       },
+       {
+        "action": "expect",
+        "text": "Paid 115.00"
+       },
+       {
+        "action": "restart"
+       },
+       {
+        "action": "expect",
+        "text": "Paid 115.00"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "sha256": "a57a542ddf47bb2e6ac12663916963f5b970632fd4555634142571906d5355fd",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "open",
+        "page": "a/b.html"
+       },
+       {
+        "action": "type",
+        "field": "Quote \" and \\ and / and é 😀 <b>&",
+        "text": ""
+       },
+       {
+        "action": "press",
+        "key": "Enter"
+       },
+       {
+        "action": "reload"
+       },
+       {
+        "action": "restart"
+       },
+       {
+        "action": "expect-field",
+        "field": "x",
+        "text": ""
+       },
+       {
+        "action": "expect-missing",
+        "text": "it's 20 % ¾"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "bad": [
+  {
+   "code": "TEST_LIST_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": []
+   }
+  },
+  {
+   "code": "TEST_LIST_TEST_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": []
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_CHECK_REQUIRED",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "click",
+        "name": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_TEST_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_TEST_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "A B",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_TEST_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": " A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_TEST_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "model",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_ACTION_UNKNOWN",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "run",
+        "text": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_STEP_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": ""
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_STEP_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "a\u0007b"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_STEP_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "a‮b"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_STEP_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "a b"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_STEP_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_STEP_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "open",
+        "page": "../a.html"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_STEP_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "open",
+        "page": "https://example.com"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_STEP_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "press",
+        "key": "F5"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_STEP_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "restart"
+       },
+       {
+        "action": "restart"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_STEP_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "choose",
+        "field": "x",
+        "option": ""
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_TEST_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "a",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       },
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "code": "TEST_LIST_INVALID",
+   "list": {
+    "contract": "simple-web-steps-v1",
+    "tests": [
+     {
+      "id": "t0",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t1",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t2",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t3",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t4",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t5",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t6",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t7",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t8",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t9",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t10",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t11",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t12",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t13",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t14",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t15",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t16",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t17",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t18",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t19",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     },
+     {
+      "id": "t20",
+      "title": "A",
+      "source": {
+       "kind": "requirement",
+       "reference": "R"
+      },
+      "steps": [
+       {
+        "action": "expect",
+        "text": "x"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

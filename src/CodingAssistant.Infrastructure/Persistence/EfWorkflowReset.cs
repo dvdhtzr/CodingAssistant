@@ -114,6 +114,7 @@ internal static class EfWorkflowReset
         // Source coordination is bound to the exact run being deleted. Its intents are deleted with it.
         await context.CoordinationGrants.Where(x => x.ProjectId == project && x.Phase == CoordinationPhase.SourceAndReview)
             .ExecuteDeleteAsync(cancellation);
+        await context.WebTestLists.Where(x => x.ProjectId == project).ExecuteDeleteAsync(cancellation);
         await context.SourceSmokeReceipts.Where(x => x.ProjectId == project).ExecuteDeleteAsync(cancellation);
         await context.EngineeringMessages.Where(x => x.ProjectId == project).ExecuteDeleteAsync(cancellation);
         await context.EngineeringRuns.Where(x => x.ProjectId == project).ExecuteDeleteAsync(cancellation);

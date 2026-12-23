@@ -393,6 +393,11 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                     "SYNTAX_ONLY", 1, 0, "{}", now);
                 context.Add(import);
                 context.Add(Domain.Atlas.ProjectGuide.Start(import, "qwen3.5:9b", null, now));
+                var webTests = Domain.Execution.WebTestList.Start(project.Id, run.Run.Id, hash, hash, "qwen3.5:9b", null, now);
+                webTests.Propose([new("test-1", "Title", new("requirement", "Reference"), [new("expect", null, "Notes")])], now);
+                webTests.Approve(webTests.TestsSha256!, webTests.Tests, now);
+                context.AddRange(webTests, Domain.Execution.WebTestRun.Start(new(project.Id, run.Run.Id, hash, hash, hash, hash, hash, 1), webTests,
+                    "sample:working", new(hash, hash, hash, "29", "digest"), now));
                 var spec = planning.Specification!;
                 var draft = TaskBuildScenario.Completed(new PlanningState(project.Id, spec, [], []), now, "App.csproj", "Program.cs");
                 context.AddRange(draft.Added);

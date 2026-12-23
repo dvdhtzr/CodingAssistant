@@ -8,6 +8,9 @@
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../tools/m4/simple_web_allowed_versions.json" LogicalName="WebTests.AllowedVersions" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="CodingAssistant.NativePilot" />
     <InternalsVisibleTo Include="CodingAssistant.Infrastructure.Tests" />
     <InternalsVisibleTo Include="CodingAssistant.Host.Tests" />

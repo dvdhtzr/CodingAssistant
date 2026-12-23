@@ -17,7 +17,8 @@ namespace CodingAssistant.Application.Review;
 /// interrupted repair is recorded on its child run and is never replayed.
 /// </summary>
 public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepairer repairer, IModelCatalog catalog,
-    IActivityNotifier notifier, TimeProvider clock, ILogger<RepairCycleHandler> logger, Lazy<RepairRecheckService> rechecks, RoleModelService roleModels) : IJobHandler
+    IActivityNotifier notifier, TimeProvider clock, ILogger<RepairCycleHandler> logger, Lazy<RepairRecheckService> rechecks, RoleModelService roleModels,
+    IWebTestResults webTests) : IJobHandler
 {
     public const string JobKind = "engineering.repair";
 
@@ -33,7 +34,10 @@ public sealed class RepairCycleHandler(IRepairCycleStore store, ISoftwareRepaire
             var request = new SoftwareRepairRequest(project, work.Binding.Model, work.Objective,
                 work.Child.Planning.Specification!.Content, work.Child.Planning.LatestPlan!, work.Child.Planning.Architecture,
                 work.Child.Sources, work.Binding.AuthorizedPaths, work.Findings,
-                EngineeringRunState.ReferenceFor(work.Binding.ChildRunId, RepairCycleBinding.WorkItemIdFor(work.Binding.ProposalId)));
+                EngineeringRunState.ReferenceFor(work.Binding.ChildRunId, RepairCycleBinding.WorkItemIdFor(work.Binding.ProposalId)))
+            {
+                WebTestResults = await webTests.ForSourceAsync(project, SourceFingerprints.OfAny(work.Child.Sources), cancellation),
+            };
             if (work.Binding.DelegatedOrigin is not null || work.Binding.StagedProtocol is not null)
             {
                 request = request with

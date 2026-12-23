@@ -97,6 +97,11 @@ public static class InfrastructureServices
         services.AddSingleton<ITaskBuildStore, EfTaskBuildStore>();
         services.AddSingleton<IM1IntentStore, EfM1IntentStore>();
         services.AddSingleton<ISourceSmokeEvidenceStore, EfSourceSmokeEvidenceStore>();
+        services.AddSingleton<EfWebTestStore>();
+        services.AddSingleton<IWebTestStore>(provider => provider.GetRequiredService<EfWebTestStore>());
+        services.AddSingleton<IWebTestResults>(provider => provider.GetRequiredService<EfWebTestStore>());
+        services.TryAddSingleton(WebTestRunnerOptions.Default);
+        services.AddSingleton<IWebTestRunner, DockerWebTestRunner>();
         services.AddSingleton<IDeliveryEvidenceReader, EfDeliveryEvidenceReader>();
         services.AddSingleton<IRunReviewEvidenceReader, EfRunReviewEvidenceReader>();
         services.AddSingleton<IIssueVerificationStore, EfIssueVerificationStore>();

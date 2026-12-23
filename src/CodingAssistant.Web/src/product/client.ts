@@ -549,6 +549,31 @@ const operations = {
   },
   V9NewestGitHubCommit: { method: 'GET', route: '/api/github/newest-commit', status: 200 },
   V9OpenGitHubProject: { method: 'POST', route: '/api/projects/open-github', status: 200 },
+  V9WebTests: {
+    method: 'GET',
+    route: '/api/projects/{projectId}/web-tests',
+    status: 200,
+  },
+  V9ProposeWebTests: {
+    method: 'POST',
+    route: '/api/projects/{projectId}/web-tests/lists',
+    status: 200,
+  },
+  V9ApproveWebTests: {
+    method: 'POST',
+    route: '/api/projects/{projectId}/web-tests/lists/{listId}/approve',
+    status: 200,
+  },
+  V9StartWebTestRun: {
+    method: 'POST',
+    route: '/api/projects/{projectId}/web-tests/runs',
+    status: 200,
+  },
+  V9CancelWebTests: {
+    method: 'POST',
+    route: '/api/projects/{projectId}/web-tests/{id}/cancel',
+    status: 200,
+  },
   V9ProjectGuide: {
     method: 'GET',
     route: '/api/projects/{projectId}/atlas-imports/{importId}/guide',
