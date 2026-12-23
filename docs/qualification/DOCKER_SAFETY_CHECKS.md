@@ -25,3 +25,12 @@ The last lines must include `DOCKER SAFETY: PASSED`. The report folder holds `su
 - How much memory Docker's Linux system takes, read after each check.
 
 It does not cover the Windows Job Object checks of the native pilot, which are .NET tests with their own settings.
+
+## Latest result
+
+Passed on 2026-12-23 for commit `1be9c80d`, in about three minutes. All 13 checks passed, all ten escape attempts were blocked, and no container was left.
+
+- Docker engine 29.10.2 (`docker.exe` SHA-256 `4726a71db9216b18ca4b7608dfcd49b9ef403c2f1c15e6f576d4c4a2db2bac1e`)
+- Node.js 26.13.0 (`node.exe` SHA-256 `14319838b3f355e0398c13569a90270bce4fc68f25189f58c59b03dadae0e6d5`)
+- Image digest `sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9`
+- Highest memory use seen for Docker's Linux system: 6.7 GB. That is the whole system, not one container, which is limited to 2 GB.
