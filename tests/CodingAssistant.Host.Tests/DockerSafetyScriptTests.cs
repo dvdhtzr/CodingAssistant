@@ -17,7 +17,7 @@ public sealed class DockerSafetyScriptTests : IDisposable
 
         Assert.Equal(0, exit);
         Assert.Contains(Passed, output);
-        Assert.Equal(12, calls.Count(call => call.StartsWith("node tools/m4/", StringComparison.Ordinal)));
+        Assert.Equal(13, calls.Count(call => call.StartsWith("node tools/m4/", StringComparison.Ordinal)));
         // Generated projects have their own command. This script must never use it.
         Assert.DoesNotContain(calls, call => call.Contains("smoke_generated_zip", StringComparison.Ordinal));
         Assert.Contains(Passed, await File.ReadAllTextAsync(Path.Combine(_script.Root, "report", "summary.txt"),
@@ -28,6 +28,7 @@ public sealed class DockerSafetyScriptTests : IDisposable
     [InlineData("node tools/m4/windows_docker_qualification.mjs", "Isolation of a simple container")]
     [InlineData("node tools/m4/windows_aet8_trusted_qualification.mjs", "Ten escape attempts, and good, broken and cheating samples")]
     [InlineData("node tools/m4/static_web_candidate_dispatch.mjs", "The route for project files, with samples")]
+    [InlineData("node tools/m4/windows_simple_web_qualification.mjs", "Any simple web project, with good, broken and cheating samples")]
     [InlineData("docker ps", "No container is left behind")]
     public async Task A_failing_check_fails_the_run(string command, string check)
     {
