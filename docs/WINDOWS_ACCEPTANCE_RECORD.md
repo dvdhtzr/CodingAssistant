@@ -8,8 +8,8 @@ the AEI baseline refers to, so write what happened, not what was meant to happen
 
 **Accepted candidate:** `e2405e64b23a9fb5a26cec2312ba3be0ef0933c7`, the merge of
 [pull request #380](https://github.com/dvdhtzr/CodingAssistant/pull/380) and the head of `main` at the
-time of the run. It contains all of milestones A to E. Parts 2 to 4 use a later commit, `4ad1cb12`; see
-"Part 1 a fifth time" below.
+time of the run. It contains all of milestones A to E. Parts 2 to 4 use a later commit, `07c92646`; see
+"Part 1 a sixth time" below.
 
 **Machine and toolchain, as the run reported them:** Windows NT 10.0.26300.0, PowerShell 5.1.26100.10248,
 .NET SDK 10.0.405, Node.js v26.13.0.
@@ -154,7 +154,7 @@ Full validation took 4.6 minutes.
 **The merge came before the result.** The pull request was merged at 15:32:17 UTC, 17 seconds after the run had
 started, although it was meant to be merged after a passed run. The merge is
 `4ad1cb1212cdcca6ea20fa93bb888e8ae884b215`. It has the same git tree as `80019711`, so the result also holds for
-it. **`4ad1cb12` is the new candidate for parts 2 to 4.**
+it. `4ad1cb12` was the candidate for parts 2 to 4 until `07c92646` replaced it; see "Part 1 a sixth time".
 
 - .NET tests: 2096 in total, 2022 passed, 0 failed, 74 skipped. The skipped tests are the same as in the run of
   `e02d1d1f`.
@@ -178,12 +178,38 @@ The report is in
 `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-80019711\report-1` on the owner's machine.
 It is not in the repository.
 
+### Part 1 a sixth time, on the new review page - PASSED
+
+[Pull request #390](https://github.com/dvdhtzr/CodingAssistant/pull/390) makes Quality & Delivery four steps:
+Review, Decide, Repair, Check. dave had approved the design, and it changes no C# code. The complete script ran on
+its head, `ebfa24fff13e90632c5cf28b91705f0be2d37cf5`, in a clean checkout on the same machine and toolchain, on
+2026-12-23 from 17:09:07 to 17:13:40 UTC (12:09 to 12:13 local time). It passed on the first try. Full validation
+took 4.4 minutes.
+
+dave approved the merge at 17:07:08 UTC, and the pull request was merged at 17:07:23 UTC, before this run started.
+The merge is `07c92646f70135fa7972c9a1a8e1fc8de908db2e`. It has the same git tree as `ebfa24ff`, so the result also
+holds for it. **`07c92646` is the new candidate for parts 2 to 4.**
+
+- .NET tests: 2096 in total, 2022 passed, 0 failed, 74 skipped. The skipped tests are the same as in the run of
+  `80019711`.
+- Web tests: 100 unit tests and 13 browser tests passed.
+- Coverage of files with Windows-only code: 1748 of 3478 lines (50%).
+- The database upgrades match the code. The real data and the checkout were unchanged.
+
+The path from the saved fix plan to the finished recheck was then clicked through once on a throwaway copy of the
+saved project, with scripted model replies. It does not count for part 2.
+
+The report is in
+`%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence\part1-ebfa24ff\report-1` on the owner's machine.
+It is not in the repository.
+
 ### Part 2 — one real project: in progress
 
-**Three commits are involved.** The project "Restaurant Bill" was planned and its source was generated on
+**Four commits are involved.** The project "Restaurant Bill" was planned and its source was generated on
 `7a8573ca`. Its reviews failed there. The Lead review finished on `026d5de1`, and the QA review failed there. The
-remaining steps are to run on `4ad1cb12` or a later fix, on the same saved project and source. The boxes for
-those steps stay open until the owner has run them.
+QA review and the Technical Lead decision finished on `4ad1cb12`. The remaining steps are to run on `07c92646` or
+a later fix, on the same saved project and source. The boxes for those steps stay open until the owner has run
+them.
 
 The project's requirements deliberately include rules that small models often miss: strict number input, and
 amounts in whole cents.
@@ -191,7 +217,7 @@ amounts in whole cents.
 - [ ] Discovery, requirements, architecture and plan each end in something the owner can approve. The owner
   gave these approvals in the application. Still open: dave to confirm that no step needed a manual fix.
 - [x] Source generation finishes. 7 of 7 tasks completed, with one model call each, of 42 to 101 seconds.
-- [ ] The Lead and QA reviews finish.
+- [x] The Lead and QA reviews finish. Both finished on the same source, after the failures described below.
 - [ ] A confirmed defect leads to a repair proposal, and no repair starts before the owner approves it.
 - [ ] After approval, the repair and its independent recheck finish.
 - [ ] No step needed a manual fix to a file or the database.
@@ -324,7 +350,46 @@ llama-server process no longer running: exit status 0xc0000409
 - The application log now has Ollama's error text, but the page does not say that the model could not be loaded.
   It only says that CodingAssistant did not get a complete answer.
 
-The owner will start the QA review once more after freeing memory. The box for the reviews stays open.
+The owner then started the QA review once more, on `4ad1cb12`.
+
+#### QA review and Technical Lead decision on 4ad1cb12, run by the owner
+
+**QA review: FINISHED** on 2026-12-23, from 15:53:37 to 15:55:09 UTC, after two model calls (60 and 24 seconds)
+without a rejected answer. It has 9 findings. One optional quote was left out because it could not be proven. When
+the model began to load, 12.4 GiB of RAM was free; the lowest value was not measured. Claude compared each finding
+with the saved source by reading it; nothing was run. 3 are real, 2 are debatable and 4 are wrong.
+
+| # | Severity | File | Criterion | Claim | Verdict |
+|---|---|---|---|---|---|
+| 1 | Critical | `index.html` | implement-validation-logic:2 | `1e3` is accepted | Wrong: the finding itself says it is rejected |
+| 2 | Major | `index.html` | implement-validation-logic:3 | 2.5 people is only rejected on Calculate | Debatable: the specification also says "upon submission" |
+| 3 | Major | `index.html` | implement-accessibility-focus:1 | Errors should use `assertive` | Wrong: the plan asks for `polite` |
+| 4 | Minor | `index.html` | implement-calculation-engine:1 | The calculation is not in whole cents | Real, but it quotes line 136; the cause is line 132 |
+| 5 | Critical | `tests.html` | init-dom-structure:1 | The app's screen is missing | Wrong: this is the test page |
+| 6 | Critical | `tests.html` | implement-validation-logic:1 | `validateInput` is not defined | Real |
+| 7 | Critical | `tests.html` | implement-calculation-engine:1 | `calculateSplit` is not defined | Real |
+| 8 | Major | `tests.html` | init-dom-structure:2 | No `aria-live` area | Debatable |
+| 9 | Major | `tests.html` | init-dom-structure:4 | IDs differ from the app | Wrong: same reason as 5 |
+
+Of the two defects in `index.html` that the Lead review missed, finding 4 covers the cents only in part. No review
+found that line 156 prints a position instead of the number of people.
+
+**Escalation: the Technical Lead decision FINISHED and saved a fix plan.** This was read from a read-only copy of the
+database.
+
+- 16:19:01 UTC: dave proposed a delegation policy with all six operations. It was never approved and was replaced.
+- 16:21:15 UTC: dave approved revision 2, with only SendMessage, ScheduleWork, ReviewCode and ReviewAcceptance.
+- 16:21:27 UTC: dave started the session.
+- 16:24:15 to 16:24:25 UTC: the decision ran, with one accepted answer from `qwen3.5:9b`. It is `BlockerRaised`, to the
+  Product Owner.
+- 16:24:25 UTC: the application saved the fix plan from the Lead review, with 12 findings (`EscalationFixPlanSaved`).
+  The policy does not include writing source or requesting a repair, and no repair started.
+
+The decision's text repeats a wrong Lead finding: it says that `index.html` has an injection problem.
+
+**State when dave closed the application at 16:44 UTC:** no finding is classified, and there is no repair. dave had asked
+for a clearer page, which led to pull request #390. The next step, on `07c92646`, is to decide on the 12 findings of
+the saved plan.
 
 Before this trial, milestone B's repair loop had only ever run against scripted model replies. If the reviews
 find no defect, plant one, as the checklist directs: a part 2 that never triggers an escalation leaves the
