@@ -2260,11 +2260,11 @@ summary:focus-visible,
 .quality .quality-next h3 {
   font-size: 24px;
 }
-.quality-next > p:not(.eyebrow) {
+.quality-next > div > p:not(.eyebrow) {
   max-width: 75ch;
   margin: 0 0 14px;
 }
-.quality-next > button {
+.quality-next > div > button {
   padding: 10px 18px;
 }
 /* A refresh disables the buttons for a moment; only a lasting state should look disabled. */
@@ -2286,9 +2286,6 @@ summary:focus-visible,
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
-}
-.quality-reviews > div[data-next='true'] {
-  border-color: var(--accent);
 }
 .quality-reviews .eyebrow {
   margin: 0;
@@ -2341,4 +2338,116 @@ summary:focus-visible,
 /* A section that ended up with nothing in it takes no room. */
 .quality :is(section, article, ul, ol, dl, p):empty {
   display: none;
+}
+
+/* The four steps, and what else the owner can do now. */
+.flow-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.flow-steps li {
+  padding-top: 8px;
+  border-top: 4px solid var(--line);
+  color: var(--muted);
+}
+.flow-steps li[data-state='Now'] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.flow-steps span {
+  display: block;
+  font-size: 13px;
+}
+.quality .quality-next {
+  max-width: 1240px;
+}
+.flow-finding {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.flow-finding > * {
+  max-width: 100%;
+  margin: 0;
+}
+.flow-finding h4 {
+  font-size: 16px;
+}
+.flow-finding label {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+}
+.flow-finding textarea {
+  width: 100%;
+}
+.quality-next button[aria-pressed='true'] {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--surface);
+  font-weight: 600;
+}
+.quality-next .button-row {
+  align-items: center;
+}
+.flow-advice {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-left: 4px solid var(--accent);
+  background: var(--panel);
+}
+.flow-options {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.flow-options h4 {
+  margin: 0 0 10px;
+}
+.flow-options ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.flow-options li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+/* Beside a long list the other options stay in view, so nobody has to scroll to find them. */
+@media (min-width: 1051px) {
+  .quality-next:has(.flow-options) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 32px;
+    align-items: start;
+  }
+  .flow-options {
+    position: sticky;
+    top: 76px;
+    margin: 0;
+    padding: 0 0 0 24px;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+  .flow-options ul {
+    gap: 14px;
+  }
+  .flow-options li {
+    display: grid;
+  }
+}
+@media (max-width: 640px) {
+  .flow-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

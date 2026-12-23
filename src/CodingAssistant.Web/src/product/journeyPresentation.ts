@@ -36,16 +36,16 @@ const actions: Record<JourneyAction, string> = {
   'start-source': 'Authorize source-only engineering',
   'resume-source': 'Review source resume',
   'inspect-run': 'Inspect the saved run',
-  'start-lead-review': 'Review Lead review admission',
-  'start-qa-review': 'Review QA review admission',
-  'inspect-review': 'Inspect the saved review',
-  'inspect-recovery': 'Inspect repair and recovery',
+  'start-lead-review': 'Start the Lead review',
+  'start-qa-review': 'Start the QA review',
+  'inspect-review': 'See why the review stopped',
+  'inspect-recovery': 'See what happened to the repair',
   'inspect-delivery': 'Inspect source and remaining gates',
-  'review-triage': 'Review finding classifications',
-  'review-repair': 'Review bounded repair',
-  'review-recheck': 'Review exact independent recheck admission',
+  'review-triage': 'Decide which findings to fix',
+  'review-repair': 'Approve the repair',
+  'review-recheck': 'Check the repair',
   'inspect-collaboration': 'Inspect the saved collaboration session',
-  'prepare-finding-proposal': 'Review findings and repair proposal',
+  'prepare-finding-proposal': 'Decide which findings to fix',
 };
 export function nextActionLabel(state: JourneyState) {
   if (!state.action) return null;
@@ -77,12 +77,8 @@ export function journeyAnchor(state: JourneyState): string | null {
     return state.action === 'inspect-collaboration'
       ? 'journey-authorization'
       : 'journey-engineering';
-  if (state.destination === 'quality')
-    return state.stage === 'recovery'
-      ? 'journey-repair'
-      : state.stage === 'delivery'
-        ? 'journey-delivery'
-        : 'journey-reviews';
+  // The page itself puts the step, and its other options, at the top.
+  if (state.destination === 'quality') return 'journey-quality';
   return null;
 }
 // Initial landing is a one-time presentation choice for the explicitly requested

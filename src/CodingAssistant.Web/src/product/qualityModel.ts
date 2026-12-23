@@ -389,8 +389,18 @@ export function failureText(code: string | null): string {
 export type QualityStep = {
   title: string;
   body: string;
-  /** Where the control for this step is. Reviews start from the step itself. */
-  target: ReviewKind | 'repair' | 'source' | 'evidence' | 'engineering' | 'refresh' | null;
+  /** What the step card offers. */
+  target:
+    | ReviewKind
+    | 'decide'
+    | 'repair'
+    | 'check'
+    | 'recovery'
+    | 'source'
+    | 'evidence'
+    | 'engineering'
+    | 'refresh'
+    | null;
 };
 /** The one thing to do now, in words. It describes the derived journey and admits nothing. */
 export function qualityStep(
@@ -399,6 +409,7 @@ export function qualityStep(
 ): QualityStep {
   const kind: ReviewKind = journey.role === 'QA Engineer' ? 'qa' : 'lead';
   const name = kind === 'lead' ? 'Lead' : 'QA';
+  const round = journey.round ? journey.round + ' ' : '';
   if (journey.status === 'waiting')
     return { title: 'Reading saved state', body: journey.reason, target: null };
   if (journey.action === 'refresh')
@@ -416,7 +427,7 @@ export function qualityStep(
       return {
         title: `Start the ${name} review`,
         body:
-          (journey.round ? journey.round + ' ' : '') +
+          round +
           (kind === 'lead'
             ? 'A local model reads the saved source and lists any problems it sees.'
             : 'A local model checks the saved source against the approved acceptance criteria.') +
@@ -427,7 +438,7 @@ export function qualityStep(
       return {
         title: `Run the ${name} review again`,
         body:
-          (journey.round ? journey.round + ' ' : '') +
+          round +
           (journey.status === 'failed'
             ? 'The last attempt failed. ' + failureText(reviews[kind]?.errorCode ?? null)
             : 'The last attempt was stopped.') +
@@ -435,22 +446,40 @@ export function qualityStep(
         target: kind,
       };
     case 'prepare-finding-proposal':
+    case 'review-triage':
       return {
-        title: 'Go through the review findings',
-        body: 'The reviews found blocking concerns. Prepare a proposal to classify them. That does not start a repair.',
+        title: 'Which findings should be fixed?',
+        body:
+          round +
+          'The local models can be wrong, so decide on each finding. Nothing is saved until you press Save decisions.',
+        target: 'decide',
+      };
+    case 'review-repair':
+      return {
+        title: 'Approve this repair?',
+        body: round + 'Your decisions are saved. Nothing changes in the code until you approve.',
         target: 'repair',
       };
-    case 'review-triage':
-      return { title: 'Classify the findings', body: journey.reason, target: 'repair' };
-    case 'review-repair':
-      return { title: 'Decide on the repair', body: journey.reason, target: 'repair' };
     case 'review-recheck':
-      return { title: 'Request the recheck', body: journey.reason, target: 'repair' };
+      return {
+        title: 'The repair is saved. Check it now?',
+        body: 'A separate check reads the repaired code and says for each finding whether it is really fixed. It changes nothing.',
+        target: 'check',
+      };
     case 'inspect-recovery':
       // The cycle has two ends. This is one of them, and it is named.
-      return journey.status === 'stopped'
-        ? { title: 'Stopped', body: journey.reason, target: 'repair' }
-        : { title: 'Look at the repair', body: journey.reason, target: 'repair' };
+      return {
+        title:
+          journey.status === 'stopped'
+            ? 'Stopped'
+            : journey.status === 'failed'
+              ? /recheck/i.test(journey.reason)
+                ? 'The check did not finish'
+                : 'The repair did not finish'
+              : 'Some findings need another look',
+        body: journey.reason,
+        target: 'recovery',
+      };
     case 'inspect-delivery':
       return journey.status === 'source-only-complete'
         ? {

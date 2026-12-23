@@ -115,8 +115,51 @@ export function cycle(raw: unknown, p: string) {
   };
 }
 export type Cycle = ReturnType<typeof cycle>;
-export const readProposal = async (c: ProductClient, p: string, s: AbortSignal) =>
+const readLatestProposal = async (c: ProductClient, p: string, s: AbortSignal) =>
   nullable(record(await c.engineering('V9LatestRepair', p, s)).snapshot, (v) => proposal(v, p));
+// The Host returns only the newest list as "latest". The Lead and the QA review each have their own,
+// and a decided finding names its list, so an older one that still counts can be found again.
+async function readOlderPlans(c: ProductClient, p: string, s: AbortSignal, latestId: string) {
+  const page = record(await c.engineering('V9EngineeringIssues', p, s));
+  if (page.projectId !== p) throw Error('Wrong issue project');
+  const ids = new Set(
+    rows(page.issues, 1000, (x) =>
+      rows(record(x).triage ?? [], 1000, (x) => {
+        const t = record(x);
+        return t.current === true ? id(t.proposalId) : null;
+      }),
+    ).flat(),
+  );
+  const plans = await Promise.all(
+    [...ids]
+      .filter((x): x is string => x !== null && x !== latestId)
+      .map(async (proposalId) => {
+        const plan = proposal(
+          await c.engineering('V9RepairProposal', p, s, { path: { proposalId } }),
+          p,
+        );
+        if (plan.id !== proposalId) throw Error('Wrong repair proposal');
+        return plan;
+      }),
+  );
+  return plans.filter((x) => x.current);
+}
+/** Every finding list that counts for the code as it is now, newest first. */
+export async function readPlans(c: ProductClient, p: string, s: AbortSignal) {
+  const latest = await readLatestProposal(c, p, s);
+  if (!latest) return [];
+  const older = await readOlderPlans(c, p, s, latest.id);
+  return latest.current ? [latest, ...older] : older;
+}
+/** The list to work on: the newest, unless it is finished with nothing to repair and another is not. */
+export async function readProposal(c: ProductClient, p: string, s: AbortSignal) {
+  const latest = await readLatestProposal(c, p, s);
+  const undecided = (x: Proposal) => x.decisions.length < x.findings.length;
+  if (!latest || (latest.current && (undecided(latest) || latest.candidatePaths.length)))
+    return latest;
+  const older = await readOlderPlans(c, p, s, latest.id);
+  return older.find((x) => x.candidatePaths.length) ?? older.find(undecided) ?? latest;
+}
 export const readCycles = async (c: ProductClient, p: string, s: AbortSignal) =>
   rows(record(await c.engineering('V9RepairCycles', p, s)).cycles, 1000, (v) => cycle(v, p));
 export function recheck(raw: unknown, cycleId: string, recheckId?: string) {

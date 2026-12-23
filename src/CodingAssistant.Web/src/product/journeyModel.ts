@@ -492,7 +492,7 @@ function recoveryState(e: ReadyEvidence): JourneyState | null {
         'blocked',
         'quality',
         'Technical Lead',
-        'Classified findings require a specification, plan or verification decision rather than a source repair.',
+        'You answered every finding, but some with "Not sure", or with a problem in the specification or the plan. A repair does not settle those. A new review can look again.',
         'inspect-recovery',
       );
   }
@@ -794,6 +794,11 @@ export function deriveJourney(projectId: string, evidence: JourneyEvidence): Jou
     );
   if (evidence.collaboration) {
     const c = evidence.collaboration;
+    // Once both reviews of this source are finished, the owner's own next step is known. A question
+    // to the Technical Lead is optional then, so an open session does not take its place.
+    const reviewed = [lead, qa].every(
+      (r) => r?.state === 'Reviewed' && currentReview(r, run, delivery),
+    );
     if (
       c.current &&
       (!policyCurrent(evidence.policy, plan) ||
@@ -804,7 +809,7 @@ export function deriveJourney(projectId: string, evidence: JourneyEvidence): Jou
         c.binding.policyRevision !== evidence.policy?.revision)
     )
       return uncertain('Current collaboration does not match the approved policy and source.');
-    if (c.current && c.state === 'AwaitingDecision')
+    if (!reviewed && c.current && c.state === 'AwaitingDecision')
       return state(
         'review',
         'owner-action',
@@ -813,7 +818,7 @@ export function deriveJourney(projectId: string, evidence: JourneyEvidence): Jou
         'An explicitly admitted collaboration session awaits a decision; no dispatch is implied.',
         'inspect-collaboration',
       );
-    if (c.state === 'Interrupted' && c.binding.runId === run.run.id)
+    if (!reviewed && c.state === 'Interrupted' && c.binding.runId === run.run.id)
       return state(
         'review',
         'stopped',
@@ -863,7 +868,7 @@ export function deriveJourney(projectId: string, evidence: JourneyEvidence): Jou
       'blocked',
       'quality',
       'Technical Lead',
-      'Classified findings require a specification, plan or verification decision rather than a source repair.',
+      'You answered every finding, but some with "Not sure", or with a problem in the specification or the plan. A repair does not settle those. A new review can look again.',
       'inspect-recovery',
     );
   if (
