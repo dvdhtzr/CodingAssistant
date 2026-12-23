@@ -4,7 +4,7 @@
 **Initiative:** AEI (Adaptive Engineering Intelligence)  
 **Authority:** Roadmap for the new initiative; subordinate to existing accepted architecture, security, authorization, and release gates. Detailed work-package specifications and evidence thresholds are established before each implementation/qualification exercise.  
 **Companion tracker:** [AEI_PROGRESS.md](AEI_PROGRESS.md).  
-**Current milestone:** AEI-0 — no product behavior changed, no execution permission granted.
+**Current milestone:** see [AEI_PROGRESS.md](AEI_PROGRESS.md). No execution permission granted.
 
 ## 1. Mission and hypothesis
 

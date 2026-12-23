@@ -2,9 +2,9 @@
 
 This is the only roadmap. It says what comes next and in what order. For where things stand, see [current status](CURRENT_HANDOFF.md).
 
-## Now: the improvement plan of 2026-12-22
+## Finished: the improvement plan of 2026-12-22
 
-A review of the whole codebase produced six milestones. A to E are merged into `main`. F is next, and it needs the owner on a Windows machine with real models. The [full findings](https://claude.ai/artifact/5AFoLSQwZNZz4qG9dpZ7L2) are in the owner's review document, which needs the owner's access.
+A review of the whole codebase produced six milestones. All six are finished. The [full findings](https://claude.ai/artifact/5AFoLSQwZNZz4qG9dpZ7L2) are in the owner's review document, which needs the owner's access.
 
 | Milestone | Outcome | State |
 |---|---|---|
@@ -13,11 +13,11 @@ A review of the whole codebase produced six milestones. A to E are merged into `
 | **C. Leftovers** | Finished campaign material is out of the way, and the documents describe the application that exists. | Merged |
 | **D. Checks** | The backend tests run in about three minutes. Coverage floors, current API types and frontend lint can be checked on a branch, started by hand since 2026-12-22. Errors keep their cause. | Merged |
 | **E. Architecture** | One writer each for jobs and history, no circles between application modules, and a length limit for methods, all enforced by tests. | Merged |
-| **F. Windows acceptance** | The owner accepts the result on Windows with real models, with the [checklist](WINDOWS_ACCEPTANCE.md). | Open: prepared, not run |
+| **F. Windows acceptance** | The owner accepts the result on Windows with real models, with the [checklist](WINDOWS_ACCEPTANCE.md). | Passed on 2026-12-23 for `9bccfa59`, see the [record](WINDOWS_ACCEPTANCE_RECORD.md) |
 
 ## Next: Adaptive Engineering Intelligence
 
-The owner approved the direction of the [AEI roadmap](AEI_ROADMAP.md) on 2026-12-15. It is the detailed plan for the work after milestone F. Its first milestone, AEI-0, is still open, and it needs a new baseline because the application moved after it was written. Its progress is in [AEI_PROGRESS.md](AEI_PROGRESS.md).
+The owner approved the direction of the [AEI roadmap](AEI_ROADMAP.md) on 2026-12-15. It is the detailed plan for the work after milestone F. Its first milestone, AEI-0, is closed on `9bccfa59`. AEI-1, the benchmark, is next and has not started. The progress is in [AEI_PROGRESS.md](AEI_PROGRESS.md).
 
 ## Not scheduled
 
