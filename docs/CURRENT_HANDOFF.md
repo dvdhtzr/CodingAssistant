@@ -31,7 +31,7 @@ same two `RehearsalScriptTests` on every one of them, because another copy of th
 listening on port 5199; **no stage of that run is called passed.** The whole account, with test
 numbers and what was not built, is in [the run record](RUN_2026-12-23.md).
 
-A code review finished on 2026-12-22. Its improvement plan has six milestones, A to F, listed in the [roadmap](ROADMAP.md). A to E are merged into `main`. Pull request 384 (M1 run tracking) was merged on 2026-12-23, and two of the three pull requests from the unattended run are still open: 386 and 387. Stage 1 of that run, pull request 385, was merged into `main` on the owner's instruction, without a clean validation run. F, acceptance on Windows, is prepared and has not been run; it is the only step left in the plan. Nothing else merges into `main` without the owner's explicit approval.
+A code review finished on 2026-12-22. Its improvement plan has six milestones, A to F, listed in the [roadmap](ROADMAP.md). A to E are merged into `main`. Pull request 384 (M1 run tracking) was merged on 2026-12-23. Stages 1 and 2 of the unattended run, pull requests 385 and 386, were merged into `main` on the owner's instruction, without a clean validation run; 387, stage 3, is still open and now targets `main`. F, acceptance on Windows, is prepared and has not been run; it is the only step left in the plan. Nothing else merges into `main` without the owner's explicit approval.
 
 ## What waits for the owner
 
