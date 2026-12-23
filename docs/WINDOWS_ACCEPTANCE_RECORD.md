@@ -209,6 +209,54 @@ Limits seen in the trial:
 
 The evidence is in the `part2-*` folders of `%USERPROFILE%\source\repos\CodingAssistant-acceptance-evidence`.
 
+#### Reviews on 026d5de1, run by the owner
+
+**Lead review: FINISHED** on 2026-12-23, from 12:33:34 to 12:34:18 UTC, after two model calls (28.5 and 14.2
+seconds) without a rejected answer. It asked for changes, with 12 findings. Claude compared each one with the
+saved source by reading it; nothing was run. 4 are real, 3 are debatable and 5 are wrong.
+
+| # | Severity | Place | Claim | Verdict |
+|---|---|---|---|---|
+| 1 | Critical | `index.html` 151 | Script injection through the results | Wrong: only computed numbers are shown there |
+| 2 | Critical | `index.html` 132 | `1e3` is accepted | Wrong: the check on line 109 rejects it |
+| 3 | Major | `index.html` 89 | Looking up elements by ID; focus always goes to Bill | Debatable: the first part is harmless, the second repeats 5 |
+| 4 | Major | `index.html` 109 | The number check is too loose | Wrong: same mistake as 2 |
+| 5 | Major | `index.html` 165 | Focus goes to Bill even when Tip is invalid | Debatable: the rule it quotes allows the first input |
+| 6 | Minor | `index.html` 71 | `step` on a text field | Debatable: no effect, but the specification asks for it |
+| 7 | Critical | `tests.html` 70 | `validateInput` is not defined | Real |
+| 8 | Critical | `tests.html` 98 | `calculateSplit` is not defined | Real, same cause as 7 |
+| 9 | Critical | `tests.html` 108 | No element has the class `error` | Real |
+| 10 | Major | `tests.html` 56 | The script needs missing functions | Real, repeats 7 and 8 |
+| 11 | Major | `tests.html` 47 | Text field with `step` | Wrong: names no actual fault |
+| 12 | Minor | `tests.html` 120 | Values are not reset between tests | Wrong: each test sets the values it needs |
+
+It missed two real defects in `index.html`:
+
+- Line 156 prints each person's position instead of the number of people who pay that amount.
+- Line 132 does not round the bill to whole cents, so some totals are one cent too high. $1.10 without a tip for
+  2 people gives $0.56 and $0.55, together $1.11. This was found by reading the source and checking the arithmetic
+  separately. The trial above did not notice it either.
+
+**QA review: FAILED** on 2026-12-23, from 12:34:37 to 12:35:20 UTC (07:35 local time), with
+`LOCAL_MODEL_UNAVAILABLE`. The model `qwen3.6:35b-a3b` crashed while Ollama was loading it, so it never read the
+project and there are no QA findings. Ollama answered HTTP 500 after 42.21 seconds. The exact errors were:
+
+```text
+CUDA error: shared object initialization failed
+llama-server process no longer running: exit status 0xc0000409
+```
+
+- Probable cause, not proven: too little memory. The model needs about 21 GB. When the load began, 11.7 GiB of RAM,
+  14.0 GiB of RAM and page file together, and 10.8 GiB on the graphics card were free. The same load left 0.37 GB
+  of that total in the trial. Against this cause: some loads that began with less memory had succeeded. Memory was
+  not measured at the moment of the crash.
+- Nothing else used Ollama at that moment, and Ollama had not been restarted or updated.
+- The application made one attempt and does not retry this kind of failure automatically.
+- The application log now has Ollama's error text, but the page does not say that the model could not be loaded.
+  It only says that CodingAssistant did not get a complete answer.
+
+The owner will start the QA review once more after freeing memory. The box for the reviews stays open.
+
 Before this trial, milestone B's repair loop had only ever run against scripted model replies. If the reviews
 find no defect, plant one, as the checklist directs: a part 2 that never triggers an escalation leaves the
 least-proven behaviour in the application still unproven.
