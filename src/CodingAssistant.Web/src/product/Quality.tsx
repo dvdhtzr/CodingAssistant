@@ -830,6 +830,8 @@ export function Quality({
           )}
           {panel === 'ask' && (
             <AskPanel
+              plan={approvedPlan}
+              sourceSha256={source}
               allowed={questionAllowed(policy.value, approvedPlan)}
               replaces={
                 policy.value?.status === 'Approved' && !questionAllowed(policy.value, approvedPlan)

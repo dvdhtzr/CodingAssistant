@@ -81,7 +81,11 @@ test('one click per approval, from the findings to the checked repair', async ()
     const findings = next.locator('.flow-finding');
     assert.equal(await findings.count(), 2);
     await findings.nth(0).getByRole('button', { name: 'Fix it' }).click();
+    // No finding is answered by default, and one answer is not enough.
+    assert.equal(await findings.nth(1).locator('[aria-pressed="true"]').count(), 0);
+    assert.equal(await save.isDisabled(), true);
     await findings.nth(1).getByRole('button', { name: 'Not a problem' }).click();
+    await next.getByText('This saves your answers: 1 × Fix it, 1 × Not a problem.').waitFor();
     // Looking at the other list keeps the draft.
     await next.getByRole('button', { name: 'Decide on the QA findings' }).click();
     await next
@@ -287,6 +291,10 @@ test('one click allows and asks the Technical Lead, and nothing more', async () 
     const next = page.getByRole('region', { name: 'Next step' });
     await next.getByRole('button', { name: 'Ask the Technical Lead first' }).click();
     await next.getByText(/does not allow it to/).waitFor();
+    await next.getByText('Show exactly what this click approves').click();
+    await next.getByText(/SendMessage, ScheduleWork, ReviewCode, ReviewAcceptance/).waitFor();
+    await next.getByText('Plan: ' + plan.planSha256).waitFor();
+    await next.getByText('Code: ' + sourceSha256).waitFor();
     assert.equal(writes.length, 0);
     await next.getByRole('button', { name: 'Allow and ask' }).click();
     const advice = next.getByLabel('Advice from the Technical Lead');

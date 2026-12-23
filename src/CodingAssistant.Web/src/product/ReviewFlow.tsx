@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { hostChoice } from './coordinationModel';
 import type { Policy } from './engineeringModel';
+import type { Plan } from './planningModel';
 import type { Review, ReviewKind } from './qualityModel';
 import type { Proposal } from './repairReadback';
 import type { readAdvice } from './repairActions';
@@ -13,6 +14,7 @@ import {
   findingRows,
   flowSteps,
   planKind,
+  questionOperations,
   type FlowStage,
   type Pick,
 } from './reviewFlowModel';
@@ -131,7 +133,16 @@ export function DecidePanel({
           </button>
           <span className="muted" role="status">
             {draft.problem ??
-              `${draft.decided} of ${draft.total} decided. Saved decisions can't be changed.`}
+              (draft.complete
+                ? `This saves your answers: ${choices
+                    .map((c) => ({
+                      label: c.label,
+                      n: rows.filter((f) => !f.decision && picks[f.key]?.choice === c.key).length,
+                    }))
+                    .filter((c) => c.n)
+                    .map((c) => c.n + ' × ' + c.label)
+                    .join(', ')}. They can't be changed afterwards.`
+                : `${draft.decided} of ${draft.total} decided. Saved decisions can't be changed.`)}
           </span>
         </div>
       )}
@@ -266,9 +277,13 @@ export function AdviceNote({
 export function AskPanel({
   allowed,
   replaces,
+  plan,
+  sourceSha256,
   onAsk,
   disabled,
 }: {
+  plan: Plan | null;
+  sourceSha256: string;
   /** An approved permission already covers the question. */
   allowed: boolean;
   /** An approved permission exists, but it does not cover the question. */
@@ -296,6 +311,23 @@ export function AskPanel({
       <button className="primary" disabled={disabled} onClick={onAsk}>
         {allowed ? 'Ask' : 'Allow and ask'}
       </button>
+      <details>
+        <summary>Show exactly what this click approves</summary>
+        <ol>
+          {!allowed && (
+            <li>
+              A permission with only these operations: {questionOperations.join(', ')}. It counts
+              only for the approved plan, revision {plan?.revision}.
+              <p className="digest">Plan: {plan?.planSha256}</p>
+            </li>
+          )}
+          <li>
+            One session about exactly this code.
+            <p className="digest">Code: {sourceSha256}</p>
+          </li>
+          <li>One question to the Technical Lead in that session.</li>
+        </ol>
+      </details>
     </>
   );
 }

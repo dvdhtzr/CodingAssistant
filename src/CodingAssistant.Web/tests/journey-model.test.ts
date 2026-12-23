@@ -564,6 +564,9 @@ test('an open question to the Technical Lead does not hide the step after two fi
   assert.equal(deriveJourney(p, open).action, 'inspect-collaboration');
   assert.equal(deriveJourney(p, { ...open, lead }).action, 'inspect-collaboration');
   assert.notEqual(deriveJourney(p, { ...open, lead, qa }).action, 'inspect-collaboration');
+  // A restart of the application marks the session as interrupted.
+  const interrupted = { ...open, collaboration: { ...collaboration, state: 'Interrupted' } };
+  assert.notEqual(deriveJourney(p, { ...interrupted, lead, qa }).action, 'inspect-collaboration');
   // It must still belong to the approved permission and the current source.
   assert.equal(deriveJourney(p, { ...open, lead, qa, policy: null }).status, 'uncertain');
 });
