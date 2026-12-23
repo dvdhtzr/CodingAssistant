@@ -14,6 +14,8 @@ public static class ProjectGuideEndpoints
 {
     public sealed record V9OpenedGitHubProject(string ProjectId, AtlasImportedRepository Import);
 
+    public sealed record V9NewestGitHubCommit(string RepositoryUrl, string CommitSha);
+
     public sealed record V9GuideStatement(string Text, string Path, int StartLine, int EndLine);
 
     /// <summary>One part of the guide. <c>LeftOut</c> counts statements whose place did not check out.</summary>
@@ -28,6 +30,13 @@ public static class ProjectGuideEndpoints
     public static RouteGroupBuilder MapProjectGuideEndpoints(this RouteGroupBuilder api)
     {
         const string guide = "/projects/{projectId}/atlas-imports/{importId}/guide";
+
+        api.MapGet("/github/newest-commit", async (string? repositoryUrl, AtlasImportService atlas, CancellationToken cancellation) =>
+        {
+            var commit = await atlas.NewestAsync(repositoryUrl, cancellation);
+            return Results.Ok(new V9NewestGitHubCommit(commit.RepositoryUrl, commit.Commit));
+        })
+            .WithName("V9NewestGitHubCommit").Produces<V9NewestGitHubCommit>();
 
         api.MapPost("/projects/open-github", async (OpenGitHubProjectRequest request, AtlasImportService atlas,
             CancellationToken cancellation) =>

@@ -149,6 +149,7 @@ public sealed class TestHost : WebApplicationFactory<Program>
             services.AddSingleton<IChatClientFactory>(provider =>
                 QualificationChatFactory?.Invoke(Chat, provider.GetRequiredService<ILoggerFactory>()) ?? Chat);
             services.AddSingleton<Application.Atlas.IGitHubArchiveDownloader>(Archives);
+            services.AddSingleton<Application.Atlas.IGitHubNewestCommit>(Archives);
             QualificationServices?.Invoke(services);
         });
     }
@@ -675,11 +676,17 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 /// Serves one fixture archive for any commit and records what was asked for (the v1 smoke test's
 /// <c>AtlasFixtureDownloader</c>). No network is used.
 /// </summary>
-public sealed class FixtureArchiveDownloader : Application.Atlas.IGitHubArchiveDownloader
+public sealed class FixtureArchiveDownloader : Application.Atlas.IGitHubArchiveDownloader, Application.Atlas.IGitHubNewestCommit
 {
     private int _downloads;
 
     public int Downloads => _downloads;
+
+    public static string Newest { get; } = new('e', 40);
+
+    public Task<string> FindAsync(string owner, string repo, CancellationToken cancellation) => repo == "Missing"
+        ? Task.FromException<string>(new DomainException(ErrorCode.AtlasRepositoryNotAccessible))
+        : Task.FromResult(Newest);
 
     public Domain.Atlas.GitHubCommit? Last { get; private set; }
 

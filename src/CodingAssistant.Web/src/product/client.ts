@@ -19,6 +19,7 @@ import {
   planView,
 } from './planningModel';
 import { openedProject } from './guideModel';
+import { importRequest } from './importModel';
 import { featureView, projectList, projectView, statusView, validId } from './model';
 
 type Operations = ProductOperations &
@@ -546,6 +547,7 @@ const operations = {
     route: '/api/projects/{projectId}/atlas-imports/drift',
     status: 200,
   },
+  V9NewestGitHubCommit: { method: 'GET', route: '/api/github/newest-commit', status: 200 },
   V9OpenGitHubProject: { method: 'POST', route: '/api/projects/open-github', status: 200 },
   V9ProjectGuide: {
     method: 'GET',
@@ -1091,6 +1093,12 @@ export class ProductClient {
     query?: Operations[K]['query'],
   ): Promise<Response<K>> {
     return this.send<K>(id, signal, id === 'V9LocalModels' ? undefined : project, query);
+  }
+  async newestCommit(repositoryUrl: string, signal: AbortSignal) {
+    const found = await this.send('V9NewestGitHubCommit', signal, undefined, { repositoryUrl });
+    const exact = importRequest(String(found.repositoryUrl), String(found.commitSha));
+    if (exact.repositoryUrl !== repositoryUrl) throw new Error('Another project was looked up');
+    return exact;
   }
   async openGitHub(body: Body<'V9OpenGitHubProject'>, signal: AbortSignal) {
     return openedProject(

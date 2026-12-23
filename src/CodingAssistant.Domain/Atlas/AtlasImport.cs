@@ -14,7 +14,14 @@ public sealed partial record GitHubCommit(string Owner, string Repo, string Comm
 
     public static GitHubCommit Parse(string? repositoryUrl, string? commitSha)
     {
-        if (repositoryUrl is null || repositoryUrl.Length > 250 || commitSha is null || !CommitHash().IsMatch(commitSha) ||
+        var (owner, repo) = ParseRepository(repositoryUrl);
+        return commitSha is not null && CommitHash().IsMatch(commitSha) ? new GitHubCommit(owner, repo, commitSha) : throw Invalid();
+    }
+
+    /// <summary>The owner and name of a public repository address, under the same rules, before a commit is known.</summary>
+    public static (string Owner, string Repo) ParseRepository(string? repositoryUrl)
+    {
+        if (repositoryUrl is null || repositoryUrl.Length > 250 ||
             !Uri.TryCreate(repositoryUrl, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps ||
             url.Host != "github.com" || !url.IsDefaultPort || url.UserInfo.Length != 0 || url.Query.Length != 0 ||
             url.Fragment.Length != 0)
@@ -31,7 +38,7 @@ public sealed partial record GitHubCommit(string Owner, string Repo, string Comm
         var owner = segments[0];
         var repo = segments[1].EndsWith(".git", StringComparison.Ordinal) ? segments[1][..^4] : segments[1];
         return RepoSegment().IsMatch(owner) && RepoSegment().IsMatch(repo) && !owner.StartsWith('.') && !repo.StartsWith('.')
-            ? new GitHubCommit(owner, repo, commitSha)
+            ? (owner, repo)
             : throw Invalid();
     }
 
