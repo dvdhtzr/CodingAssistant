@@ -184,6 +184,8 @@ public sealed class OllamaChatClientTests
     [InlineData("""{"error":"unable to load model: /root/.ollama/models/blobs/sha256-abc"}""", "LOCAL_MODEL_NOT_LOADED")]
     [InlineData("""{"error":"llama runner process has terminated: exit status 2"}""", "LOCAL_MODEL_NOT_LOADED")]
     [InlineData("""{"error":"error loading model: unable to allocate CUDA0 buffer"}""", "LOCAL_MODEL_NOT_LOADED")]
+    [InlineData("""{"error":"llama-server process no longer running: exit status 0xc0000409: The system detected an overrun of a stack-based buffer in this application. CUDA error: shared object initialization failed\nCUDA error"}""", "LOCAL_MODEL_NOT_LOADED")]
+    [InlineData("""{"error":"CUDA error: shared object initialization failed"}""", "LOCAL_MODEL_NOT_LOADED")]
     [InlineData("""{"error":500}""", "LOCAL_MODEL_UNAVAILABLE")]
     [InlineData("not json", "LOCAL_MODEL_UNAVAILABLE")]
     [InlineData("", "LOCAL_MODEL_UNAVAILABLE")]

@@ -18,7 +18,7 @@ import {
 import { currentReview, type Review, type deliveryDetails } from './qualityModel.ts';
 import type { Destination } from './model.ts';
 import type { Proposal, Cycle, readRecheck, readRecovery } from './repairReadback';
-import type { IssuePage } from './issueModel.ts';
+import { ownerAnswer, type IssuePage } from './issueModel.ts';
 import type { readSession } from './TeamAuthorization';
 
 export type JourneyStage =
@@ -70,6 +70,8 @@ export type JourneyState = {
   destination: Destination;
   role: string;
   reason: string;
+  /** What the last recheck left behind, when this step follows a repair. */
+  round?: string;
   action: JourneyAction | null;
   topic?: string;
 };
@@ -246,10 +248,12 @@ const roleNames: Record<string, string> = {
   LeadSoftwareEngineer: 'Lead Software Engineer',
   QaEngineer: 'QA Engineer',
 };
-// The round the owner is in: one more than the number of repair cycles already judged.
+// The round that was just rechecked. Its own outcome is already in the list.
 function roundNumber(root: { value: { outcomes: readonly string[] } } | null): number {
-  return (root?.value.outcomes.length ?? 0) + 1;
+  return Math.max(1, root?.value.outcomes.length ?? 0);
 }
+
+const severe = (i: IssuePage['issues'][number]) => ['Major', 'Critical'].includes(i.severity);
 
 // What the recheck left open, counted, in words.
 function openWords(open: number, total: number): string {
@@ -257,6 +261,14 @@ function openWords(open: number, total: number): string {
   if (open === 0) return 'Every finding it looked at is addressed.';
   const subject = total === 1 ? '1 finding' : open + ' of ' + total + ' findings';
   return subject + (open === 1 ? ' is' : ' are') + ' still open after it.';
+}
+
+function openAfterRecheck<T extends { gate: string; verdict: string }>(
+  findings: readonly T[],
+): T[] {
+  return findings.filter(
+    (f) => f.gate !== 'OwnerRejected' && (f.gate !== 'Passed' || f.verdict !== 'Addressed'),
+  );
 }
 
 // Why the application stopped, in the owner's words rather than the rule's.
@@ -270,9 +282,15 @@ function stopWords(reason: string): string {
   return 'Stopped: ' + reason + '.';
 }
 
+// The same step, told as part of the round it follows.
+function inRound(s: JourneyState, rechecked: string): JourneyState {
+  return rechecked ? { ...s, reason: rechecked + ' ' + s.reason, round: rechecked } : s;
+}
+
 function recoveryState(e: ReadyEvidence): JourneyState | null {
   const { run, delivery, details, recovery, lead, qa } = e;
   const { cycles, proposal, recheck, root, issues } = recovery;
+  let rechecked = '';
   const current = cycles.filter((c) => c.current);
   if (
     current.length > 1 ||
@@ -360,12 +378,16 @@ function recoveryState(e: ReadyEvidence): JourneyState | null {
     // finding, so "open" means: the recheck did not confirm it as addressed.
     // Handled means one of two things: the recheck confirmed the repair, or the owner
     // classified the finding as something other than a defect and gave a reason.
-    const open = r.findings.filter(
-      (f) => f.gate !== 'OwnerRejected' && (f.gate !== 'Passed' || f.verdict !== 'Addressed'),
-    );
+    const open = openAfterRecheck(r.findings);
     const round = roundNumber(root);
     const left = openWords(open.length, r.findings.length);
-    if (root?.value.stopped || root?.value.action === 'Escalate')
+    // The rule counts new review findings until the owner answers them. As long as some have no
+    // answer, a stop for lack of progress is not final, so the owner can still classify them.
+    const unanswered =
+      !root?.value.stopped &&
+      root?.value.reason === 'NoProgressAfterStrategyChange' &&
+      !!issues?.issues.some((i) => severe(i) && ownerAnswer(i) === 'none');
+    if (root?.value.stopped || (root?.value.action === 'Escalate' && !unanswered))
       return state(
         'recovery',
         'stopped',
@@ -380,34 +402,7 @@ function recoveryState(e: ReadyEvidence): JourneyState | null {
           ' Nothing retries by itself.',
         'inspect-recovery',
       );
-    // A strategy change is not a blockage: the application has already started the next
-    // round's Lead review of the repaired source.
-    if (root?.value.action === 'ChangeStrategy')
-      return state(
-        'recovery',
-        'running',
-        'quality',
-        'Lead / QA reviewers',
-        'Round ' +
-          round +
-          ' did not make progress. ' +
-          left +
-          ' A new Lead review of the repaired source has been started, so the next round can begin.',
-      );
-    if (open.length && root?.value.action === 'Continue')
-      return state(
-        'recovery',
-        'owner-action',
-        'quality',
-        'Technical Lead',
-        'Round ' +
-          round +
-          ' has been rechecked. ' +
-          left +
-          ' Classify what is left and authorize the next repair, or stop here.',
-        'review-repair',
-      );
-    if (open.length)
+    if (open.length && !root)
       return state(
         'recovery',
         'blocked',
@@ -416,6 +411,20 @@ function recoveryState(e: ReadyEvidence): JourneyState | null {
         'Round ' + round + ' has been rechecked. ' + left + ' Look at the saved repair evidence.',
         'inspect-recovery',
       );
+    // The next round needs findings about the repaired source. After a round without progress the
+    // application starts that Lead review itself; otherwise the owner starts it. Its running, failed
+    // or missing state is the step. Once it is there, the findings are classified as in round 1.
+    if (root) {
+      rechecked =
+        'Round ' +
+        round +
+        (root.value.action === 'ChangeStrategy'
+          ? ' did not make progress. '
+          : ' has been rechecked. ') +
+        left;
+      const next = run && !proposal?.current ? reviewState('lead', lead, run, delivery) : null;
+      if (next) return inRound(next, rechecked);
+    }
   }
   const lineage = details.repair;
   if (lineage && lineage.state !== 'StaticConcernsAddressed')
@@ -448,22 +457,28 @@ function recoveryState(e: ReadyEvidence): JourneyState | null {
     )
       return uncertain('Current repair proposal and reviewed source bindings disagree.');
     if (proposal.decisions.length < proposal.findings.length)
-      return state(
-        'recovery',
-        'owner-action',
-        'quality',
-        'Technical Lead',
-        'The current repair proposal still needs finding classifications. Review the grounded findings.',
-        'review-triage',
+      return inRound(
+        state(
+          'recovery',
+          'owner-action',
+          'quality',
+          'Technical Lead',
+          'The current repair proposal still needs finding classifications. Review the grounded findings.',
+          'review-triage',
+        ),
+        rechecked,
       );
     if (proposal.candidatePaths.length)
-      return state(
-        'recovery',
-        'owner-action',
-        'quality',
-        'Software Engineer',
-        'Classified defect paths are available. Review and explicitly authorize a bounded repair if appropriate.',
-        'review-repair',
+      return inRound(
+        state(
+          'recovery',
+          'owner-action',
+          'quality',
+          'Software Engineer',
+          'Classified defect paths are available. Review and explicitly authorize a bounded repair if appropriate.',
+          'review-repair',
+        ),
+        rechecked,
       );
     if (
       proposal.decisions.some((d) =>
@@ -831,10 +846,29 @@ export function deriveJourney(projectId: string, evidence: JourneyEvidence): Jou
     return uncertain('Independent review and delivery evidence do not agree.');
   const issues = evidence.recovery.issues;
   if (!issues) return uncertain('Current engineering issue history has not been read.');
-  const blockers = delivery.blockers;
+  // The Host keeps listing a severe finding the owner rejected, and keeps its delivery gates. For
+  // the review cycle it is answered: there is nothing left to classify or to repair.
+  const concerns = issues.issues.filter(severe),
+    rejected = concerns.filter((i) => ownerAnswer(i) === 'rejected').length,
+    allRejected = concerns.length > 0 && rejected === concerns.length;
+  const blockers = delivery.blockers.filter(
+    (b) => !allRejected || !['INDEPENDENT_REVIEW_CONCERNS', 'UNRESOLVED_STATIC_ISSUES'].includes(b),
+  );
+  if (
+    concerns.length > rejected &&
+    concerns.every((i) => ['rejected', 'needs-decision'].includes(ownerAnswer(i)))
+  )
+    return state(
+      'recovery',
+      'blocked',
+      'quality',
+      'Technical Lead',
+      'Classified findings require a specification, plan or verification decision rather than a source repair.',
+      'inspect-recovery',
+    );
   if (
     blockers.some((b) => ['INDEPENDENT_REVIEW_CONCERNS', 'UNRESOLVED_STATIC_ISSUES'].includes(b)) ||
-    issues.issues.some((i) => i.state === 'Open' && ['Major', 'Critical'].includes(i.severity))
+    concerns.length > rejected
   )
     return state(
       'recovery',
@@ -843,6 +877,21 @@ export function deriveJourney(projectId: string, evidence: JourneyEvidence): Jou
       'Technical Lead',
       'Current static reviews or retained issues contain blocking concerns. Review findings and prepare a grounded repair proposal if appropriate.',
       'prepare-finding-proposal',
+    );
+  // A new review that no longer mentions a finding does not prove that the repair fixed it.
+  const left = openAfterRecheck(
+    (evidence.recovery.root && evidence.recovery.recheck?.value?.findings) || [],
+  );
+  if (left.length)
+    return state(
+      'recovery',
+      'blocked',
+      'quality',
+      'Technical Lead',
+      'The new reviews leave nothing to repair, but the last recheck did not confirm ' +
+        (left.length === 1 ? '1 finding' : left.length + ' findings') +
+        ' as fixed. Look at the recheck, then request another review if you want one.',
+      'inspect-recovery',
     );
   // Only source-only generation and static review completion are described here.
   // Host blockers remain visible; qualified verification and acceptance are not granted.
@@ -865,7 +914,13 @@ export function deriveJourney(projectId: string, evidence: JourneyEvidence): Jou
     'source-only-complete',
     'quality',
     'Engineering team',
-    'Current source and independent static reviews are saved. Inspect or export unverified source. Qualified runtime verification, product acceptance and delivery permission remain unavailable.',
+    'Current source and independent static reviews are saved. Inspect or export unverified source. Qualified runtime verification, product acceptance and delivery permission remain unavailable.' +
+      (rejected
+        ? ' ' +
+          rejected +
+          (rejected === 1 ? ' finding you rejected stays' : ' findings you rejected stay') +
+          ' listed in the evidence.'
+        : ''),
     'inspect-delivery',
   );
 }

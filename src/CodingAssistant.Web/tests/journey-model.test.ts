@@ -552,6 +552,34 @@ test('focused collaboration follows actual saved requirements and required appro
   assert.equal(collaborationLanding({ ...state, destination: 'quality' }), 'conversation');
 });
 
+// A severe Lead finding on the current source, with or without the owner's answer.
+const concern = (classification?: string, byOwner = true, reviewId = lead.id) => ({
+  id: h,
+  state: 'Open',
+  path: 'index.html',
+  fileSha256: h,
+  origin: 'LeadSoftwareEngineer',
+  category: 'Correctness',
+  severity: 'Major',
+  evidence: 'Evidence',
+  requirement: 'Requirement',
+  recommendation: 'Recommendation',
+  sourceExcerpt: 'saved',
+  references: [
+    {
+      reviewId: lead.id,
+      path: 'index.html',
+      leaseId: 'd'.repeat(32),
+      findingIndex: 0,
+      responseSha256: h,
+      current: true,
+      latestReview: true,
+    },
+  ],
+  dispositions: [],
+  triage: classification ? [{ reviewId, findingIndex: 0, classification, byOwner }] : [],
+});
+
 test('a rechecked repair names its round, counts what is open and leads to the next round', () => {
   const cycle = {
     id: '1'.repeat(32),
@@ -612,20 +640,73 @@ test('a rechecked repair names its round, counts what is open and leads to the n
     },
   });
 
-  // Continue, with something still open: the owner is led to the next repair, not to a dead end.
+  // Continue, with something still open: the repaired source needs a new Lead review first, because
+  // the old proposal belongs to the old source. One saved outcome is round 1, not round 2.
   const next = deriveJourney(p, evidence(recovery({}), ['NotAddressed', 'Addressed']));
   assert.equal(next.status, 'owner-action');
-  assert.equal(next.action, 'review-repair');
-  assert.match(next.reason, /Round 2 /);
-  assert.match(next.reason, /1 of 2 findings is still open/);
+  assert.equal(next.action, 'start-lead-review');
+  assert.match(next.reason, /^Round 1 has been rechecked\. 1 of 2 findings is still open/);
+  assert.match(qualityStep(next, { lead: null, qa: null }).body, /^Round 1 has been rechecked/);
 
-  // A strategy change is the next round starting, not a blockage.
-  const changed = deriveJourney(
-    p,
-    evidence(recovery({ action: 'ChangeStrategy' }), ['NotAddressed']),
-  );
+  // After a round without progress the application starts that review itself.
+  const change = evidence(recovery({ action: 'ChangeStrategy' }), ['NotAddressed']);
+  const changed = deriveJourney(p, { ...change, lead: { ...lead, state: 'Running' } });
   assert.equal(changed.status, 'running');
-  assert.match(changed.reason, /new Lead review of the repaired source has been started/);
+  assert.match(changed.reason, /^Round 1 did not make progress/);
+  // It is not "running" when no review runs, and a failed one is named.
+  assert.equal(deriveJourney(p, change).action, 'start-lead-review');
+  assert.equal(
+    deriveJourney(p, { ...change, lead: { ...lead, state: 'Failed', errorCode: 'X' } }).action,
+    'inspect-review',
+  );
+
+  // Once the new proposal exists, the owner classifies it and authorizes the next repair.
+  const fresh = {
+    id: '6'.repeat(32),
+    current: true,
+    origin: 'LeadSoftwareEngineer',
+    reviewId: lead.id,
+    runId: rid,
+    sourceSha256: h,
+    lineageSha256: l,
+    planSha256: h,
+    findings: [{}],
+    decisions: [],
+    candidatePaths: [],
+  } as unknown as NonNullable<typeof ready.recovery.proposal>;
+  const second = (proposal: object) =>
+    deriveJourney(p, {
+      ...change,
+      lead,
+      recovery: { ...change.recovery, proposal: { ...fresh, ...proposal } },
+    });
+  assert.equal(second({}).action, 'review-triage');
+  assert.match(second({}).reason, /^Round 1 did not make progress/);
+  assert.equal(
+    second({
+      decisions: [{ classification: 'ImplementationDefect' }],
+      candidatePaths: ['index.html'],
+    }).action,
+    'review-repair',
+  );
+
+  // New findings count against the round until the owner answers them, so that stop is not final.
+  const unanswered = evidence(
+    recovery({ action: 'Escalate', reason: 'NoProgressAfterStrategyChange' }),
+    ['Addressed'],
+  );
+  assert.equal(
+    deriveJourney(p, {
+      ...unanswered,
+      lead,
+      recovery: {
+        ...unanswered.recovery,
+        proposal: fresh,
+        issues: { ...ready.recovery.issues!, issues: [concern()] },
+      },
+    }).action,
+    'review-triage',
+  );
 
   // Each way of stopping says why, in words, and offers no retry.
   for (const [reason, words] of [
@@ -665,4 +746,115 @@ test('a rechecked repair names its round, counts what is open and leads to the n
     },
   };
   assert.notEqual(deriveJourney(p, rejected).action, 'inspect-recovery');
+});
+
+test('rejected findings do not hold up the end of the cycle, and unconfirmed repairs do', () => {
+  const reviews = [lead, qa].map((r, i) => ({
+    role: i ? 'QaEngineer' : 'LeadSoftwareEngineer',
+    reviewId: r.id,
+    runId: r.runId,
+    sourceSha256: r.sourceSha256,
+    lineageSha256: r.lineageSha256,
+    bindingSha256: r.bindingSha256,
+    model: r.model,
+    state: 'Reviewed',
+    current: true,
+    findings: 1,
+    blockingFindings: i ? 0 : 1,
+    acceptedReports: 1,
+  }));
+  const at = (issue: ReturnType<typeof concern>, more: object = {}) =>
+    deriveJourney(p, {
+      ...ready,
+      lead,
+      qa,
+      details: { ...details, reviews },
+      delivery: {
+        ...delivery,
+        blockers: [
+          'INDEPENDENT_REVIEW_CONCERNS',
+          'UNRESOLVED_STATIC_ISSUES',
+          'QUALIFIED_VERIFICATION_REQUIRED',
+        ],
+      },
+      recovery: {
+        ...ready.recovery,
+        issues: { ...ready.recovery.issues!, issues: [issue] },
+        ...more,
+      },
+    });
+
+  const done = at(concern('NonBlockingImprovement'));
+  assert.equal(done.status, 'source-only-complete');
+  assert.match(done.reason, /1 finding you rejected stays listed/);
+  // No answer, a defect, another review's answer and the Technical Lead's answer do not count.
+  for (const open of [
+    concern(),
+    concern('ImplementationDefect'),
+    concern('NonBlockingImprovement', true, '9'.repeat(32)),
+    concern('NonBlockingImprovement', false),
+  ])
+    assert.equal(at(open).action, 'prepare-finding-proposal');
+  for (const other of ['NeedsVerification', 'SpecificationAmbiguity', 'PlanChangeRequired'])
+    assert.equal(at(concern(other)).action, 'inspect-recovery');
+
+  // The last recheck decides too: a repair it did not confirm holds the end up, a rejected finding does not.
+  const after = (gate: string, verdict: string) =>
+    at(concern('NonBlockingImprovement'), {
+      cycles: [
+        {
+          id: '1'.repeat(32),
+          runId: rid,
+          parentRunId: '2'.repeat(32),
+          proposalId: '3'.repeat(32),
+          model: 'fixture:7b',
+          paths: ['index.html'],
+          parentSourceSha256: l,
+          sourceSha256: h,
+          bindingSha256: h,
+          jobState: 'Succeeded',
+          runStatus: 'Generated',
+          phase: 'RepairGenerated',
+          errorCode: null,
+          current: true,
+          createdUtc: t,
+          stagedProtocol: null,
+          grantId: null,
+        },
+      ],
+      root: {
+        proposalId: '3'.repeat(32),
+        value: {
+          outcomes: ['Progress'],
+          cycleInFlight: false,
+          alternateStrategyUsed: false,
+          action: 'Continue',
+          reason: 'None',
+          stopped: null,
+          latestRunId: rid,
+          latestSourceSha256: h,
+        },
+      },
+      recheck: {
+        cycleId: '1'.repeat(32),
+        value: {
+          id: '5'.repeat(32),
+          state: 'Succeeded',
+          findings: [
+            {
+              reviewId: '4'.repeat(32),
+              index: 0,
+              path: 'index.html',
+              origin: 'LeadSoftwareEngineer',
+              gate,
+              verdict,
+              state: 'Open',
+            },
+          ],
+        },
+      },
+    });
+  assert.equal(after('Passed', 'Addressed').status, 'source-only-complete');
+  assert.equal(after('OwnerRejected', 'RejectedByOwner').status, 'source-only-complete');
+  assert.match(after('Passed', 'NotAddressed').reason, /did not confirm 1 finding as fixed/);
 });

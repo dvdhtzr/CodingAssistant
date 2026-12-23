@@ -102,10 +102,11 @@ internal sealed class EfRepairRecheckStore(IDbContextFactory<AppDbContext> conte
             work.Findings.Any(expected => !findings.Any(actual => actual.ReviewId == expected.ReviewId &&
                 actual.Path == expected.Finding.Path && actual.FindingIndex == expected.FindingIndex &&
                 actual.Origin == expected.Finding.Origin &&
-                actual.Gate == RepairRecheckGate.Evaluate(expected.Finding, work.Child.Sources, work.Binding.AuthorizedPaths) &&
+                actual.Gate == RepairRecheckGate.Evaluate(expected.Finding, expected.Classification, work.Child.Sources,
+                    work.Binding.AuthorizedPaths) &&
                 actual.State == "Open" && actual.Receipt is null &&
-                (actual.Gate == RepairRecheckGate.Passed ? actual.Verdict is "Addressed" or "NotAddressed" or "UnableToDetermine" :
-                    actual.Gate == RepairRecheckGate.OutOfScope ? actual.Verdict == "NotChecked" : actual.Verdict == "NotAddressed"))))
+                (RepairRecheckGate.FixedVerdict(actual.Gate) is { } verdict ? actual.Verdict == verdict :
+                    actual.Verdict is "Addressed" or "NotAddressed" or "UnableToDetermine"))))
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }

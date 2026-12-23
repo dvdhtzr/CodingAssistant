@@ -71,9 +71,8 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
         // A finding the owner classified as something other than a defect is already answered, with the
         // owner's own reason. It is not sent to a model, and it does not hold the cycle up.
         var gated = work.Findings.Select(f => (Finding: f,
-            Gate: RepairRecheckGate.SettledByOwner(f.Classification)
-                ? RepairRecheckGate.OwnerRejected
-                : RepairRecheckGate.Evaluate(f.Finding, work.Child.Sources, work.Binding.AuthorizedPaths))).ToArray();
+            Gate: RepairRecheckGate.Evaluate(f.Finding, f.Classification, work.Child.Sources,
+                work.Binding.AuthorizedPaths))).ToArray();
         var verdicts = new Dictionary<(string ReviewId, string Path, int Index), string>();
         var observations = new Dictionary<(string ReviewId, string Path, int Index), OrdinaryRecheckObservation>();
         foreach (var (origin, role) in new[] { ("LeadSoftwareEngineer", AgentRole.LeadSoftwareEngineer), ("QaEngineer", AgentRole.QaEngineer) })
@@ -135,11 +134,6 @@ public sealed class RepairRecheckHandler(IRepairRecheckStore store, IRepairReche
             "Open", Observation: observations.GetValueOrDefault((g.Finding.ReviewId, g.Finding.Finding.Path, g.Finding.FindingIndex)))).ToArray();
     }
 
-    private static string VerdictFor(string gate, string? modelVerdict) => gate switch
-    {
-        RepairRecheckGate.Passed => modelVerdict ?? "UnableToDetermine",
-        RepairRecheckGate.OutOfScope => "NotChecked",
-        RepairRecheckGate.OwnerRejected => "RejectedByOwner",
-        _ => "NotAddressed",
-    };
+    private static string VerdictFor(string gate, string? modelVerdict) =>
+        RepairRecheckGate.FixedVerdict(gate) ?? modelVerdict ?? "UnableToDetermine";
 }

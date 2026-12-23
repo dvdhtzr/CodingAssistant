@@ -157,7 +157,8 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
             }
 
             // A later exact-source Lead/QA review can reveal a new blocking concern,
-            // even on the same file. It informs progress, never repair admission.
+            // even on the same file. It informs progress, never repair admission. A concern the
+            // owner has classified as something other than a defect is answered and does not count.
             foreach (var finding in await ChildConcernsAsync(context, project, binding.ChildRunId, cancellation))
             {
                 current[ConcernKey(finding)] = finding;
@@ -222,6 +223,11 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
         // Capture their exact persisted lineage explicitly, as the pinned-parent repair gate does.
         // CurrentAsync still checks the binding, source fingerprint, provenance and accepted leases.
         var source = await EfEngineeringVerificationReader.ReadAsync(context, project, childRunId, cancellation);
+        var proposals = await context.RepairProposals.Where(p => p.ProjectId == project && p.RunId == childRunId)
+            .ToListAsync(cancellation);
+        var answered = proposals.SelectMany(p => p.Decisions()
+            .Where(d => d.Delegated is null && RepairRecheckGate.SettledByOwner(d.Classification))
+            .Select(d => (p.ReviewId.Value, d.Path, d.FindingIndex))).ToHashSet();
         foreach (var role in new[] { AgentRole.LeadSoftwareEngineer, AgentRole.QaEngineer })
         {
             var review = await EfLeadReviewStore.ForRole(context, project, role).Where(r => r.RunId == childRunId)
@@ -253,7 +259,9 @@ internal sealed class EfRepairRecoveryStore(IDbContextFactory<AppDbContext> cont
                 occurrences = EngineeringIssueProjection.Qa(review.Id.Value, reports, current: true, latest: true);
             }
 
-            findings.AddRange(occurrences.Select(o => o.Finding).Where(IsBlocking));
+            findings.AddRange(occurrences
+                .Where(o => !answered.Contains((o.Reference.ReviewId, o.Reference.Path, o.Reference.FindingIndex)))
+                .Select(o => o.Finding).Where(IsBlocking));
         }
 
         return findings;

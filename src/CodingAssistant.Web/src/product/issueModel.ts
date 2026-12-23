@@ -56,6 +56,18 @@ export function issuePage(raw: unknown, p: string, runId: string) {
             };
           });
     distinct(dispositions.map((d) => String(d.revision)));
+    // The owner's own classifications. One the Technical Lead made under a grant is not the owner's.
+    const triage = rows(record(x).triage ?? [], 1000, (x) => {
+      const t = record(x),
+        d = record(t.decision);
+      if (d.issueId !== issueId || d.path !== path) throw Error('Wrong triage issue');
+      return {
+        reviewId: id(t.reviewId),
+        findingIndex: safeInteger(d.findingIndex),
+        classification: text(d.classification, 80),
+        byOwner: d.delegated == null,
+      };
+    });
     return {
       id: issueId,
       state: text(i.state, 80),
@@ -70,6 +82,7 @@ export function issuePage(raw: unknown, p: string, runId: string) {
       sourceExcerpt: nullable(f.sourceExcerpt, (x) => text(x, 16001)),
       references,
       dispositions,
+      triage,
     };
   });
   distinct(issues.map((i) => i.id));
@@ -80,6 +93,20 @@ export function issuePage(raw: unknown, p: string, runId: string) {
     currentSource: flag(v.currentSource),
     issues,
   };
+}
+/** What the owner has said about an issue. A repeat of it in a newer review needs its own answer. */
+export function ownerAnswer(issue: Issue): 'rejected' | 'needs-decision' | 'defect' | 'none' {
+  if (issue.state === 'Dispositioned') return 'rejected';
+  const latest = issue.references.filter((r) => r.latestReview && r.current);
+  const answers = (latest.length ? latest : issue.references).map(
+    (r) =>
+      issue.triage.find(
+        (t) => t.byOwner && t.reviewId === r.reviewId && t.findingIndex === r.findingIndex,
+      )?.classification,
+  );
+  if (!answers.length || answers.includes(undefined)) return 'none';
+  if (answers.includes('ImplementationDefect')) return 'defect';
+  return answers.every((a) => a === 'NonBlockingImprovement') ? 'rejected' : 'needs-decision';
 }
 export type IssuePage = ReturnType<typeof issuePage>;
 export type Issue = IssuePage['issues'][number];

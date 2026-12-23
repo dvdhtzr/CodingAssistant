@@ -91,12 +91,13 @@ internal sealed partial class EfRepairCycleStore
             }
         }
         // The owner's classification travels with the finding. A finding the owner judged not to be a
-        // defect, with a reason, is handled: no model is asked about it again.
+        // defect, with a reason, is handled: no model is asked about it again. A classification the Technical
+        // Lead made under a grant is not the owner's answer, so it does not travel.
         var decisions = proposal.Decisions();
         var findings = pinned.Snapshot.Findings
             .Select(f => new RepairRecheckFinding(f.Reference.ReviewId, f.Reference.FindingIndex, f.Finding,
                 decisions.SingleOrDefault(d => d.IssueId == f.IssueId && d.Path == f.Reference.Path &&
-                    d.FindingIndex == f.Reference.FindingIndex)?.Classification))
+                    d.FindingIndex == f.Reference.FindingIndex && d.Delegated is null)?.Classification))
             .ToArray();
         var projectRow = await EfProjectStore.FindAsync(context, project, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
         return new RepairRecheckWork(stored, child, projectRow.Objective, findings, lineage.LineageSha256);
