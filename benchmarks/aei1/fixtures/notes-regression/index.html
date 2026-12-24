@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Field notes</title>
+  <link rel="stylesheet" href="notes.css">
+</head>
+<body>
+  <h1>Field notes</h1>
+  <form id="entry">
+    <label for="text">Note</label>
+    <input id="text" name="text" autocomplete="off" required>
+    <label for="hours">Hours</label>
+    <input id="hours" name="hours" type="number" step="0.25" min="0" required>
+    <button type="submit">Add note</button>
+  </form>
+  <p id="total">Total: 0.00 hours</p>
+  <ul id="notes"></ul>
+  <script src="notes.js"></script>
+</body>
+</html>

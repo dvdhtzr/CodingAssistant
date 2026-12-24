@@ -26,26 +26,72 @@ public sealed class DocumentationRegistryTests
             Assert.True(DocumentationTrust.IsAdmissible(profile.Authority));
             Assert.Equal(DocumentationStability.Stable, profile.Stability);
             Assert.Equal("text/html", profile.ContentType);
-            Assert.Contains(profile.Host, new[] { "docs.python.org" });
+            Assert.Contains(profile.Host, new[] { "docs.python.org", "developer.mozilla.org" });
         });
     }
 
     [Fact]
-    public void The_registry_serves_python_by_version_and_nothing_else_yet()
+    public void The_registry_serves_the_two_languages_it_has_been_given_and_no_other()
     {
-        Assert.Equal([DocumentationLanguage.Python], DocumentationSourceRegistry.Languages());
-        var supported = DocumentationSourceRegistry.For(DocumentationLanguage.Python, "3.13");
-        Assert.Equal(DocumentationSourceRegistry.All.Count, supported.Count);
+        Assert.Equal([DocumentationLanguage.Python, DocumentationLanguage.JavaScript],
+            DocumentationSourceRegistry.Languages());
+        var python = DocumentationSourceRegistry.For(DocumentationLanguage.Python, "3.13");
+        var javascript = DocumentationSourceRegistry.For(DocumentationLanguage.JavaScript, "ES2024");
+        Assert.Equal(DocumentationSourceRegistry.All.Count, python.Count + javascript.Count);
 
         // Strongest authority first, so that a packet can keep the order the owner approved.
-        Assert.Equal([.. supported.Select(p => DocumentationTrust.Rank(p.Authority))],
-            [.. supported.Select(p => DocumentationTrust.Rank(p.Authority)).Order()]);
-        Assert.Equal(DocumentationAuthority.NormativeReference, supported[0].Authority);
+        foreach (var supported in new[] { python, javascript })
+        {
+            Assert.Equal([.. supported.Select(p => DocumentationTrust.Rank(p.Authority))],
+                [.. supported.Select(p => DocumentationTrust.Rank(p.Authority)).Order()]);
+        }
+
+        Assert.Equal(DocumentationAuthority.NormativeReference, python[0].Authority);
+
+        // MDN is not the specification, and the registry says so: ECMA-262 is normative for the
+        // language, so every JavaScript profile ranks below one of Python's references.
+        Assert.All(javascript, profile =>
+            Assert.Equal(DocumentationAuthority.ApprovedThirdParty, profile.Authority));
+        Assert.True(DocumentationTrust.Rank(javascript[0].Authority) >
+            DocumentationTrust.Rank(python[0].Authority));
 
         Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.Python, "3.8"));
         Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.Rust, "1.83.0"));
         Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.Python, "latest"));
         Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.Python, null));
+
+        // An edition before the first the model accepts is served by nothing, and the Python version
+        // form is not a JavaScript version: a language's versions are its own.
+        Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.JavaScript, "ES2014"));
+        Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.JavaScript, "3.13"));
+        Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.Python, "ES2024"));
+    }
+
+    [Fact]
+    public void The_mdn_profiles_read_one_locale_and_claim_no_edition_in_their_paths()
+    {
+        var reference = DocumentationSourceRegistry.Find("mdn-javascript-reference");
+        Assert.Equal("developer.mozilla.org", reference.Host);
+        Assert.Equal(["/en-US/docs/Web/JavaScript/"], reference.PathPrefixes);
+        Assert.False(reference.VersionInPath);
+        Assert.Equal(0, reference.VersionPathComponents);
+
+        // The page address carries no edition, so a canonical address is the page itself, whatever
+        // edition the owner says the project targets. The two agree on the address.
+        const string at = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/at";
+        Assert.Equal(at, DocumentationPath.Canonical(reference, "ES2024", at));
+        Assert.Equal(at, DocumentationPath.Canonical(reference, "ES2015", at));
+
+        // Another locale is refused by the path rules, not by a judgement about its quality.
+        Assert.Throws<DomainException>(() => DocumentationPath.Canonical(reference, "ES2024",
+            "https://developer.mozilla.org/fr/docs/Web/JavaScript/Reference/Global_Objects/Array/at"));
+
+        // And one MDN profile does not open the other's pages.
+        Assert.Throws<DomainException>(() => DocumentationPath.Canonical(reference, "ES2024",
+            "https://developer.mozilla.org/en-US/docs/Web/API/fetch"));
+        Assert.Equal("https://developer.mozilla.org/en-US/docs/Web/API/fetch",
+            DocumentationPath.Canonical(DocumentationSourceRegistry.Find("mdn-web-api"), "ES2024",
+                "https://developer.mozilla.org/en-US/docs/Web/API/fetch"));
     }
 
     [Fact]

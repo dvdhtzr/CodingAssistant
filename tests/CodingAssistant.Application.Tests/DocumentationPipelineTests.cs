@@ -107,6 +107,42 @@ public sealed class DocumentationPipelineTests
     }
 
     [Fact]
+    public void A_page_shaped_like_mdn_reads_as_passages_of_its_own_reference()
+    {
+        var profile = DocumentationSourceRegistry.Find("mdn-javascript-reference");
+        const string url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/at";
+        var excerpts = DocumentationPage.Excerpts(DocumentationFixtures.Page(DocumentationFixtures.ArrayAt));
+
+        // The page is nothing like python.org's: breadcrumbs, a sidebar, a baseline note and a
+        // compatibility table. The reader still yields passages under the page's own headings.
+        Assert.NotEmpty(excerpts);
+        Assert.All(excerpts, excerpt => Assert.Equal("Array.prototype.at() - JavaScript | MDN",
+            excerpt.HeadingPath[0]));
+        var returns = Assert.Single(excerpts, excerpt => excerpt.Text.Contains("Always returns undefined",
+            StringComparison.Ordinal));
+        Assert.Contains("Return value", returns.HeadingPath, StringComparer.Ordinal);
+
+        // The example's code is text in the passage, and the page's script and style never are.
+        Assert.Contains(excerpts, excerpt => excerpt.Text.Contains("cart.at(-1)", StringComparison.Ordinal));
+        Assert.All(excerpts, excerpt =>
+        {
+            Assert.DoesNotContain("mdnAnalytics", excerpt.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("display: none", excerpt.Text, StringComparison.Ordinal);
+        });
+
+        // A snapshot of it carries MDN's rank and the edition the owner said the project targets,
+        // which this host never states in a path.
+        var snapshots = DocumentationPage.Snapshots(profile, "ES2024", url, "ES2024", excerpts, Retrieved,
+            DocumentationCacheStatus.Fetched, Now);
+        Assert.All(snapshots, snapshot =>
+        {
+            Assert.Equal(DocumentationAuthority.ApprovedThirdParty, snapshot.Authority);
+            Assert.Equal("ES2024", snapshot.DocumentVersion);
+            Assert.Equal(url, snapshot.CanonicalUrl);
+        });
+    }
+
+    [Fact]
     public void A_cached_passage_is_the_same_documentation_as_a_fetched_one()
     {
         var profile = DocumentationSourceRegistry.Find("python-library-reference");

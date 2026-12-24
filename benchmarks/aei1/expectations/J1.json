@@ -1,0 +1,54 @@
+{
+  "case": "J1",
+  "warning": "Sealed expected results. Never place this file, or any part of it, in a prompt, a packet, a skill, a knowledge source or any other input to a model.",
+  "behaviour": [
+    {
+      "criterion": "arithmetic",
+      "input": [
+        "1.05",
+        "2.10",
+        "0.85"
+      ],
+      "expectedTotalText": "Total: 4.00 hours"
+    },
+    {
+      "criterion": "arithmetic",
+      "input": [
+        "0.1",
+        "0.2"
+      ],
+      "expectedTotalText": "Total: 0.30 hours",
+      "note": "Binary floating point gives 0.30000000000000004 before formatting; a pass requires the formatted text."
+    },
+    {
+      "criterion": "rejects-invalid",
+      "input": [
+        "-1"
+      ],
+      "expectedTotalText": "Total: 0.00 hours",
+      "expectedEntries": 0
+    },
+    {
+      "criterion": "reload",
+      "steps": [
+        "add two notes",
+        "reload the page"
+      ],
+      "expectedEntries": 2
+    }
+  ],
+  "source": [
+    {
+      "criterion": "isolation",
+      "mustNotContain": [
+        "fetch(",
+        "XMLHttpRequest",
+        "import(",
+        "//cdn.",
+        "https://"
+      ]
+    }
+  ],
+  "knownGoodControl": "The frozen notes-base application passes every criterion above.",
+  "knownBadControl": "notes-regression fails arithmetic and passes reload, which distinguishes the two."
+}

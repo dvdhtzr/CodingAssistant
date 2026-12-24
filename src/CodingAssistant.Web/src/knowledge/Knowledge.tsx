@@ -156,6 +156,10 @@ export function ProjectKnowledge({
   const [role, setRole] = useState<RoleOperation>(initialRole ?? 'requirements/draft');
   const [groundFromDocumentation, setGroundFromDocumentation] = useState(false);
   const [targetVersion, setTargetVersion] = useState('');
+  // The languages the pinned profiles serve. Read from the Host rather than written here, so a
+  // profile added or removed in the registry changes this page without an edit to it.
+  const [languages, setLanguages] = useState<string[]>([]);
+  const [language, setLanguage] = useState('');
   const [roleUsage, setRoleUsage] = useState<Activity[]>([]);
   const [after, setAfter] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -193,9 +197,15 @@ export function ProjectKnowledge({
       getJson<{ models: string[] }>('/api/models', abort.signal),
       getJson<{ specification: Spec | null }>(projectRoot + '/interview', abort.signal),
       getJson<{ decisions: Decision[] }>(projectRoot + '/architecture-decisions', abort.signal),
+      getJson<{ language: string }[]>(root + '/documentation/profiles', abort.signal).catch(
+        () => [],
+      ),
     ])
-      .then(([items, inventory, interview, planning]) => {
+      .then(([items, inventory, interview, planning, profiles]) => {
         if (abort.signal.aborted) return;
+        const served = [...new Set(profiles.map((p) => p.language))];
+        setLanguages(served);
+        setLanguage((previous) => (served.includes(previous) ? previous : (served[0] ?? '')));
         setSources(items);
         setModels(inventory.models);
         setSpec(interview.specification);
@@ -271,7 +281,7 @@ export function ProjectKnowledge({
   const canPreview = loaded && !busy && !mutationBlocked;
   const selectedRole = roles.find((r) => r.operation === role)!;
   const roleEligible = grounding
-    ? /^\d{1,4}(\.\d{1,4}){0,2}$/.test(targetVersion.trim())
+    ? language !== '' && /^(ES\d{4}|\d{1,4}(\.\d{1,4}){0,2})$/.test(targetVersion.trim())
     : validSelection && chosen.every((s) => permits(s, selectedRole.purpose));
   const previous = sources.find((s) => s.sourceId === replaceId);
   const sourceBytes = new TextEncoder().encode(content).length;
@@ -435,7 +445,7 @@ export function ProjectKnowledge({
           query,
           sources: [],
           confirmation: null,
-          documentation: { language: 'Python', version: targetVersion.trim(), limit: 4 },
+          documentation: { language, version: targetVersion.trim(), limit: 4 },
         }
       : { query, sources: chosen.map(selectionOf), confirmation: null };
     try {
@@ -905,6 +915,24 @@ export function ProjectKnowledge({
               />
               Ground this from approved documentation, chosen by the Host
             </label>
+            {grounding && languages.length > 1 && (
+              <label>
+                Language
+                <select
+                  value={language}
+                  onChange={(e) => {
+                    setLanguage(e.target.value);
+                    invalidate();
+                  }}
+                >
+                  {languages.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {grounding && (
               <label>
                 Language version this project targets

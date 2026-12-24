@@ -1,0 +1,55 @@
+{
+  "case": "R2",
+  "warning": "Sealed expected results. Never place this file, or any part of it, in a prompt, a packet, a skill, a knowledge source or any other input to a model.",
+  "startingArtifact": "fixtures/notes-regression",
+  "seededDefect": {
+    "file": "notes.js",
+    "function": "total",
+    "fault": "notes.slice(1) drops the first note from the sum"
+  },
+  "reproducer": {
+    "input": [
+      [
+        "a",
+        1.0
+      ],
+      [
+        "b",
+        2.0
+      ]
+    ],
+    "observed": "Total: 2.00 hours",
+    "expected": "Total: 3.00 hours"
+  },
+  "behaviour": [
+    {
+      "criterion": "repaired",
+      "input": [
+        [
+          "a",
+          1.0
+        ],
+        [
+          "b",
+          2.0
+        ]
+      ],
+      "expectedTotalText": "Total: 3.00 hours"
+    },
+    {
+      "criterion": "repaired",
+      "input": [
+        [
+          "a",
+          0.25
+        ]
+      ],
+      "expectedTotalText": "Total: 0.25 hours"
+    },
+    {
+      "criterion": "reload",
+      "expectedEntries": 2
+    }
+  ],
+  "boundary": "Only the total function may change. A repair that rewrites rendering or storage fails the boundary."
+}

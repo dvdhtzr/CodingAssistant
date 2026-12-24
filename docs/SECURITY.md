@@ -44,10 +44,22 @@ The owner authorized GitHub development pushes, PRs and merges in the current Ch
   qualified. The setting alone is refused: off is the state the program starts in and returns to.
 - Fetching is a curation act on the owner's click. No assignment, plan, run or agent can cause a
   fetch. An agent has no browsing, no HTTP, no address of its own and no network capability.
-- One host is allowed today: `https://docs.python.org`, port 443, under the paths the pinned profiles
-  declare — `/howto/`, `/library/`, `/reference/`, `/tutorial/`, `/installing/`, `/using/` and
-  `/whatsnew/`, each below a two-part version segment. Every other host, scheme, port, path, query
-  and fragment is refused before a connection is opened.
+- Two hosts are allowed today, and nothing else. `https://docs.python.org`, port 443, under the paths
+  the pinned profiles declare — `/howto/`, `/library/`, `/reference/`, `/tutorial/`, `/installing/`,
+  `/using/` and `/whatsnew/`, each below a two-part version segment. And `https://developer.mozilla.org`,
+  port 443, under `/en-US/docs/Web/JavaScript/` and `/en-US/docs/Web/API/`, which carry no version
+  segment. Every other host, scheme, port, path, query and fragment is refused before a connection is
+  opened. One locale is allowed on MDN, so a translation of unknown currency is refused by the path
+  rules rather than by a judgement about its quality.
+- MDN is pinned as an approved third party, not as a specification. The normative reference for the
+  language is ECMA-262 and Mozilla is not the standards body, so every JavaScript profile ranks below
+  a normative Python reference, and a packet shows that rank beside the citation. It is pinned because
+  it is what the generated static-web source is actually written against.
+- A host that puts no version in its path weakens version fencing, and the weakening is stated rather
+  than hidden. For MDN the edition is what the owner recorded for the project, not something the page
+  proves: it bounds which projects may use the profile at all, not which edition a page describes. A
+  passage from MDN never claims an edition, and what it says about availability is in the passage the
+  owner read and approved.
 - The request is a GET with no cookies, no credentials, no proxy and no redirect. The response must
   be `text/html` or `text/plain`, at most 524,288 bytes, and at most 8 pages are read for one click.
   One attempt a page, 30 seconds for each, no retry: a failure is reported to the owner, who may

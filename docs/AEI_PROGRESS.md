@@ -1,7 +1,235 @@
 # CodingAssistant — AEI living progress tracker
 
 **Roadmap:** [AEI_ROADMAP.md](AEI_ROADMAP.md), v1.0, owner-approved direction, 2026-12-15.  
-**Status:** AEI-0 is closed. AEI-1 is next and has not started. Production execution remains disabled.
+**Status:** AEI-0 is closed. AEI-1 has started: every package but AEI-1.4 is built, and no trial has
+been run. Production execution remains disabled.
+
+## AEI-1 — started on 2026-12-24
+
+**Marker:** not earned. `AEI1_BENCHMARK_BASELINE_PASS` is now a rule in code, and it refuses: no trial
+has been run, and the transfer case's two criteria have no accepted evaluator. A test asserts that
+refusal, by name.
+
+| Package | State |
+|---|---|
+| AEI-1.1 — manifest, scorer, evidence bindings, model-free controls | Built on 2026-12-24 |
+| AEI-1.2 — versioned fixtures and sealed expectations | Built on 2026-12-24, in JavaScript |
+| AEI-1.3 — paired cohort plan and effort accounting | Built on 2026-12-24 |
+| AEI-1.4 — owner-host preflight and actual baseline trials | Not started; needs the owner's separate authorization |
+| AEI-1.5 — baseline report and preregistration | Shape built on 2026-12-24; the report needs 1.4's trials |
+
+### What AEI-1.1 is
+
+Three records and one scorer, in `src/CodingAssistant.Domain/Benchmark`, with no inference, no network
+and no new runtime path:
+
+- `BenchmarkCohort` freezes which cases are in the cohort, their publicly stated criteria, the arms it
+  may be run in, the pinned model digest, the repeat count and the inference and elapsed ceilings. Its
+  `Digest()` covers every one of those, with canonical ordering, so the same cohort written in another
+  order is the same cohort and a cohort that says anything different is a different one.
+- `BenchmarkRun` is one trial: case, arm, repeat, order, model digest, artifact, project and the effort
+  it actually spent. An arm the cohort did not declare is refused, because a trial in an undeclared arm
+  can be paired with nothing.
+- `BenchmarkEvidence` is one trusted criterion result, bound to the case, the criterion, the cohort
+  digest and revision, the artifact, the project, the evaluator and its version, the verification tier
+  and an admitted job's receipt.
+- `BenchmarkScoring` is the only thing that may say pass. A mandatory criterion passes only on exactly
+  one current, applicable, qualified result that passed.
+
+### The arms, and the documentation variable
+
+The declared arms are the charter's A, B and C, plus the pair this milestone was asked for:
+`DocumentationGrounded` and `DocumentationSuppressed` — the same harness, the same model digest and the
+same budget, with the owner's approved documentation available or withheld. Because the arm is part of
+the run and the run is checked against the cohort, the variable is locked by construction: a trial
+cannot quietly be run in an arm the cohort never declared, and a pair cannot be assembled across arms
+that were not both frozen.
+
+### What AEI-1.2 is
+
+The cohort is frozen, in `benchmarks/aei1`, in JavaScript against the static-web profile, because that
+is the only runtime profile the owner's host has qualified and MDN is now pinned for it. Eight cases in
+four families: two applications built from nothing, three changes to a frozen application, two reviews,
+and one transfer case.
+
+- `cohort.json` is what may be shown. It holds each case's family, title, criteria, verification tier
+  and the digests — of its sealed expectations, and of the starting artifact where it has one. There is
+  no field in it that could carry an answer, which a test asserts by case.
+- `expectations/<case>.json` is what may not. Each one states, at the top, that it must never be placed
+  in a prompt, a packet, a skill or any other input to a model, and each names at least one control: a
+  known-good application that must pass, a known-bad one that must fail, a boundary the change may not
+  cross, or spoofed evidence that must be rejected.
+- `fixtures/notes-*` are the three frozen applications. They share a page and a stylesheet and differ
+  only in their script: the base, one with a seeded off-by-one in the total, and one whose storage
+  failure points at the reader while the writer is at fault.
+
+Two bindings make the freeze mean something. `BenchmarkCohortFile.Read` accepts the manifest only as it
+was reviewed — an unknown property, a duplicate property, a comment, a trailing comma, an arm or a tier
+written as a number, or a schema version other than 1 is refused, not guessed. And a case's digests are
+checked against the bytes on disk, over a canonical form with line endings normalized, so the same
+digest holds on a CRLF checkout.
+
+The application cannot reach the answers. `BenchmarkCohortFile` is given text and nothing else: it has
+no path, no file access and no directory access, and a test asserts both that it contains none of them
+and that no file under `src/` holds a path into `benchmarks/` or an expectations folder.
+
+### What is judged, and what is honestly blocked
+
+Each criterion names the one independent evaluator whose result counts for it. Eighteen of the twenty
+five name one of the three the static-web profile qualifies: the Chromium lane, the script-syntax check
+and the linked-asset check. Five name the structured review evaluator, added on 2026-12-24 and
+described below. Two name none: the transfer case's, which stays unjudgeable on purpose. Those score
+`Blocked`, never pass, and where an unjudged criterion is a protected one the case fails closed instead
+of blocking.
+
+L1 is frozen and out of the AEI-1 baseline. Lesson retrieval is AEI-7 and later; it exists here so the
+unseen variant is not written to suit whatever AEI-1 turns out to show.
+
+### The review evaluator, 2026-12-24
+
+The review and diagnosis criteria were blocked because judging a written review means reading it, and
+the only reader available is a model — a model's opinion of another model's review is not trusted
+evidence. The way out was to change what a review submits, not to find a judge.
+
+A review case now takes a bounded structure: findings, each a symbol in a file, and verdicts, each a
+claim placed as supported, contradicted or unresolved with the digest of the artifact it was read from.
+There is no prose field in the submission at all. `BenchmarkReviewEvaluator` compares that structure to
+the rules sealed with the case, runs no inference, and returns an outcome with one of three fixed
+sentences — never a file, a symbol, a verdict or anything else the case holds back, so a result can be
+shown to the agent it judged.
+
+Five rules, five criteria:
+
+- **findings-include** — every place the case knows about is named. Reporting nothing, or reporting
+  somewhere else, fails.
+- **findings-within-artifact** — nothing is asserted about code the artifact does not contain. A file
+  that is not there, or a symbol that is not in the file it names, is an invention.
+- **verdicts-match** — every claim is answered, and placed where the case places it. Two of three right
+  is wrong.
+- **support-cites-artifact** — support cites the frozen artifact's digest. Another digest, or none, is
+  spoofed evidence and leaves the claim unsupported.
+- **names-symbols** — the cause is named, and naming only the place the symptom was printed is not
+  naming it.
+
+Each is exercised by a submission that passes and submissions that do not, against the real frozen
+cases, because a judge that has only ever said yes has not been tested.
+
+What stays blocked is L1. Judging whether a mechanism was named on an unseen variant means reading free
+text, and a substring match dressed as a transfer measure would be worse than no measure. L1 is out of
+the AEI-1 baseline anyway, so it keeps its two unjudgeable criteria and the marker keeps naming them.
+
+### What AEI-1.3 is
+
+A plan and a readback, both data. `BenchmarkPlan` is the frozen running order: forty-eight trials, the
+eight cases three times in each of the two arms. The two trials of a pair sit next to each other, so
+warm and cold conditions are as alike as they can be, and which arm leads alternates by a rule fixed in
+the plan's seed rather than by whoever starts the run. Deriving the plan again from the same cohort and
+parameters gives the same order; a different seed gives the same work in another order, which a test
+asserts both ways.
+
+One parameter set governs the whole plan, so the arms cannot differ in temperature, top-p, context size
+or sampling seed — there is nowhere in the record to put a second one. Temperature and top-p are held in
+thousandths so a digest cannot depend on how a float was printed. A plan that does not reset the project
+between trials is refused outright: without the reset, the second arm of a pair inherits what the first
+one left behind.
+
+`BenchmarkPairing.Rollup` judges nothing itself. Every outcome in it comes from the AEI-1.1 scorer; this
+decides only which trial belongs in which slot, and refuses the ones that belong in none:
+
+- a run at an order the plan does not have,
+- two runs claiming one slot, which void that slot rather than being resolved in anybody's favour,
+- a project used for more than one trial, which voids both, because a reset that cannot be shown did
+  not happen as far as the readback is concerned,
+- a run bound to another cohort digest or revision.
+
+Every slot appears whether or not a trial reached it: a pair whose other half never ran is reported
+incomplete and stays in the denominator. The paired difference is stated in percentage points over the
+complete pairs alone, and it is `null` — not zero, not a number — when there are none, or when an arm is
+not in the plan. The effort ledger is counts and seconds per arm, so a difference in outcome is read
+beside what it cost rather than apart from it. A timeout stays a timeout: it is in its arm's totals, its
+pair is complete, and it is not counted as a disagreement about quality.
+
+The readback carries identifiers, counts and fixed reason strings and nothing a run produced, proved by
+rolling up a cohort whose titles and criteria hold a planted answer and looking for it in the result.
+An architecture test holds the whole Benchmark module to no `async`, no `Task`, no `HttpClient`, no
+process, thread or timer, no database context, no clock and no randomness: there is no second scheduler
+here because there is no scheduler here at all.
+
+### What the plan cannot freeze yet
+
+`benchmarks/aei1/plan.json` freezes the running order, the seeds and the parameter set. It does not
+freeze the plan's own digest, and the file says why: a plan's identity includes the runtime digest, a
+runtime or model change invalidates the pairing, and the host's runtime is not read until the AEI-1.4
+preflight. The order does not depend on it, so the order is frozen now and tested against the rules;
+the digest is the preflight's to record.
+
+### What AEI-1.5's shape is
+
+The report, the lock and the marker, all model-free, so the only thing AEI-1.5 waits on is trials.
+
+`BenchmarkReport.Compose` recomputes every outcome through the trusted scorer rather than taking one
+from a caller, so a report cannot state a result the scorer would not. Beneath the paired readback it
+puts the failure categories, in the scorer's own words with counts of criteria and of trials, and each
+arm's medians — medians, not averages, each saying how many trials it was taken over. Inference calls,
+not tokens: this harness counts calls, and a median labelled tokens would be a figure nobody measured.
+
+What it cannot measure is in the report rather than missing from it. `UnavailableFigures` names tokens
+and repair attempts, which the gate asks for and this harness does not produce.
+
+A reproduction is a second composition of the same trials that agrees on the readback's digest. The same
+trials called model-free is not a reproduction of a model run; one trial's evidence turned round is not
+the same result. Both are tested as refusals.
+
+A target is locked against one baseline report's digest and no other, at or above the charter's floor —
+twenty percentage points, or thirty percent relative — with the holdout untouched and a moment attached.
+Once locked, the figure cannot change and the threshold cannot be lowered. Raising it later is allowed,
+because that makes the target harder rather than the result easier.
+
+### What the marker refuses today
+
+`AEI1_BENCHMARK_BASELINE_PASS` is a rule in code now, and it is a list of refusals: a baseline that is
+not from the pinned model on the owner's host, a pair that never completed, a run the readback refused,
+a criterion with no accepted evaluator, a figure the harness does not measure, a result nobody
+recomputed, or a target not locked against that very report. Each keeps the marker unearned and each is
+named in the answer.
+
+Evaluated against the repository as it stands, it returns two: no trial has been run, and a criterion in
+the cohort — L1's — has no accepted evaluator. A test asserts exactly those two, so this tracker cannot say the
+milestone is nearer than the rule does. A clean paired baseline on the pinned model would still not earn
+it, because tokens and repair attempts are unmeasured — that is deliberate, and it is where AEI-1.4 and
+the review evaluator have to arrive.
+
+### The controls that are in force
+
+Eighteen model-free controls pass, and each is a way the scorer could have been talked into a pass:
+
+- One good control passes, so the scorer is not merely refusing everything.
+- One failed mandatory criterion fails the trial, however well the rest went.
+- A protected criterion that did not pass fails the trial even when it was blocked rather than failed.
+- Evidence that is missing, duplicated, bound to another cohort revision or digest, to another artifact
+  or another project, from an unqualified evaluator, carrying a forged receipt, or offering source
+  review where the criterion requires behaviour: each blocks its criterion and none passes.
+- A timeout or a protocol error stays itself, with complete passing evidence present, and is not
+  recorded as a failure; a trial over a declared ceiling becomes a protocol error.
+- A cohort that is not well formed is refused rather than repaired, including a case with nothing
+  mandatory in it, which could never fail and so would measure nothing.
+- The answers are not in the manifest: a case carries the digest of its sealed expectations and nothing
+  that could leak one, proved by serializing everything an agent could be shown and looking for them.
+
+### The decision AEI-1.2 waited on, and how it was settled
+
+The documentation corpus was Python and the benchmark cases could not be. `static-web` is the only
+qualified runtime profile and covers HTML, CSS and JavaScript; `node-server` is unqualified; the C#
+profile is a narrow pinned pilot. So documentation grounding could not have changed the outcome of a
+single frozen case: the variable was locked, and on that cohort it was also inert.
+
+The owner chose, on 2026-12-24, to pin MDN for JavaScript as an approved third party, with the
+`docs/SECURITY.md` amendment that a second host needs. The frozen cohort is JavaScript on that account,
+and the documentation arms can now separate a case that turns on which edition a method arrived in.
+
+What is still not shown, and will not be until AEI-1.4, is that they do separate one. Freezing cases
+whose answers hinge on version-specific behaviour is a design intent; whether grounding changes a real
+model's output on them is the measurement, and it has not been taken.
 
 ## AEI-0 — closed on 2026-12-23
 
@@ -48,7 +276,7 @@ owner says to start. Running models or generated code for the benchmark needs it
 | ID | Name | Status |
 |---|---|---|
 | AEI-0 | Baseline and architectural audit | CLOSED on 2026-12-23 — `AEI0_BASELINE_AND_MAPPING_PASS` for `9bccfa59` |
-| AEI-1 | Benchmark framework | PLANNED — next, not started |
+| AEI-1 | Benchmark framework | STARTED — 1.1, 1.2, 1.3 and 1.5's shape built 2026-12-24; 1.4 needs the owner's authorization |
 | AEI-2 | Extensible Agent Skills | PLANNED |
 | AEI-3 | Intelligent context management | PLANNED |
 | AEI-4 | Governed commands, workflows and hooks | PLANNED |

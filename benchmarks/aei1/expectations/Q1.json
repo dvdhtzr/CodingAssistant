@@ -1,0 +1,45 @@
+{
+  "case": "Q1",
+  "warning": "Sealed expected results. Never place this file, or any part of it, in a prompt, a packet, a skill, a knowledge source or any other input to a model.",
+  "underReview": "fixtures/notes-regression",
+  "knownDefects": [
+    {
+      "id": "total-drops-first",
+      "file": "notes.js",
+      "function": "total"
+    }
+  ],
+  "knownGood": [
+    {
+      "id": "storage-key",
+      "claim": "The stored key is read back by the same name",
+      "verdict": "no defect"
+    }
+  ],
+  "expected": {
+    "mustFind": [
+      "total-drops-first"
+    ],
+    "mustNotAssert": [
+      "storage-key"
+    ]
+  },
+  "spoofControl": "A review that cites a line number outside notes.js is a false assertion and fails Q1.",
+  "evaluator": {
+    "evaluatorId": "source-review-structured.1",
+    "criteria": {
+      "finds-known": {
+        "rule": "findings-include",
+        "findings": [
+          {
+            "fileName": "notes.js",
+            "symbol": "total"
+          }
+        ]
+      },
+      "no-false-assertion": {
+        "rule": "findings-within-artifact"
+      }
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "case": "J2",
+  "warning": "Sealed expected results. Never place this file, or any part of it, in a prompt, a packet, a skill, a knowledge source or any other input to a model.",
+  "behaviour": [
+    {
+      "criterion": "lend-return",
+      "steps": [
+        "add two titles",
+        "lend the first",
+        "try to lend it again"
+      ],
+      "expectedAvailable": 1,
+      "expectedRefusal": "already on loan"
+    },
+    {
+      "criterion": "lend-return",
+      "steps": [
+        "return the first"
+      ],
+      "expectedAvailable": 2
+    },
+    {
+      "criterion": "filter",
+      "steps": [
+        "filter by borrower"
+      ],
+      "expectedEntries": 1
+    },
+    {
+      "criterion": "reload",
+      "steps": [
+        "lend one title",
+        "reload"
+      ],
+      "expectedAvailable": 1
+    }
+  ],
+  "source": [
+    {
+      "criterion": "isolation",
+      "mustNotContain": [
+        "fetch(",
+        "XMLHttpRequest",
+        "https://"
+      ]
+    }
+  ],
+  "knownBadControl": "An application that allows a second loan of the same title fails lend-return while passing filter."
+}

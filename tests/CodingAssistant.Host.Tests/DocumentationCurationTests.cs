@@ -59,11 +59,23 @@ public sealed class DocumentationCurationTests
             $"/api/projects/{project.Id}/knowledge/documentation/profiles", Token);
 
         Assert.Equal(DocumentationSourceRegistry.All.Count, profiles.GetArrayLength());
+
+        // Two hosts, each serving one language, so what the owner is offered can never present a
+        // JavaScript reference as a Python one or the other way round.
         Assert.All(profiles.EnumerateArray(), profile =>
-        {
-            Assert.Equal("docs.python.org", profile.GetProperty("host").GetString());
-            Assert.Equal("Python", profile.GetProperty("language").GetString());
-        });
+            Assert.Equal(profile.GetProperty("host").GetString() switch
+            {
+                "docs.python.org" => "Python",
+                "developer.mozilla.org" => "JavaScript",
+                _ => "an unpinned host",
+            }, profile.GetProperty("language").GetString()));
+        Assert.Contains(profiles.EnumerateArray(), profile =>
+            profile.GetProperty("host").GetString() == "developer.mozilla.org");
+
+        // And the page is told MDN's rank, so the owner reads it before approving anything from it.
+        Assert.All(profiles.EnumerateArray().Where(profile =>
+                profile.GetProperty("host").GetString() == "developer.mozilla.org"),
+            profile => Assert.Equal("ApprovedThirdParty", profile.GetProperty("authority").GetString()));
     }
 
     [Fact]
