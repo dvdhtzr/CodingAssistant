@@ -3,16 +3,23 @@ using System.Text;
 
 namespace CodingAssistant.Domain.Atlas;
 
+/// <summary>
+/// What happened when this commit was built, tested and started in containers. Each line is about one part and may hold text
+/// the project wrote.
+/// </summary>
+public sealed record GuideRunResult(DateTimeOffset Utc, bool Passed, IReadOnlyList<string> Lines);
+
 /// <summary>The guide as a Markdown file. Imported names and model sentences are escaped, so they stay plain text.</summary>
 public static class GuideDocument
 {
     private const int MaxListed = 40;
 
-    public static string Markdown(AtlasImport import, ProjectFacts facts, RunPlan run, ProjectGuide guide)
+    public static string Markdown(AtlasImport import, ProjectFacts facts, RunPlan run, ProjectGuide guide, GuideRunResult? result = null)
     {
         var text = new StringBuilder();
         text.Append("# Guide to ").Append(Escape(import.Owner + "/" + import.Repo)).Append("\n\n")
-            .Append("**Not built or run.** This guide describes saved source text only.\n\n")
+            .Append(result is null ? "**Not built or run.** This guide describes saved source text only.\n\n"
+                : "**Tried in containers.** The result is below. The model wrote its sentences from the saved source text only.\n\n")
             .Append("- Project: ").Append(import.RepositoryUrl).Append('\n')
             .Append("- Commit: `").Append(import.CommitSha).Append("`\n")
             .Append("- Files read: ").Append(Number(import.FileCount)).Append("; left out: ").Append(Number(import.ExcludedFiles)).Append('\n')
@@ -30,7 +37,12 @@ public static class GuideDocument
             Section(text, section);
         }
 
-        Run(text, run);
+        if (result is not null)
+        {
+            Result(text, result);
+        }
+
+        Run(text, run, result is not null);
         text.Append("\n## Facts read without a model\n\n");
         foreach (var language in facts.Languages)
         {
@@ -66,14 +78,26 @@ public static class GuideDocument
         }
     }
 
-    private static void Run(StringBuilder text, RunPlan run)
+    private static void Result(StringBuilder text, GuideRunResult result)
+    {
+        text.Append("\n## What happened in the containers\n\n").Append(result.Passed ? "Every step worked" : "Not every step worked").Append(" on ")
+            .Append(result.Utc.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture))
+            .Append(" UTC. The numbers are what the project's own programs reported.\n\n");
+        foreach (var line in result.Lines)
+        {
+            text.Append("- ").Append(Escape(line)).Append('\n');
+        }
+    }
+
+    private static void Run(StringBuilder text, RunPlan run, bool tried)
     {
         if (run.TotalParts == 0)
         {
             return;
         }
 
-        text.Append("\n## How it would run\n\nRead from the files. Nothing was started, so this is an expectation.\n\n");
+        text.Append(tried ? "\n## How to run it\n\nThe usual commands, read from the files.\n\n"
+            : "\n## How it would run\n\nRead from the files. Nothing was started, so this is an expectation.\n\n");
         foreach (var part in run.Parts)
         {
             text.Append("- ").Append(Escape(part.Name)).Append(": ").Append(Escape(part.Tool)).Append(" (")

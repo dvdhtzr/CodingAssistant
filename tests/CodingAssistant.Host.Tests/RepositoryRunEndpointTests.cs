@@ -147,6 +147,33 @@ public sealed class RepositoryRunEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task The_guide_says_what_really_happened_but_not_when_the_app_was_the_reason()
+    {
+        RepositoryRunReport Report(string? reason) => new(
+        [
+            new(RepositoryStepKind.Safety, "", RepositoryStepStatus.Passed, 1, "", null, []),
+            new(RepositoryStepKind.Download, "App", RepositoryStepStatus.Passed, 1, "", null, []),
+            new(RepositoryStepKind.Build, "App", RepositoryStepStatus.Failed, 1, "", new(3, 1, 0), [], new(200, "<b>[x](http://y)", null)),
+        ], true, reason);
+        _docker.Answer = (_, _) => Task.FromResult(Report("DOCKER_FAILED"));
+        var (client, url, page) = await OpenedAsync();
+        var parts = url.Split('/');
+        var results = _host.Services.GetRequiredService<Application.Atlas.IGuideRunResults>();
+        await Json(await StartAsync(client, url, page));
+        await UntilAsync(client, url, r => Text(r, "state") != "Running");
+        Assert.Null(await results.NewestAsync(ProjectId.Parse(parts[3]), parts[5], Token));
+
+        _docker.Answer = (_, _) => Task.FromResult(Report(null));
+        await Json(await StartAsync(client, url, page));
+        await UntilAsync(client, url, r => Text(r, "state") != "Running");
+        var result = await results.NewestAsync(ProjectId.Parse(parts[3]), parts[5], Token);
+
+        Assert.False(result!.Passed);
+        Assert.Equal(["App: package download worked",
+            "App: build failed, 3 passed, 1 failed, 0 skipped, its first page answered with 200 and is called \u201C<b>[x](http://y)\u201D"], result.Lines);
+    }
+
+    [Fact]
     public async Task A_run_needs_the_permission_the_exact_version_and_the_owners_yes()
     {
         var (client, url, page) = await OpenedAsync(allowed: false);

@@ -14,7 +14,7 @@ namespace CodingAssistant.Application.Atlas;
 /// network call, no build and no run. The guide itself is written by <see cref="ProjectGuideHandler"/>.
 /// </summary>
 public sealed class ProjectGuideService(AtlasImportService imports, IAtlasImportStore files, IProjectGuideStore guides,
-    RoleModelService models, IModelCatalog catalog, IJobQueue jobs, TimeProvider clock)
+    RoleModelService models, IModelCatalog catalog, IJobQueue jobs, IGuideRunResults results, TimeProvider clock)
 {
     public const string JobKind = "atlas.guide";
 
@@ -91,7 +91,7 @@ public sealed class ProjectGuideService(AtlasImportService imports, IAtlasImport
         return await ReadAsync(projectId, importId, cancellation);
     }
 
-    /// <summary>The finished guide as Markdown, marked as not built or run.</summary>
+    /// <summary>The finished guide as Markdown, with the newest result from the containers or marked as not built or run.</summary>
     public async Task<string> MarkdownAsync(ProjectId projectId, string importId, string guideId, CancellationToken cancellation)
     {
         var guide = await GetAsync(projectId, importId, guideId, cancellation);
@@ -102,7 +102,8 @@ public sealed class ProjectGuideService(AtlasImportService imports, IAtlasImport
 
         var import = await imports.GetAsync(projectId, importId, cancellation);
         var known = await FactsAsync(import, cancellation);
-        return GuideDocument.Markdown(import, known.Facts, known.Run, guide);
+        return GuideDocument.Markdown(import, known.Facts, known.Run, guide,
+            await results.NewestAsync(projectId, importId, cancellation));
     }
 
     public Task<int> RecoverAsync(CancellationToken cancellation) => guides.InterruptRunningAsync(clock.GetUtcNow(), cancellation);

@@ -142,6 +142,21 @@ public sealed class ProjectGuideTests
     }
 
     [Fact]
+    public void Markdown_with_a_result_says_what_happened_and_keeps_the_projects_words_inert()
+    {
+        var import = Import();
+        var guide = ProjectGuide.Start(import, "local:9b", null, Now);
+        var result = new GuideRunResult(Now, false, ["web: start worked, its first page is called <img src=x> [a](https://evil.example)"]);
+
+        var text = GuideDocument.Markdown(import, ProjectFactCollector.Collect([Order]), RunPlanner.Read([Order]), guide, result);
+
+        Assert.DoesNotContain("Not built or run", text, StringComparison.Ordinal);
+        Assert.Contains("## What happened in the containers\n\nNot every step worked on ", text, StringComparison.Ordinal);
+        Assert.Contains("- web: start worked, its first page is called \\<img src=x\\>", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("https://evil.example", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Markdown_names_the_commit_says_nothing_was_run_and_keeps_text_inert()
     {
         var import = Import();

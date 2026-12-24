@@ -42,3 +42,10 @@ public interface IProjectGuideStore
     /// <summary>Marks every running guide interrupted after a restart. Called once at startup.</summary>
     Task<int> InterruptRunningAsync(DateTimeOffset now, CancellationToken cancellation);
 }
+
+/// <summary>What building and running an import showed, for the guide. The module that runs projects provides it.</summary>
+public interface IGuideRunResults
+{
+    /// <summary>The newest run that says something about the project, or null.</summary>
+    Task<GuideRunResult?> NewestAsync(ProjectId projectId, string importId, CancellationToken cancellation);
+}

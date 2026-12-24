@@ -109,6 +109,7 @@ public static class ApplicationServices
         services.AddSingleton<IJobHandler, WebTestListHandler>();
         services.AddSingleton<IJobHandler, WebTestRunHandler>();
         services.AddSingleton<RepositoryRunService>();
+        services.AddSingleton<Atlas.IGuideRunResults, RepositoryGuideResults>();
         services.AddSingleton<RepositoryCleanUp>();
         services.AddSingleton<IJobHandler, RepositoryRunHandler>();
         services.AddSingleton<IJobHandler, RepositoryCleanUpHandler>();
