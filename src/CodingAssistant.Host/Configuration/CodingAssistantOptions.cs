@@ -115,8 +115,8 @@ public sealed class CodingAssistantOptions
 
         if (DocumentationFetchEnabled)
         {
-            // The profiles are inert data today. Nothing may contact a documentation host until the
-            // owner's security amendment and the fetch stage are both in place.
+            // The boundary is written and the fetcher exists, but nothing calls it: there is no curation
+            // path and no qualification evidence yet. Until both exist, this setting is refused.
             problems.Add("Documentation fetching is not yet qualified for production.");
         }
 

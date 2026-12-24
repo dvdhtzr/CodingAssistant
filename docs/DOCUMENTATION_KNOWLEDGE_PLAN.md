@@ -332,6 +332,37 @@ above already reads as they decided:
 Nothing else in stage C is settled. The fetcher itself, where the owner's click lives in the interface,
 and how a snapshot reaches the approval queue are all still to be designed.
 
+### Stage C, written on 2026-12-24
+
+The fetcher, the boundary it obeys, and the test that keeps the two in step.
+
+| Added | What it is |
+|---|---|
+| `Application/Knowledge/DocumentationFetchContracts.cs` | `IDocumentationFetcher` and the `DocumentationFetch` record: one page as served, its canonical address, and when it was read |
+| `Infrastructure/Knowledge/DocumentationFetcher.cs` | The only thing in the program that opens a documentation address. Off unless enabled, GET only, no cookies, credentials, proxy or redirect, `text/html` only, UTF-8 or US-ASCII only, at most the profile's bytes and pages, one attempt with a 30-second deadline |
+| `docs/SECURITY.md` | The amendment, as the owner settled it on 2026-12-24 |
+| `tests/CodingAssistant.Architecture.Tests/DocumentationHostTests.cs` | Fails when a pinned profile names a host, a path prefix, a size, a page budget or a content type the document does not |
+| `Domain/ErrorCode.cs` | `DOCUMENTATION_FETCH_DISABLED`, `DOCUMENTATION_FETCH_FAILED`, `DOCUMENTATION_CONTENT_REJECTED` |
+
+Every address is made canonical for its profile and version **before** anything is opened, so a host,
+port, query, fragment or path the profile does not declare never reaches a request. A redirect is
+treated as an answer from the wrong address and fails rather than being followed. A body that is not
+valid UTF-8, or is empty, or exceeds the limit with or without declaring its length, is refused.
+
+**Nothing calls it.** `DocumentationFetchEnabled` is still refused by `Validate()`, the fetcher is not
+registered with the container, and there is no curation path in the interface. Stage C delivers the
+capability and its boundary; turning it on is a separate act that needs a caller and the owner's
+qualification evidence.
+
+Evidence, local, on Windows: `dotnet build` and `dotnet format --verify-no-changes` clean; 14 fetcher
+tests and 3 coupling tests pass; the whole backend suite is 2376 tests, 2290 passed, 86 skipped, 0
+failed. The coupling test was checked by deleting `/whatsnew/` from the document, where it fails.
+
+**What the tests do not cover.** The fetcher's tests inject their own message handler, so they prove
+which request is made and which answer is refused, but not that the default handler is built with
+redirects, cookies, credentials and proxies off. Those four lines are read by eye today. Proving them
+needs a loopback server, which is the first thing stage C's qualification should add.
+
 Phase 4 of the owner's brief — letting a project's own files, imports, manifests, target frameworks and
 dependency versions steer retrieval — belongs after D, and only as an input. Detected facts never
 override owner policy or the authority order.
