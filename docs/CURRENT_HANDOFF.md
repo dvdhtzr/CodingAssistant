@@ -11,7 +11,7 @@ This page says where the project stands. Keep it to one page: replace what is ou
 - When the Technical Lead escalates findings, the application saves a repair plan. Nothing runs until the owner classifies the findings and authorizes the repair.
 - The owner can decide on each finding, approve a repair and have it checked by a separate model. Three such rounds ran with real models.
 - A public GitHub project can be opened, explained in a guide, and, when the owner allowed that exact version, [built and tested in Docker](qualification/REPOSITORY_RUNS.md). Only LessonForge `dea240c1` is allowed.
-- Full validation passes on the owner's Windows machine: 2131 backend tests, none failed, 74 skipped (2026-12-23, `9bccfa59`).
+- Full validation passes on the owner's Windows machine: 2150 backend tests passed, none failed, 85 skipped (2026-12-23, `50f8a2e4`).
 
 ## What does not
 
