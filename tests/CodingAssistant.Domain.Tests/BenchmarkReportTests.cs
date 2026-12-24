@@ -16,7 +16,7 @@ public sealed class BenchmarkReportTests
     private const BenchmarkArm Suppressed = BenchmarkArm.DocumentationSuppressed;
 
     private static BenchmarkCohort Cohort(bool judgeable = true) => new("paired", 1,
-        Sha256Hex.Of("model").Value, 2, 40, 1_800, [Grounded, Suppressed],
+        Sha256Hex.Of("model").Value, 2, 40, 1_800, 600_000, 3, [Grounded, Suppressed],
         [.. new[] { ("C1", "change"), ("C2", "application") }.Select(entry => new BenchmarkCase(entry.Item1,
             entry.Item2, $"Case {entry.Item1}", Sha256Hex.Of(entry.Item1).Value,
             [
@@ -76,8 +76,114 @@ public sealed class BenchmarkReportTests
         Assert.Equal(10, report.Medians.Single(entry => entry.Arm == Suppressed).InferenceCalls);
         Assert.All(report.Medians, entry => Assert.Equal(4, entry.Trials));
 
-        // And the figures this harness cannot produce are in the report, not missing from it.
-        Assert.Equal(["tokens", "repair attempts"], report.UnavailableFigures);
+        // These trials recorded neither figure, so the report names both as unavailable rather than
+        // stating a median over the trials that happened to report.
+        Assert.Equal([BenchmarkReport.Tokens, BenchmarkReport.RepairAttempts], report.UnavailableFigures);
+        Assert.All(report.Medians, entry =>
+        {
+            Assert.Null(entry.Tokens);
+            Assert.Null(entry.RepairAttempts);
+        });
+    }
+
+    [Fact]
+    public void A_baseline_whose_trials_recorded_everything_states_every_figure_and_earns_the_marker()
+    {
+        var (cohort, plan, runs, evidence) = Trials();
+        var recorded = runs.Select(run => run with
+        {
+            PromptTokens = run.Arm == Grounded ? 6_000 : 3_000,
+            CompletionTokens = 900,
+            RepairAttempts = run.Arm == Grounded ? 0 : 1,
+        }).ToList();
+
+        var report = BenchmarkReport.Compose(cohort, plan, recorded, evidence,
+            BenchmarkEvidenceKind.ActualModel, HexId.New());
+
+        Assert.Empty(report.UnavailableFigures);
+        Assert.Equal(6_900, report.Medians.Single(entry => entry.Arm == Grounded).Tokens);
+        Assert.Equal(3_900, report.Medians.Single(entry => entry.Arm == Suppressed).Tokens);
+        Assert.Equal(0, report.Medians.Single(entry => entry.Arm == Grounded).RepairAttempts);
+        Assert.Equal(4, report.Rollup.Arms.Single(entry => entry.Arm == Suppressed).RepairAttempts);
+        Assert.Equal(27_600, report.Rollup.Arms.Single(entry => entry.Arm == Grounded).Tokens);
+
+        // Grounding cost more than twice the tokens here and needed no repair, which is the shape of
+        // trade-off the charter asks to be reported beside the outcome rather than under it.
+        var reproduction = BenchmarkReport.Compose(cohort, plan, recorded, evidence,
+            BenchmarkEvidenceKind.ActualModel, HexId.New());
+        var locked = new BenchmarkPreregistration(HexId.New(), report.Digest(), report.Rollup.CohortSha256,
+            report.Rollup.PlanSha256, BenchmarkMetric.PairedPassRatePercentagePoints, 20, true,
+            new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
+
+        // And with every requirement met the rule says so: it is a hard rule, not an unsatisfiable one.
+        var state = BenchmarkMarker.Evaluate(cohort, report, reproduction, locked);
+        Assert.True(state.Earned);
+        Assert.Empty(state.Unmet);
+    }
+
+    [Fact]
+    public void One_trial_that_did_not_record_a_figure_makes_the_figure_absent_and_not_a_partial_total()
+    {
+        var (cohort, plan, runs, evidence) = Trials();
+        var recorded = runs.Select(run => run with
+        {
+            PromptTokens = run.Order == 1 ? null : 6_000,
+            CompletionTokens = run.Order == 1 ? null : 900,
+            RepairAttempts = 0,
+        }).ToList();
+        var arm = plan.Trials.Single(trial => trial.Order == 1).Arm;
+
+        var report = BenchmarkReport.Compose(cohort, plan, recorded, evidence,
+            BenchmarkEvidenceKind.ActualModel, HexId.New());
+
+        // The arm that holds the silent trial reports no token total and no token median at all. The
+        // other arm still reports its own, because it measured every one of its trials.
+        Assert.Null(report.Rollup.Arms.Single(entry => entry.Arm == arm).Tokens);
+        Assert.Null(report.Medians.Single(entry => entry.Arm == arm).Tokens);
+        Assert.NotNull(report.Medians.Single(entry => entry.Arm != arm).Tokens);
+
+        // So tokens are unavailable for this report and repair attempts are not: each figure stands or
+        // falls on its own.
+        Assert.Equal([BenchmarkReport.Tokens], report.UnavailableFigures);
+        Assert.Contains(BenchmarkMarker.Unmeasured,
+            BenchmarkMarker.Evaluate(cohort, report, report, null).Unmet);
+    }
+
+    [Theory]
+    [InlineData(600_001, 0, true)]
+    [InlineData(600_000, 0, false)]
+    [InlineData(1_000, 4, true)]
+    [InlineData(1_000, 3, false)]
+    public void A_trial_over_a_declared_ceiling_was_not_run_under_the_protocol(int tokens, int repairs,
+        bool refused)
+    {
+        var (cohort, plan, runs, evidence) = Trials();
+        var run = runs[0] with { PromptTokens = tokens, CompletionTokens = 0, RepairAttempts = repairs };
+
+        var score = BenchmarkScoring.Score(cohort, run,
+            [.. evidence.Where(row => row.ProjectId == run.ProjectId)]);
+
+        Assert.Equal(refused, score.Outcome == BenchmarkOutcome.ProtocolError);
+    }
+
+    [Fact]
+    public void A_total_over_rounds_that_did_not_all_report_is_not_a_total()
+    {
+        // Every round reported: a sum, and repair attempts recorded as none is zero, not absent.
+        var measured = BenchmarkEffort.Of(2, 60, [(1_000, 200), (1_500, 300)], 0);
+        Assert.Equal(2_500, measured.PromptTokens);
+        Assert.Equal(3_000, measured.Tokens);
+        Assert.Equal(0, measured.RepairAttempts);
+
+        // One round silent, and the trial's token total is absent rather than a sum of the rest.
+        var partial = BenchmarkEffort.Of(2, 60, [(1_000, 200), (null, null)], 1);
+        Assert.Null(partial.PromptTokens);
+        Assert.Null(partial.Tokens);
+        Assert.Equal(1, partial.RepairAttempts);
+
+        // No rounds at all is not a token count of zero, and an unread attempt count is not zero either.
+        Assert.Null(BenchmarkEffort.Of(0, 60, [], null).Tokens);
+        Assert.Null(BenchmarkEffort.Of(1, 60, [(10, 10)], null).RepairAttempts);
     }
 
     [Fact]

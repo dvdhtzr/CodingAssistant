@@ -118,6 +118,35 @@ What stays blocked is L1. Judging whether a mechanism was named on an unseen var
 text, and a substring match dressed as a transfer measure would be worse than no measure. L1 is out of
 the AEI-1 baseline anyway, so it keeps its two unjudgeable criteria and the marker keeps naming them.
 
+### The two figures, counted, 2026-12-24
+
+The gate asks for medians of time, tokens and repairs. Time was counted; the other two were named as
+unavailable. Neither was actually missing from the host — only from the benchmark.
+
+Tokens are what the provider already reports for each round, `prompt_eval_count` and `eval_count`,
+which the qualified round capture writes. Repair attempts are the attempts ancestral to a run, which
+the review evidence reader already returns. So nothing new measures anything: a trial carries what the
+host recorded, and an architecture test fails here if either record loses the field a report would
+claim.
+
+Three rules hold the figures honest:
+
+- **Absent is not zero.** Every one is nullable on a trial. A trial the host did not record a figure
+  for has no figure, and a repair count of zero means it was read and was none.
+- **A total over rounds that did not all report is not a total.** One silent round makes the trial's
+  token total absent rather than a sum of the rest, one silent trial makes the arm's total absent, and
+  the other arm still reports its own. Each figure stands or falls on its own.
+- **Declared ceilings.** The cohort now declares a token ceiling of 600,000 and a repair-attempt ceiling
+  of 3 per trial, and a trial past either is a protocol error rather than an expensive result.
+
+The marker reads availability from the data, so `Unmeasured` now fires only when a trial really did not
+record something. A complete, reproduced, preregistered baseline with every figure recorded earns
+`AEI1_BENCHMARK_BASELINE_PASS` — a test asserts that, because a rule that cannot be satisfied is not a
+standard, it is a wall.
+
+Against the repository as it stands the marker still returns two: no trial has been run, and L1 has no
+accepted evaluator.
+
 ### What AEI-1.3 is
 
 A plan and a readback, both data. `BenchmarkPlan` is the frozen running order: forty-eight trials, the
@@ -173,8 +202,8 @@ puts the failure categories, in the scorer's own words with counts of criteria a
 arm's medians — medians, not averages, each saying how many trials it was taken over. Inference calls,
 not tokens: this harness counts calls, and a median labelled tokens would be a figure nobody measured.
 
-What it cannot measure is in the report rather than missing from it. `UnavailableFigures` names tokens
-and repair attempts, which the gate asks for and this harness does not produce.
+What it cannot state is in the report rather than missing from it. `UnavailableFigures` is read from the
+trials, not declared: a figure every trial recorded is measured, and one any trial left out is not.
 
 A reproduction is a second composition of the same trials that agrees on the readback's digest. The same
 trials called model-free is not a reproduction of a model run; one trial's evidence turned round is not
@@ -195,9 +224,8 @@ named in the answer.
 
 Evaluated against the repository as it stands, it returns two: no trial has been run, and a criterion in
 the cohort — L1's — has no accepted evaluator. A test asserts exactly those two, so this tracker cannot say the
-milestone is nearer than the rule does. A clean paired baseline on the pinned model would still not earn
-it, because tokens and repair attempts are unmeasured — that is deliberate, and it is where AEI-1.4 and
-the review evaluator have to arrive.
+milestone is nearer than the rule does. Tokens and repair attempts are carried now, so a clean paired baseline
+with every figure recorded would earn it. What is left is the trials themselves and a judge for L1.
 
 ### The controls that are in force
 

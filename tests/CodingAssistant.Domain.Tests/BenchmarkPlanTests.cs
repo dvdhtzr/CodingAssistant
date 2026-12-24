@@ -14,7 +14,7 @@ public sealed class BenchmarkPlanTests
     private const string Verifier = "chromium-trusted-evaluator";
 
     private static BenchmarkCohort Cohort(int cases = 4, int repeats = 3) => new("paired", 1,
-        Sha256Hex.Of("model").Value, repeats, 40, 1_800,
+        Sha256Hex.Of("model").Value, repeats, 40, 1_800, 600_000, 3,
         [BenchmarkArm.DocumentationGrounded, BenchmarkArm.DocumentationSuppressed],
         [.. Enumerable.Range(1, cases).Select(index => new BenchmarkCase($"C{index}",
             index % 2 == 0 ? "application" : "change", $"Case {index}", Sha256Hex.Of($"case{index}").Value,

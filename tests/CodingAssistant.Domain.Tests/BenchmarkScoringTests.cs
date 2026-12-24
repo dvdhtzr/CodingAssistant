@@ -18,7 +18,7 @@ public sealed class BenchmarkScoringTests
     private static readonly string Project = HexId.New();
     private const string Verifier = "chromium-trusted-evaluator";
 
-    private static BenchmarkCohort Cohort() => new("J1-pilot", 1, Model, 3, 40, 1_800,
+    private static BenchmarkCohort Cohort() => new("J1-pilot", 1, Model, 3, 40, 1_800, 600_000, 3,
         [BenchmarkArm.DocumentationGrounded, BenchmarkArm.DocumentationSuppressed],
     [
         new BenchmarkCase("J1", "application", "Offline calculation journal",

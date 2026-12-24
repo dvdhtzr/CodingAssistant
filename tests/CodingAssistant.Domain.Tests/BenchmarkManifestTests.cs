@@ -17,7 +17,7 @@ public sealed class BenchmarkManifestTests
     private static readonly string Model = Sha256Hex.Of("qwen2.5-coder:14b").Value;
 
     private static BenchmarkCohort Cohort(params BenchmarkCase[] cases) =>
-        new("J-pilot", 1, Model, 3, 40, 1_800, [BenchmarkArm.DocumentationGrounded,
+        new("J-pilot", 1, Model, 3, 40, 1_800, 600_000, 3, [BenchmarkArm.DocumentationGrounded,
             BenchmarkArm.DocumentationSuppressed], cases.Length == 0 ? [Case()] : cases);
 
     private static BenchmarkCase Case(string id = "J1", string? expectations = null) =>
