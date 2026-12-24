@@ -1,5 +1,6 @@
 import {
   createContext,
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -140,18 +141,66 @@ function FlowSelection({ selection }: { selection: Extract<Selection, { kind: 'f
       <dd>{node.kind}</dd>
       <dt>STATE</dt>
       <dd>{node.state}</dd>
-      {node.detail && (
+      {/* What the node itself drew, for an object whose page derived nothing fuller.
+          Where there are saved facts they say the same thing and more, so these two
+          summary lines give way to them rather than repeating them. */}
+      {!node.facts?.length && node.detail && (
         <>
           <dt>RECORDED</dt>
           <dd>{node.detail}</dd>
         </>
       )}
-      {node.meta && (
+      {!node.facts?.length && node.meta && (
         <>
           <dt>REFERENCE</dt>
           <dd>{node.meta}</dd>
         </>
       )}
+      {/* The saved detail the page derived for this object: identifiers, states, hashes,
+          counts and timestamps. A long value wraps rather than being cut off. */}
+      {(node.facts ?? []).map((fact) => (
+        <Fragment key={fact.label}>
+          <dt>{fact.label}</dt>
+          <dd className={/sha256|digest|\bid\b/i.test(fact.label) ? 'digest' : undefined}>
+            {fact.value}
+          </dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
+/** What the inspector says about a role, wherever one is selected.
+ *
+ * It reports the reading the inspector already has for that role, so every page can
+ * describe a selected role without reading anything of its own. */
+function RoleSelection({
+  role,
+  reading,
+  model,
+}: {
+  role: FloorRole;
+  reading: { state: string; detail: string } | undefined;
+  model: string;
+}) {
+  return (
+    <dl className="dx-state" aria-label="Selected role">
+      <dt>ROLE</dt>
+      <dd>{roleDisplayName[role]}</dd>
+      <dt>RECORDED AS</dt>
+      <dd>{role}</dd>
+      <dt>STATE</dt>
+      <dd>{reading?.state ?? 'UNAVAILABLE'}</dd>
+      {reading?.detail && (
+        <>
+          <dt>READING</dt>
+          <dd>{reading.detail}</dd>
+        </>
+      )}
+      <dt>MODEL</dt>
+      <dd>{model}</dd>
+      <dt>TALKS TO</dt>
+      <dd>{role === 'ProductOwner' ? 'Every role; it is the hub' : 'The Product Owner only'}</dd>
     </dl>
   );
 }
@@ -310,6 +359,13 @@ export function DiagnosticConsole({
               'Nothing selected. Selecting a role, task or event here, on the page or in the session log sets this context.'}
           </p>
           {selection?.kind === 'flow' && <FlowSelection selection={selection} />}
+          {selection?.kind === 'role' && (
+            <RoleSelection
+              role={selection.role}
+              reading={readings.get(selection.role)}
+              model={model(selection.role)}
+            />
+          )}
           <div className="dx-actions">
             <button className="dx-copy" onClick={() => void copy()}>
               COPY DIAGNOSTICS

@@ -335,3 +335,118 @@ test('pruning drops an edge whose ends are not both drawn, rather than inventing
   assert.equal(flowConsistent(flow), false);
   assert.deepEqual(prune(flow).edges, []);
 });
+
+// What a model wrote must never ride into the inspector on a selected node. These put a
+// canary in every place the host stores prose and assert the whole flow is free of it.
+const canary = 'CANARY-MODEL-PROSE';
+
+test('no finding wording reaches a node, only counts and severities', () => {
+  const reviewed = review({
+    reports: [
+      {
+        path: 'src/app.ts',
+        sourceSha256: hash('f'),
+        leaseId: '4'.repeat(32),
+        responseSha256: hash('i'),
+        summary: canary,
+        notes: [canary],
+        findings: [
+          {
+            severity: 'High',
+            description: canary,
+            evidence: canary,
+            recommendation: canary,
+            verification: canary,
+          },
+        ],
+      },
+    ],
+  } as Partial<Review>);
+  const flow = qualityFlow({ lead: reviewed, qa: null }, [], true);
+  assert.equal(JSON.stringify(flow).includes(canary), false, 'review prose reached the canvas');
+  // The count is still reported, so the owner knows there is something to read.
+  const facts = node(flow, 'findings:lead').facts ?? [];
+  assert.deepEqual(
+    facts.filter((f) => f.label === 'Findings recorded' || f.label === 'High'),
+    [
+      { label: 'Findings recorded', value: '1' },
+      { label: 'High', value: '1' },
+    ],
+  );
+});
+
+test('no saved source text reaches a node, only its path, hash and size', () => {
+  const saved = run({}, [{ state: 'Completed' }]);
+  saved.files = [
+    {
+      path: 'src/app.ts',
+      purpose: 'Entry point',
+      sha256: hash('d'),
+      lastWorkItemId: '1'.repeat(32),
+      content: canary,
+      updatedUtc: '2026-12-24T10:20:00Z',
+    },
+  ] as Run['files'];
+  const flow = engineeringFlow(saved, true);
+  assert.equal(JSON.stringify(flow).includes(canary), false, 'file contents reached the canvas');
+  const facts = node(flow, 'file:src/app.ts').facts ?? [];
+  assert.deepEqual(
+    facts.find((f) => f.label === 'Characters saved'),
+    { label: 'Characters saved', value: String(canary.length) },
+  );
+  assert.ok(facts.some((f) => f.label === 'Source sha256' && f.value === hash('d')));
+});
+
+test('a task summary the host wrote stays off the node', () => {
+  const saved = run({}, [{ state: 'Completed', summary: canary }]);
+  const flow = engineeringFlow(saved, true);
+  assert.equal(JSON.stringify(flow).includes(canary), false, 'a task summary reached the canvas');
+});
+
+test('every fact has a value behind it; a missing one is left out, not blanked', () => {
+  const saved = run({ errorCode: null }, [{ state: 'Pending', startedUtc: null }]);
+  const flow = engineeringFlow(saved, true);
+  for (const column of flow.columns)
+    for (const n of column.nodes)
+      for (const fact of n.facts ?? []) {
+        assert.notEqual(fact.value, '', n.id + ': ' + fact.label + ' is blank');
+        assert.notEqual(fact.value, 'null', n.id + ': ' + fact.label + ' is a null');
+        assert.notEqual(fact.value, 'undefined', n.id + ': ' + fact.label + ' is undefined');
+      }
+  // A run with no error code says nothing about one rather than showing an empty line.
+  assert.ok(!(node(flow, 'run').facts ?? []).some((f) => f.label === 'Error code'));
+  assert.ok(!(node(flow, 'task:' + '1'.repeat(32)).facts ?? []).some((f) => f.label === 'Started'));
+});
+
+test('a repair cycle reports its bindings, grant and both source hashes', () => {
+  const cycle = {
+    id: '5'.repeat(32),
+    runId: '6'.repeat(32),
+    parentRunId: '2'.repeat(32),
+    proposalId: '7'.repeat(32),
+    grantId: '8'.repeat(32),
+    jobState: 'Completed',
+    runStatus: 'Finished',
+    phase: 'RepairApplied',
+    model: 'fixture:7b',
+    errorCode: null,
+    current: true,
+    paths: ['src/app.ts'],
+    parentSourceSha256: hash('a'),
+    sourceSha256: hash('b'),
+    bindingSha256: hash('c'),
+    createdUtc: '2026-12-24T11:00:00Z',
+    stagedProtocol: null,
+  } as unknown as Cycle;
+  const flow = qualityFlow({ lead: withFindings(['High']), qa: null }, [cycle], true);
+  const labels = (node(flow, 'cycle:' + '5'.repeat(32)).facts ?? []).map((f) => f.label);
+  for (const expected of [
+    'Cycle id',
+    'Owner grant id',
+    'Parent run id',
+    'Parent source sha256',
+    'Source sha256',
+    'Binding sha256',
+  ])
+    assert.ok(labels.includes(expected), 'a repair cycle should report ' + expected);
+});

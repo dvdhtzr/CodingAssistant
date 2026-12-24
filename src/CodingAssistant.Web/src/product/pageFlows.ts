@@ -4,6 +4,7 @@ import {
   type Flow,
   type FlowColumn,
   type FlowEdge,
+  type FlowFact,
   type FlowNode,
   type FlowState,
 } from './flowModel.ts';
@@ -16,6 +17,17 @@ import { hubRole, roleDisplayNameOrRaw } from './flowNames.ts';
 const short = (hash: string | null | undefined) => (hash ? hash.slice(0, 8) : undefined);
 const clip = (text: string, max = 46) =>
   text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text;
+
+/** Builds the inspector's lines, dropping any whose value the readback does not have.
+ * A fact with nothing behind it is left out rather than shown as blank or guessed. */
+function facts(...rows: (readonly [string, unknown])[]): FlowFact[] {
+  const out: FlowFact[] = [];
+  for (const [label, value] of rows) {
+    if (value === null || value === undefined || value === '') continue;
+    out.push({ label, value: String(value) });
+  }
+  return out;
+}
 
 /** A saved run or review state, as the canvas shows it. A state the host has not used
  * before is reported as unavailable rather than guessed into a familiar one. */
@@ -45,6 +57,22 @@ export function engineeringFlow(run: Run | null, readable: boolean): Flow {
     state: recordState(run.run.state),
     detail: run.run.state + ' · ' + run.run.phase,
     meta: run.run.model,
+    facts: facts(
+      ['Run id', run.run.id],
+      ['Run state', run.run.state],
+      ['Phase', run.run.phase],
+      ['Model', run.run.model],
+      ['Plan revision', run.run.planRevision],
+      ['Plan sha256', run.run.planSha256],
+      ['Specification version', run.run.specificationVersion],
+      ['Specification sha256', run.run.specificationSha256],
+      ['Architecture sha256', run.run.architectureSha256],
+      ['Error code', run.run.errorCode],
+      ['Created', run.run.createdUtc],
+      ['Updated', run.run.updatedUtc],
+      ['Tasks recorded', run.tasks.length],
+      ['Source files saved', run.files.length],
+    ),
   };
   const tasks: FlowNode[] = run.tasks.map((task) => ({
     id: 'task:' + task.id,
@@ -53,6 +81,15 @@ export function engineeringFlow(run: Run | null, readable: boolean): Flow {
     state: taskState(task.state),
     detail: task.state,
     meta: '#' + (task.ordinal + 1),
+    facts: facts(
+      ['Work item id', task.id],
+      ['Ordinal', task.ordinal],
+      ['Task state', task.state],
+      ['Started', task.startedUtc],
+      ['Completed', task.completedUtc],
+      ['Run id', run.run.id],
+      ['Files written', run.files.filter((f) => f.lastWorkItemId === task.id).length],
+    ),
   }));
   // A file is joined to the task that last wrote it; the host records that join itself.
   const files: FlowNode[] = run.files.slice(0, 10).map((file) => ({
@@ -62,6 +99,16 @@ export function engineeringFlow(run: Run | null, readable: boolean): Flow {
     state: 'COMPLETE',
     detail: file.purpose,
     meta: short(file.sha256),
+    facts: facts(
+      ['Path', file.path],
+      ['Purpose', file.purpose],
+      ['Source sha256', file.sha256],
+      ['Written by work item', file.lastWorkItemId],
+      ['Updated', file.updatedUtc],
+      // The file's contents are not an identifier. They stay on the page, behind the
+      // control that already shows saved source.
+      ['Characters saved', file.content.length],
+    ),
   }));
 
   const edges: FlowEdge[] = [];
@@ -140,6 +187,13 @@ export function qualityFlow(
           state: 'COMPLETE',
           detail: 'Bound to one saved run',
           meta: short(source.sourceSha256),
+          facts: facts(
+            ['Source sha256', source.sourceSha256],
+            ['Lineage sha256', source.lineageSha256],
+            ['Binding sha256', source.bindingSha256],
+            ['Plan sha256', source.planSha256],
+            ['Run id', source.runId],
+          ),
         },
       ],
     });
@@ -157,6 +211,21 @@ export function qualityFlow(
       state: recordState(review.state),
       detail: review.disposition || review.state,
       meta: review.model,
+      facts: facts(
+        ['Review id', review.id],
+        ['Reviewer', kind === 'lead' ? 'Lead Software Engineer' : 'QA Engineer'],
+        ['Review state', review.state],
+        ['Disposition', review.disposition],
+        ['Current for this source', review.current ? 'Yes' : 'No'],
+        ['Model', review.model],
+        ['Model digest', review.modelDigest],
+        ['Error code', review.errorCode],
+        ['Run id', review.runId],
+        ['Source sha256', review.sourceSha256],
+        ['Binding sha256', review.bindingSha256],
+        ['Reports', review.reports.length],
+        ['Acceptance criteria', review.criteria.length],
+      ),
     });
     if (source)
       edges.push({ from: 'source:node', to: 'review:' + kind, live: review.state === 'Running' });
@@ -183,6 +252,18 @@ export function qualityFlow(
       state: 'WAITING',
       detail: all.length + ' recorded',
       meta: [...bySeverity].map(([severity, n]) => severity + ' ' + n).join(' · '),
+      // Counts and severities only. What a finding says is the review's own wording and
+      // belongs on the page, where the owner reads it before classifying it.
+      facts: facts(
+        ['Review id', review.id],
+        ['Findings recorded', all.length],
+        ...[...bySeverity].map(([severity, n]) => [severity, n] as const),
+        ['Reports', review.reports.length],
+        [
+          'Criteria with a concern',
+          review.criteria.filter((criterion) => criterion.concernCount > 0).length,
+        ],
+      ),
     };
     findings.push(node);
     edges.push({ from: 'review:' + kind, to: node.id, live: true });
@@ -196,6 +277,24 @@ export function qualityFlow(
     state: recordState(cycle.jobState),
     detail: cycle.jobState + ' · ' + cycle.runStatus,
     meta: cycle.paths.length + ' file' + (cycle.paths.length === 1 ? '' : 's'),
+    facts: facts(
+      ['Cycle id', cycle.id],
+      ['Job state', cycle.jobState],
+      ['Run status', cycle.runStatus],
+      ['Phase', cycle.phase],
+      ['Current', cycle.current ? 'Yes' : 'No'],
+      ['Model', cycle.model],
+      ['Error code', cycle.errorCode],
+      ['Files in scope', cycle.paths.join(', ')],
+      ['Repair run id', cycle.runId],
+      ['Parent run id', cycle.parentRunId],
+      ['Proposal id', cycle.proposalId],
+      ['Owner grant id', cycle.grantId],
+      ['Parent source sha256', cycle.parentSourceSha256],
+      ['Source sha256', cycle.sourceSha256],
+      ['Binding sha256', cycle.bindingSha256],
+      ['Created', cycle.createdUtc],
+    ),
   }));
   if (repairs.length) {
     columns.push({ id: 'repair', title: 'Owner-approved repair', nodes: repairs });
@@ -260,6 +359,14 @@ export function teamFlow(
     detail:
       assignments.length + ' assignment' + (assignments.length === 1 ? '' : 's') + ' recorded',
     meta: roleModel(hubRole),
+    facts: facts(
+      ['Role', 'Product Owner'],
+      ['Position', 'Sole coordination hub'],
+      ['Model', roleModel(hubRole)],
+      ['Assignments recorded', assignments.length],
+      ['Work items covered', new Set(assignments.map((m) => m.workItemId)).size],
+      ['Run id', run.run.id],
+    ),
   };
   const columns: FlowColumn[] = [{ id: 'hub', title: 'Hub', nodes: [hub] }];
   const edges: FlowEdge[] = [];
@@ -280,6 +387,22 @@ export function teamFlow(
       state,
       detail: task ? task.state : 'No saved task for this message',
       meta: '#' + message.sequence,
+      facts: facts(
+        ['Message sequence', message.sequence],
+        ['Kind', message.kind],
+        ['From', message.fromAgent],
+        ['To', message.toAgent],
+        ['Work item id', message.workItemId],
+        ['Task state', task?.state],
+        ['Assignment sequence', message.assignmentSequence],
+        ['Lease id', message.leaseId],
+        ['Message id', message.messageId],
+        ['Session id', message.sessionId],
+        ['Run id', message.runId],
+        ['Plan sha256', message.planSha256],
+        ['Source sha256', message.sourceSha256],
+        ['Created', message.createdUtc],
+      ),
     };
     assignmentNodes.push(node);
     edges.push({ from: 'hub', to: node.id, live: state === 'ACTIVE', label: 'assigns' });
@@ -293,6 +416,12 @@ export function teamFlow(
         state: 'NOT STARTED',
         detail: 'No assignment in force',
         meta: roleModel(message.toAgent),
+        facts: facts(
+          ['Role', roleDisplayNameOrRaw(message.toAgent)],
+          ['Recorded as', message.toAgent],
+          ['Model', roleModel(message.toAgent)],
+          ['Assigned by', 'Product Owner'],
+        ),
       });
     const role = roleNodes.get(roleId)!;
     if (state === 'ACTIVE') {
@@ -315,6 +444,15 @@ export function teamFlow(
     });
   }
 
+  for (const role of roleNodes.values()) {
+    const held = assignmentNodes.filter((node) =>
+      edges.some((edge) => edge.from === node.id && edge.to === role.id),
+    );
+    role.facts = [
+      ...(role.facts ?? []),
+      ...facts(['Assignments in force', held.length], ['Talks to', 'The Product Owner only']),
+    ];
+  }
   columns.push({ id: 'assignments', title: 'Assignments', nodes: assignmentNodes });
   columns.push({ id: 'roles', title: 'Roles', nodes: [...roleNodes.values()] });
   return { columns, edges, empty: null };
@@ -341,6 +479,17 @@ export function historyFlow(events: readonly Activity[], readable: boolean, limi
       state: event.category === 'Diagnostics' ? 'BLOCKED' : 'COMPLETE',
       detail: event.actor + (event.toActor ? ' → ' + event.toActor : ''),
       meta: '#' + event.sequence + ' · ' + event.category,
+      facts: facts(
+        ['Sequence', event.sequence],
+        ['Kind', event.kind],
+        ['Category', event.category],
+        ['Actor', event.actor],
+        ['Recipient', event.toActor],
+        ['Origin', event.origin],
+        ['Reference type', event.referenceType],
+        ['Reference id', event.referenceId],
+        ['Recorded', event.createdUtc],
+      ),
     };
     if (event.actor === hubRole) owner.push(node);
     else if (event.actor === 'Host' || event.origin === 'HostObservation') host.push(node);

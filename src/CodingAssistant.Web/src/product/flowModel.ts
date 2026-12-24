@@ -26,6 +26,16 @@ export type FlowKind =
   | 'message'
   | 'event';
 
+/** One line of saved fact about a selected object.
+ *
+ * Identifiers, states, hashes, counts, model names and timestamps only. Never a prompt,
+ * a model response, a finding's wording, a file's contents or anything else the host
+ * wrote in prose: those stay on the page that owns them, behind their own controls. */
+export interface FlowFact {
+  label: string;
+  value: string;
+}
+
 export interface FlowNode {
   id: string;
   title: string;
@@ -35,6 +45,9 @@ export interface FlowNode {
   detail?: string;
   /** A hash, identifier or model name, shown small. */
   meta?: string;
+  /** What the inspector says about this object when it is selected. Derived by the page
+   * from the readback it already holds, so selecting a node reads nothing further. */
+  facts?: readonly FlowFact[];
 }
 export interface FlowColumn {
   id: string;

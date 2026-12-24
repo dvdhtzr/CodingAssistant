@@ -345,6 +345,27 @@ test('a page canvas draws the saved run and selecting a node fills the inspector
     assert.match(text, /KIND\s+run/);
     assert.match(text, /STATE\s+COMPLETE/);
     assert.equal(await run.getAttribute('aria-pressed'), 'true');
+    // The saved detail behind the object, not just what the node drew.
+    for (const label of ['Run id', 'Plan sha256', 'Model', 'Tasks recorded'])
+      // The stylesheet uppercases the term, so compare without case.
+      assert.match(text, new RegExp(label, 'i'), 'the inspector should report ' + label);
+    // A selection is replaced, never added to: one object is described at a time.
+    await canvas.getByRole('button', { name: /Build the page task/ }).click();
+    const task = await selected.innerText();
+    assert.match(task, /KIND\s+task/);
+    assert.match(task, /Work item id/i);
+    assert.doesNotMatch(task, /Tasks recorded/i);
+    assert.equal(await run.getAttribute('aria-pressed'), 'false');
+
+    // Selecting a role anywhere describes the role, including which way it may talk.
+    const roles = page.getByRole('region', { name: 'Diagnostic console' });
+    await roles
+      .getByRole('button', { name: /Solution Architect/ })
+      .first()
+      .click();
+    const role = await roles.getByLabel('Selected role').innerText();
+    assert.match(role, /RECORDED AS\s+SolutionArchitect/);
+    assert.match(role, /TALKS TO\s+The Product Owner only/);
   });
 });
 
