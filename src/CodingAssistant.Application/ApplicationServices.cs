@@ -54,6 +54,7 @@ public static class ApplicationServices
         services.AddSingleton<KnowledgeJobPreparation>();
         services.AddSingleton<KnowledgeJobService>();
         services.AddSingleton<DocumentationCurationService>();
+        services.AddSingleton<DocumentationSelectionService>();
         services.AddSingleton<RoleModelService>();
 
         services.AddSingleton<SkillService>();

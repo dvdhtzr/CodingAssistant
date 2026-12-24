@@ -86,7 +86,10 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
             var source = byId[match.Chunk.SourceId];
             return new KnowledgeCitation(source.SourceId, source.Version, source.Title, source.SourceSha256,
                 source.ApprovalSha256, source.IndexSha256!, match.Chunk.Offset, match.Chunk.TextSha256,
-                match.Chunk.Text, match.Similarity);
+                match.Chunk.Text, match.Similarity)
+            {
+                Documentation = Documentation(source),
+            };
         }).ToArray();
         cancellation.ThrowIfCancellationRequested();
         return new(preview.QuerySha256, preview.Model, preview.ModelDigest, result.LeaseId, citations)
@@ -160,6 +163,31 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         }
 
         return await roleStore.ReadRoleSelectedAsync(projectId, scope, request.Sources, cancellation);
+    }
+
+    /// <summary>
+    /// What this source is, when it is documentation the owner approved: read back from its own
+    /// provenance and the profile that produced it, never from a caller. A source whose reference
+    /// cannot be read back carries no label rather than a guessed one.
+    /// </summary>
+    private static DocumentationCitation? Documentation(KnowledgeSourceVersion source)
+    {
+        if (source.Origin != KnowledgeOrigin.AuthoritativeDocumentation || source.ProvenanceJson is not { } json)
+        {
+            return null;
+        }
+
+        try
+        {
+            var reference = DocumentationApproval.Reference(KnowledgeCuration.Read(json));
+            var profile = DocumentationSourceRegistry.Find(reference.ProfileId);
+            return new DocumentationCitation(profile.Authority.ToString(), profile.Language.ToString(),
+                reference.DocumentVersion, reference.Locator);
+        }
+        catch (DomainException)
+        {
+            return null;
+        }
     }
 
     public static string RoleQueryRequestId(KnowledgeSearchPreview preview, string nonce)

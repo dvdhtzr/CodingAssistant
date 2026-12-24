@@ -474,6 +474,63 @@ Phase 4 of the owner's brief — letting a project's own files, imports, manifes
 dependency versions steer retrieval — belongs after D, and only as an input. Detected facts never
 override owner policy or the authority order.
 
+### Stage E, retrieval, written on 2026-12-24
+
+Selection and the packet. Nothing here fetches, approves, embeds or gives an agent a capability: it
+decides which already-approved documentation an assignment is grounded in, records that decision, and
+says inside the packet what each citation is.
+
+**The letters have drifted, and this records it rather than hiding it.** The table in section 6 names
+stage D "Measurement" and stage E "More languages". The stages as built are A contracts, B fixtures and
+chunking, C the fetcher, D the owner's curation, and E retrieval. Measurement against AEI-1, the three
+further languages, and diagnostics are still to come, with their closing conditions in that table
+unchanged. No acceptance gate is redefined here; only the naming is reconciled.
+
+**Version-aware selection.** `DocumentationSelection.Select` takes a language, the version the project
+targets, one role purpose and the approved candidates, and returns what grounds that purpose, in order:
+the exact version first, then the nearest version below it, latest first; within that, by authority
+rank; then by source id, so the result is deterministic. A candidate describing a version *newer* than
+the target is refused outright, because it describes behaviour the project does not have. Unreleased
+material is never selected by rule. A purpose the owner did not approve the passage for is refused, and
+selection narrows the owner's purposes but never adds one. Everything not chosen is recorded with one
+fixed reason — `other-language`, `not-this-purpose`, `unstable`, `newer-than-target`,
+`inadmissible-authority`, `over-budget`, `not-indexed`, `unreadable-reference` — rather than dropped.
+
+**How an approved passage still describes itself.** Once approved, a source keeps its snapshot only in
+the provenance the Host wrote. `DocumentationApproval.Reference` reads that revision line back into a
+profile id, profile version, document version and content digest; the writer and the parser sit
+together so they cannot drift. Selection then resolves the profile from the registry and refuses the
+candidate unless the profile is still the version that read it and still covers the address it names.
+
+**The record, including when there is nothing to record.** `DocumentationSelectionService` writes one
+`DocumentationSelectionRecorded` activity event for every selection, carrying the language, version,
+purpose, what was chosen, what was skipped and why, and the two facts worth keeping: `empty`, that the
+assignment proceeds with no documentation behind it, and `nearestOnly`, that everything chosen
+describes an earlier version than the one in hand. No passage text is in it. This is the settled choice
+of 2026-12-24 made good: a project with no approved documentation proceeds, and the evidence says so.
+
+**The packet.** `KnowledgePacket` is now the one place a citation is written for an agent, used by both
+the role path and the Solution Architect's own. A documentation citation carries `kind`,
+`officialDocumentation`, its authority, its language, the version it describes and the address it was
+read from, beside the same text field project knowledge has always used. A citation with no such label
+is written byte for byte as before, and the extra policy paragraph is said only when a documentation
+citation is actually in the packet, so a project with none is composed exactly as it was. That paragraph
+is what keeps the four things apart: an official fact is not a project rule, a decision, an approval or
+a proof of verification; documentation of another version describes behaviour this project may not
+have; two citations that disagree are reported with their authority rather than resolved silently; and
+the agent is told to say plainly when what it was given does not settle the question.
+
+**Endpoint.** `POST /api/projects/{id}/knowledge/documentation/selection` takes a language, a version, a
+purpose and a limit, and answers with the selection and its record. It is a POST because it writes that
+record; it reads no host and approves nothing.
+
+Evidence, local, on Windows: `dotnet build` and `dotnet format --verify-no-changes` clean; 8 selection
+and reference tests (`DocumentationSelectionTests`), 2 packet tests (`KnowledgePacketTests`), and one
+host test that selects before anything is approved, after approval but before indexing, after indexing,
+at a later target version and for a purpose the passage was not approved for, then reads all five
+decisions back out of the project's activity and checks no passage text reached it. Full validation
+passed.
+
 ### The evidence amendment, approved by the owner on 2026-12-24 and in force
 
 The owner approved this amendment on 2026-12-24 and it is applied. A documentation source now names the

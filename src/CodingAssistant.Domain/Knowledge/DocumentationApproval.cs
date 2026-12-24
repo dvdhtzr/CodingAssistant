@@ -1,4 +1,15 @@
+using System.Globalization;
+using CodingAssistant.Domain.Primitives;
+
 namespace CodingAssistant.Domain.Knowledge;
+
+/// <summary>
+/// What an approved documentation source says about itself: which profile read it, at which version of
+/// that profile, which version of the document, and the first half of the passage digest. It is read
+/// back from the provenance the Host wrote, never from a caller.
+/// </summary>
+public sealed record DocumentationReference(string ProfileId, int ProfileVersion, string DocumentVersion,
+    string ContentDigest, string Locator);
 
 /// <summary>
 /// Turns one staged passage into the draft the existing approval path takes. There is no second
@@ -50,6 +61,41 @@ public static class DocumentationApproval
     {
         ArgumentNullException.ThrowIfNull(staged);
         return staged.ContentSha256[..32];
+    }
+
+    /// <summary>
+    /// Reads <see cref="Revision"/> back. The writer above and this parser are kept together on purpose:
+    /// the revision line is the only place an approved source still states its version and its profile,
+    /// so a selection that could not read it would have to guess. Anything that is not exactly what the
+    /// writer produces, for a provenance that is not documentation, is refused rather than interpreted.
+    /// </summary>
+    public static DocumentationReference Reference(KnowledgeProvenance provenance)
+    {
+        ArgumentNullException.ThrowIfNull(provenance);
+        var revision = provenance.Revision;
+        var at = revision.IndexOf(" @ ", StringComparison.Ordinal);
+        var open = revision.IndexOf(" (", StringComparison.Ordinal);
+        if (provenance.Origin != KnowledgeOrigin.AuthoritativeDocumentation || at <= 0 || open <= at ||
+            !revision.EndsWith(')') || revision.Count(character => character == '(') != 1)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        var version = revision[..at];
+        var digest = revision[(at + 3)..open];
+        var profile = revision[(open + 2)..^1].Split(' ');
+        var profileVersion = profile.Length == 2 && profile[1].Length > 1 && profile[1][0] == 'v' &&
+            int.TryParse(profile[1][1..], NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : 0;
+        if (version.Length == 0 || digest.Length != 16 ||
+            !Sha256Hex.IsValid(digest + new string('0', Sha256Hex.Length - 16)) ||
+            profileVersion < 1 || profile.Length != 2 || profile[0].Length == 0)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        return new DocumentationReference(profile[0], profileVersion, version, digest, provenance.Locator);
     }
 
     /// <summary>What was read, and exactly which text of it: the document's own version and the passage.</summary>

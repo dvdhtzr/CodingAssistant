@@ -20,6 +20,10 @@ internal static class DocumentationEndpoints
     public sealed record StagedApprovalRequest(IReadOnlyList<string> Purposes, string Model,
         string? ModelDigest, string? Confirmation);
 
+    /// <param name="Purpose">The role purpose by name, such as <c>Implementation</c>.</param>
+    /// <param name="Limit">How many sources at most, up to what one selection may put behind a purpose.</param>
+    public sealed record SelectionRequest(string Language, string Version, string Purpose, int Limit = 4);
+
     public sealed record ProfileView(string ProfileId, string Language, string Authority, string Host,
         IReadOnlyList<string> PathPrefixes, string MinimumVersion, string? MaximumVersion, string License,
         int MaximumPagesPerFetch);
@@ -39,6 +43,14 @@ internal static class DocumentationEndpoints
             CancellationToken cancellation) =>
             Results.Ok(await curation.ListAsync(ProjectId.Parse(projectId), cancellation)))
             .WithName("V9DocumentationStaged").Produces<StagedDocumentationList>();
+
+        // Selection decides which approved documentation grounds one purpose, and records the decision,
+        // including when nothing was selected. It reaches no host and approves nothing.
+        documentation.MapPost("/selection", async (string projectId, SelectionRequest request,
+            DocumentationSelectionService selection, CancellationToken cancellation) =>
+            Results.Ok(await selection.SelectAsync(ProjectId.Parse(projectId), Language(request.Language),
+                request.Version, Purpose(request.Purpose), request.Limit, cancellation)))
+            .WithName("V9DocumentationSelection").Produces<DocumentationSelectionView>();
 
         // The one call in the product that reaches a host. It answers DOCUMENTATION_FETCH_DISABLED
         // until the owner has enabled fetching, which is their act and not this endpoint's.
@@ -108,6 +120,18 @@ internal static class DocumentationEndpoints
         purposes.Sort();
         return purposes;
     }
+
+    /// <summary>One of the languages the registry knows, by name. An unknown one is refused.</summary>
+    private static DocumentationLanguage Language(string? name) =>
+        Enum.TryParse<DocumentationLanguage>(name, ignoreCase: false, out var language) && Enum.IsDefined(language)
+            ? language
+            : throw new DomainException(ErrorCode.InvalidInput);
+
+    /// <summary>One purpose, by name, for a selection. The plural form above is for an approval.</summary>
+    private static KnowledgePurpose Purpose(string? name) =>
+        Enum.TryParse<KnowledgePurpose>(name, ignoreCase: false, out var purpose) && Enum.IsDefined(purpose)
+            ? purpose
+            : throw new DomainException(ErrorCode.InvalidInput);
 
     private static ProfileView View(DocumentationProfile profile) => new(profile.ProfileId,
         profile.Language.ToString(), profile.Authority.ToString(), profile.Host, profile.PathPrefixes,

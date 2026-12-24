@@ -25,6 +25,7 @@ public static class ActivityCatalog
         ["RoleKnowledgeCitation"] = (ActivityCategory.Team, "Role knowledge citation supplied as reference data"),
         ["KnowledgeArchitectureCitation"] = (ActivityCategory.Team, "Knowledge citation supplied to architect"),
         ["DocumentationPagesRead"] = (ActivityCategory.System, "Owner read documentation pages from a pinned profile; no page text is in this event"),
+        ["DocumentationSelectionRecorded"] = (ActivityCategory.System, "Host selected which approved documentation grounds one purpose, or recorded that none did"),
         ["DocumentationStagingDiscarded"] = (ActivityCategory.System, "Owner discarded a staged documentation passage"),
         ["McpFixtureGrantApproved"] = (ActivityCategory.System, "Owner approved isolated MCP fixture grant"),
         ["McpFixtureGrantRevoked"] = (ActivityCategory.System, "Owner revoked isolated MCP fixture grant"),

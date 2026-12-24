@@ -43,3 +43,15 @@ public interface IDocumentationStagingStore
     /// <summary>Removes one staged passage and records that the owner discarded it. False when it is gone.</summary>
     Task<bool> DiscardAsync(ProjectId projectId, string id, ActivityEvent discarded, CancellationToken cancellation);
 }
+
+/// <summary>One selected documentation source as the owner and the packet see it.</summary>
+public sealed record DocumentationSelectionEntry(string SourceId, int Version, string ApprovalSha256, string Title,
+    string CanonicalUrl, string DocumentVersion, string Authority, string Stability, bool ExactVersion);
+
+/// <summary>
+/// What one selection decided. <c>Empty</c> says the assignment proceeds with no documentation behind
+/// it; <c>NearestOnly</c> says everything chosen describes an older version than the one targeted.
+/// </summary>
+public sealed record DocumentationSelectionView(string Language, string Version, string Purpose,
+    IReadOnlyList<DocumentationSelectionEntry> Chosen, IReadOnlyList<DocumentationSkip> Skipped,
+    bool Empty, bool NearestOnly, long RecordedEventSequence);

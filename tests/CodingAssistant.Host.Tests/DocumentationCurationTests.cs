@@ -194,6 +194,103 @@ public sealed class DocumentationCurationTests
         Assert.Equal(1, again.GetProperty("passagesStaged").GetInt32());
     }
 
+    [Fact]
+    public async Task Selection_grounds_a_purpose_in_what_is_approved_and_records_when_nothing_is()
+    {
+        using var host = TestHost.Open(qualificationServices: WithEmbeddingModel, knowledgeEnabled: true,
+            documentationFixture: true);
+        host.Documentation.Pages[Csv] = DocumentationFixtures.Page(DocumentationFixtures.CsvLibrary);
+        var project = await host.SeedProjectAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var path = $"/api/projects/{project.Id}/knowledge/documentation";
+
+        // A project with nothing approved proceeds, and the record says that it did.
+        var none = await Select(client, path, "3.13", "Implementation");
+        Assert.True(none.GetProperty("empty").GetBoolean());
+        Assert.Equal(0, none.GetProperty("chosen").GetArrayLength());
+        Assert.True(none.GetProperty("recordedEventSequence").GetInt64() > 0);
+
+        await Read(client, path, Csv);
+        var staged = (await client.GetFromJsonAsync<JsonElement>(path + "/staged", Token)).GetProperty("staged");
+        var passage = staged.EnumerateArray().First();
+        var id = passage.GetProperty("id").GetString();
+        var request = new { purposes = new[] { "Implementation" }, model = Embedding };
+        var previewed = await Json(await client.PostAsJsonAsync($"{path}/staged/{id}/preview", request, Token));
+        var digest = previewed.GetProperty("modelDigest").GetString();
+        var approved = await Json(await client.PostAsJsonAsync($"{path}/staged/{id}/approve", new
+        {
+            request.purposes,
+            request.model,
+            modelDigest = digest,
+            confirmation = previewed.GetProperty("preview").GetProperty("confirmation").GetString(),
+        }, Token));
+        var sourceId = approved.GetProperty("sourceId").GetString();
+
+        // Approved but not yet indexed is not retrievable, and is recorded as exactly that.
+        var waiting = await Select(client, path, "3.13", "Implementation");
+        Assert.True(waiting.GetProperty("empty").GetBoolean());
+        Assert.Equal(DocumentationSelectionService.NotPublished,
+            Assert.Single(waiting.GetProperty("skipped").EnumerateArray()).GetProperty("reason").GetString());
+
+        var knowledge = $"/api/projects/{project.Id}/knowledge";
+        var pin = new
+        {
+            sourceId,
+            version = approved.GetProperty("version").GetInt32(),
+            approvalSha256 = approved.GetProperty("approvalSha256").GetString(),
+            requestId = CodingAssistant.Domain.Primitives.HexId.New(),
+        };
+        var index = await Json(await client.PostAsJsonAsync(knowledge + "/index/preview", pin, Token));
+        var published = await client.PostAsJsonAsync(knowledge + "/index",
+            new { pin.sourceId, pin.version, pin.approvalSha256, pin.requestId, confirmation = index.GetProperty("confirmation").GetString() },
+            Token);
+        Assert.Equal(HttpStatusCode.NoContent, published.StatusCode);
+
+        // Now it grounds the purpose it was approved for, at the version it describes.
+        var chosen = await Select(client, path, "3.13", "Implementation");
+        var entry = Assert.Single(chosen.GetProperty("chosen").EnumerateArray());
+        Assert.Equal(sourceId, entry.GetProperty("sourceId").GetString());
+        Assert.True(entry.GetProperty("exactVersion").GetBoolean());
+        Assert.Equal("NormativeReference", entry.GetProperty("authority").GetString());
+        Assert.Equal("3.13", entry.GetProperty("documentVersion").GetString());
+        Assert.False(chosen.GetProperty("nearestOnly").GetBoolean());
+
+        // A project on a later version is told that what it has describes an earlier one.
+        var later = await Select(client, path, "3.14", "Implementation");
+        Assert.True(later.GetProperty("nearestOnly").GetBoolean());
+        Assert.False(Assert.Single(later.GetProperty("chosen").EnumerateArray())
+            .GetProperty("exactVersion").GetBoolean());
+
+        // And a purpose the owner did not approve it for gets nothing, with the reason recorded.
+        var elsewhere = await Select(client, path, "3.13", "Requirements");
+        Assert.True(elsewhere.GetProperty("empty").GetBoolean());
+        Assert.Equal("not-this-purpose",
+            Assert.Single(elsewhere.GetProperty("skipped").EnumerateArray()).GetProperty("reason").GetString());
+
+        // Every one of those decisions is in the project's own activity, text-free.
+        var activity = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/projects/{project.Id}/activity?afterSequence=0&limit=200", Token);
+        var records = activity.GetProperty("events").EnumerateArray()
+            .Where(e => e.GetProperty("kind").GetString() == "DocumentationSelectionRecorded").ToArray();
+        Assert.Equal(5, records.Length);
+        Assert.DoesNotContain(records, e => e.GetProperty("payload").ToString()
+            .Contains("Reader objects", StringComparison.Ordinal));
+    }
+
+    private static async Task<JsonElement> Select(HttpClient client, string path, string version, string purpose)
+    {
+        var response = await client.PostAsJsonAsync(path + "/selection",
+            new { language = "Python", version, purpose, limit = 4 }, Token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+    }
+
+    private static async Task<JsonElement> Json(HttpResponseMessage response)
+    {
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Token));
+        return await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+    }
+
     private static async Task<JsonElement> Read(HttpClient client, string path, params string[] urls)
     {
         var response = await client.PostAsJsonAsync(path + "/read",
