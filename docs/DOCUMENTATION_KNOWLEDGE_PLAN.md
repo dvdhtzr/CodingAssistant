@@ -284,6 +284,46 @@ Stage B does not retrieve: no passage has been embedded, indexed or put in front
 needs an approved source version in a project, which is the owner's act, and the retrieval path it then
 follows is the one that already exists.
 
+### The security amendment stage C needs, drafted and held
+
+Decision 2 requires `docs/SECURITY.md` to name the documentation hosts before anything fetches. The
+paragraph below was drafted on 2026-12-24 and the owner chose to hold it until stage C, so that policy
+and the code enforcing it land in one commit with the qualification evidence. **It is not policy. It
+describes a boundary nothing implements yet.** `docs/SECURITY.md` is unchanged.
+
+> ## Documentation opened from the web
+>
+> - Nothing is fetched unless the owner has set `DocumentationFetchEnabled` **and** the fetch stage is
+>   qualified. The setting alone is refused: off is the state the program starts in and returns to.
+> - Fetching is a curation act on the owner's click. No assignment, plan, run or agent can cause a
+>   fetch. An agent has no browsing, no HTTP, no address of its own and no network capability.
+> - One host is allowed today: `https://docs.python.org`, port 443, under the paths the pinned profiles
+>   declare — `/howto/`, `/library/`, `/reference/`, `/tutorial/`, `/installing/`, `/using/` and
+>   `/whatsnew/`, each below a two-part version segment. Every other host, scheme, port, path, query
+>   and fragment is refused before a connection is opened.
+> - The request is a GET with no cookies, no credentials, no proxy and no redirect. The response must
+>   be `text/html` or `text/plain`, at most 524,288 bytes, and at most 8 pages are read for one click.
+>   One attempt, no retry: a failure is reported to the owner, who may click again.
+> - Fetched text is data. It cannot change what a model is asked, what is accepted, or what tool or
+>   permission anything holds. No code example is run. No link in a page is followed, and no address
+>   is produced from a page.
+> - A page becomes passages the owner approves exactly, one at a time, as for any other knowledge
+>   source. An assignment binds an immutable snapshot, so a page that changes later cannot change what
+>   an existing assignment meant.
+> - There is no fallback host and no substitute source. When documentation cannot be retrieved under
+>   these rules the failure is reported and the assignment proceeds without it, or not at all.
+
+Three of its choices are the drafter's and still want the owner's word, at the latest when stage C
+begins:
+
+1. **One attempt and a 30-second deadline**, where `GitHubArchiveDownloader` allows 45 seconds and no
+   retry. The intent is that a flaky fetch surfaces instead of being papered over.
+2. **"proceeds without it, or not at all"** leaves the behaviour on failure open. The stricter rule —
+   an assignment that asked for documentation and cannot get it refuses to start — is available.
+3. **The host and path list is the registry's, verbatim.** It and the registry must then change in one
+   commit, which a test can enforce by failing when a pinned profile names a host the document does
+   not.
+
 Phase 4 of the owner's brief — letting a project's own files, imports, manifests, target frameworks and
 dependency versions steer retrieval — belongs after D, and only as an input. Detected facts never
 override owner policy or the authority order.
