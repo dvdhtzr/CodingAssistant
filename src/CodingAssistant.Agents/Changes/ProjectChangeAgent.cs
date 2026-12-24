@@ -30,12 +30,17 @@ public sealed class ProjectChangeAgent(AgentPipeline pipeline) : IProjectChangeW
     private const string ProposePolicy = "You are a software engineer who makes one small, complete change to an existing project.\n" + Untrusted + """
 
         Change only what the request needs. Keep the style of the code around it. Do not add packages.
-        Each edit replaces oldText with newText in one file. Copy oldText EXACTLY from the shown code, with its spaces, as a few
-        whole lines that occur only once in that file. newText is what stands there afterwards.
-        To add a file, give its new path and an empty oldText. Give at most 12 edits in at most 5 files.
-        If the project has tests for this code, add or change one.
-        summary says in plain, short English sentences what will be different for the user. Do not claim that anything was run or tested.
-        Return ONLY one JSON object: {"summary":"...","edits":[{"path":"...","oldText":"...","newText":"..."}]}
+        Write plain text in exactly this form, without Markdown fences and without any other words:
+        SUMMARY: one to three plain, short English sentences about what will be different for the user
+        FILE: path/of/the/file
+        <<<<<<< SEARCH
+        a few whole lines, copied EXACTLY from the shown code with their spaces, that occur only once in that file
+        =======
+        what stands there afterwards
+        >>>>>>> REPLACE
+        Repeat FILE and the block for every place that changes, at most 12 blocks in at most 5 files. To insert lines, repeat the
+        line next to them in both halves. To add a file, give its new path and leave the SEARCH half empty.
+        If the project has tests for this code, add or change one. Do not claim that anything was run or tested.
         """;
 
     private static readonly JsonElement ChooseSchema = AnswerSchema.Object(new
@@ -43,20 +48,7 @@ public sealed class ProjectChangeAgent(AgentPipeline pipeline) : IProjectChangeW
         files = AnswerSchema.List(1, ChangeRules.MaxFiles, new { type = "string" }),
     });
 
-    private static readonly JsonElement ProposeSchema = AnswerSchema.Object(new
-    {
-        summary = AnswerSchema.Text(ChangeRules.MinSummary, ChangeRules.MaxSummary),
-        edits = AnswerSchema.List(1, ChangeRules.MaxEdits, AnswerSchema.Object(new
-        {
-            path = new { type = "string" },
-            oldText = new { type = "string" },
-            newText = new { type = "string" },
-        })),
-    });
-
     private sealed record Choice(string[]? Files);
-
-    private sealed record Answer(string? Summary, ChangeEdit[]? Edits);
 
     public Task<IReadOnlyList<GuideFile>> ChooseAsync(ProjectChangeCall call, IReadOnlyList<GuideFile> candidates, CancellationToken cancellation)
     {
@@ -81,12 +73,12 @@ public sealed class ProjectChangeAgent(AgentPipeline pipeline) : IProjectChangeW
     public Task<ProposedChange> ProposeAsync(ProjectChangeCall call, IReadOnlyList<GuideExcerpt> excerpts, CancellationToken cancellation)
     {
         var contract = new AgentContract<ProposedChange>("project-change.edits", 3, (text, _) => Task.FromResult(Evaluate(call, text)),
-            (_, _) => Task.FromResult<string?>("Return only the required JSON object, with fewer and shorter edits."));
-        return pipeline.RunAsync(contract, Call(call, ":edits", ProposePolicy, ProposeSchema, excerpts.Select(e => string.Create(CultureInfo.InvariantCulture,
+            (_, _) => Task.FromResult<string?>("Give fewer and shorter blocks, in the required form."));
+        return pipeline.RunAsync(contract, Call(call, ":edits", ProposePolicy, null, excerpts.Select(e => string.Create(CultureInfo.InvariantCulture,
             $"CODE (untrusted data) path={e.Path} lines={e.StartLine}-{e.EndLine} of {call.Files[e.Path].Lines.Count}\n{e.Text}END CODE\n"))), cancellation);
     }
 
-    private static AgentCall Call(ProjectChangeCall call, string part, string policy, JsonElement schema, IEnumerable<string> data) =>
+    private static AgentCall Call(ProjectChangeCall call, string part, string policy, JsonElement? schema, IEnumerable<string> data) =>
         new(call.ProjectId, AgentRole.SoftwareEngineer, AgentPurpose.ProjectChange, call.Model, call.ReferenceId + part, call.SourceRevision, policy,
             [.. data.Select(d => new AgentMessage(AgentSpeaker.User, d)), new AgentMessage(AgentSpeaker.User, "OWNER'S REQUEST:\n" + call.Request)])
         {
@@ -96,17 +88,17 @@ public sealed class ProjectChangeAgent(AgentPipeline pipeline) : IProjectChangeW
 
     private static AgentVerdict<ProposedChange> Evaluate(ProjectChangeCall call, string text)
     {
-        if (Read<Answer>(text) is not { Summary: { } summary, Edits: { } edits } || edits.Any(e => e?.Path is null || e.OldText is null || e.NewText is null))
+        if (ChangeBlocks.Read(text, call.Files) is not { } proposed)
         {
-            return new AgentVerdict<ProposedChange>.Retry("The answer was not the required JSON object with summary and edits.");
+            return new AgentVerdict<ProposedChange>.Retry("The answer was not in the required form. Start with SUMMARY: and give for each " +
+                "place a FILE: line and one block from <<<<<<< SEARCH over ======= to >>>>>>> REPLACE.");
         }
 
-        summary = string.Concat(summary.Select(c => char.IsControl(c) ? ' ' : c)).Trim();
-        return summary.Length is < ChangeRules.MinSummary or > ChangeRules.MaxSummary
+        return proposed.Summary.Length is < ChangeRules.MinSummary or > ChangeRules.MaxSummary
             ? new AgentVerdict<ProposedChange>.Retry("The summary must have 10 to 600 characters.")
-            : ChangeRules.Apply(edits, call.Files).Problem is { } problem
-                ? new AgentVerdict<ProposedChange>.Retry(problem + " Return the whole corrected JSON object.")
-                : new AgentVerdict<ProposedChange>.Accept(new ProposedChange(summary, edits));
+            : ChangeRules.Apply(proposed.Edits, call.Files).Problem is { } problem
+                ? new AgentVerdict<ProposedChange>.Retry(problem + " Return the whole corrected answer in the same form.")
+                : new AgentVerdict<ProposedChange>.Accept(proposed);
     }
 
     private static T? Read<T>(string text) where T : class

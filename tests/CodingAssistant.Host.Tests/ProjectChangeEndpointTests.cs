@@ -48,7 +48,7 @@ public sealed class ProjectChangeEndpointTests : IDisposable
     {
         var (client, url, revision) = await OpenedAsync();
         _host.Chat.ChangeReplies.Enqueue("""{"files":["App/Program.cs"]}""");
-        _host.Chat.ChangeReplies.Enqueue("""{"summary":"The app starts with two.","edits":[{"path":"App/Program.cs","oldText":"var app = 1;","newText":"var app = 2;"}]}""");
+        _host.Chat.ChangeReplies.Enqueue("SUMMARY: The app starts with two.\nFILE: App/Program.cs\n<<<<<<< SEARCH\nvar app = 1;\n=======\nvar app = 2;\n>>>>>>> REPLACE");
 
         await Json(await client.PostAsJsonAsync(url, new { sourceRevision = revision, request = "Start the app with two." }, Token));
         var change = await EndedAsync(client, url);

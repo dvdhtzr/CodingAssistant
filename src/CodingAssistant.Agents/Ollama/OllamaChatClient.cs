@@ -194,7 +194,7 @@ public sealed partial class OllamaChatClient(string model, AgentPurpose purpose,
         AgentPurpose.CausalEvidenceSelection => CausalSelectionContract.ResponseSchema,
         AgentPurpose.McpFixtureSelection => McpSelectionSchema,
         AgentPurpose.McpFixtureContinuation => McpContinuationSchema,
-        AgentPurpose.Specification or AgentPurpose.DraftFile or AgentPurpose.HtmlPreview => null,
+        AgentPurpose.Specification or AgentPurpose.DraftFile or AgentPurpose.HtmlPreview or AgentPurpose.ProjectChange => null,
         _ => "json",
     };
 
