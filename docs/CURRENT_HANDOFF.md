@@ -22,6 +22,11 @@ This page says where the project stands. Keep it to one page: replace what is ou
 - Overview draws the command map as a topology: the Product Owner at the centre, five spokes around it, an
   assignment edge out and a return edge back. Every edge is anchored at the hub, so no spoke-to-spoke route can be
   drawn, and an edge lights only where a lease or an assignment is actually recorded.
+- Team, Engineering, Quality & Delivery and History each open with a canvas of the same kind, derived from the
+  readback that page already holds: the run and its tasks and written source; the source, each review and what it
+  found; the hub, the assignments in force and the roles holding them; the newest saved events by who recorded
+  them. Selecting a node fills the inspector. A page with nothing saved says so rather than drawing a frame, and
+  the existing controls are unchanged below the canvas.
 - A selected inference round reports how well each fact is known: OBSERVED, DERIVED, ESTIMATED, UNAVAILABLE, NOT
   APPLICABLE or REQUIRES VERIFICATION. Token counts come from the provider and are exact. Temperature, the context
   window, quantization, distillation, attention weights, model confidence and queue wait are marked unavailable
