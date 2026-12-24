@@ -83,6 +83,23 @@ public sealed class RehearsalScriptTests : IDisposable
         Assert.Equal(_data + ";5199", (await File.ReadAllTextAsync(seen, TestContext.Current.CancellationToken)).Trim());
     }
 
+    [Fact]
+    public async Task Windows_own_tools_are_used_even_when_others_come_first_on_the_path()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows has the tools this guards.");
+
+        // These stand first on the script's PATH, and one of them lies about the user. Neither may be
+        // called: an icacls that reports success without setting the access would leave the copy open.
+        OwnerScript.WriteStub(Path.Combine(_script.Root, "tools", "whoami.cmd"), "whoami");
+        OwnerScript.WriteStub(Path.Combine(_script.Root, "tools", "icacls.cmd"), "icacls");
+
+        var run = await _script.RunAsync("-Action CopyLive", "none", TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, run.Exit);
+        Assert.Empty(run.Calls);
+        Assert.Equal("real", await ReadAsync(_data));
+    }
+
     private async Task<int> RunAsync(string action) =>
         (await _script.RunAsync("-Action " + action, "none", TestContext.Current.CancellationToken)).Exit;
 
