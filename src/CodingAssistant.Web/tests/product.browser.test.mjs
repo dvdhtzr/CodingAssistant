@@ -361,7 +361,9 @@ test(
         .getByRole('button', { name: /ProductOwner SpecificationHandoff.*SolutionArchitect/ })
         .click();
       await inspector.getByRole('heading', { name: 'Recorded specification handoff' }).waitFor();
-      assert.equal(await inspector.getByText('SolutionArchitect', { exact: true }).count(), 1);
+      // Scoped to the selected object's own evidence inside the one inspector.
+      const evidence = inspector.getByRole('region', { name: 'Selected evidence' });
+      assert.equal(await evidence.getByText('SolutionArchitect', { exact: true }).count(), 1);
       assert.equal(writes.length, 0);
       await chooseProject('Fixture B');
       await page.getByRole('heading', { name: 'Fixture B', exact: true }).waitFor();
@@ -1378,8 +1380,12 @@ test(
       await work.getByRole('button', { name: /^Implementation work/ }).click();
       assert.equal(await work.getByRole('button', { name: 'Implement tool Running' }).count(), 0);
       await work.getByRole('button', { name: /^Implementation work/ }).click();
+      // Hiding the floor's side panel hides the floor's own panels. The inspector is the
+      // shell's, not the floor's, so it stays put and keeps its own control.
       await page.getByRole('button', { name: 'Hide side panel' }).click();
-      assert.equal(await inspector.count(), 0);
+      assert.equal(await work.count(), 0);
+      assert.equal(await collaboration.count(), 0);
+      assert.equal(await inspector.count(), 1);
       await floor.locator('.ef-station').first().click();
       await inspector.getByRole('heading', { name: 'Product Owner', exact: true }).waitFor();
       await work.getByRole('button', { name: 'Implement tool Running' }).click();

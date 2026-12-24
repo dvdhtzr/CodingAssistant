@@ -163,10 +163,14 @@ export function DiagnosticConsole({
   activity,
   route,
   status,
+  detail,
 }: {
   activity: ActivityState;
   route: Destination;
   status: Status | null;
+  /** Fuller evidence for the selected object, where the route has it to give. It belongs
+   * with the selection, inside this one inspector, rather than in a second one. */
+  detail?: ReactNode;
 }) {
   const { projectId } = useProjectScope();
   const { selection, select } = useFloor();
@@ -319,6 +323,8 @@ export function DiagnosticConsole({
             text, tokens or protected capture contents.
           </p>
         </section>
+        {/* Fuller evidence for the selection, below the controls so they stay in reach. */}
+        {detail}
       </div>
     </section>
   );

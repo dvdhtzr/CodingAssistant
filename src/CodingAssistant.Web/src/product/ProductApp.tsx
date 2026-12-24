@@ -34,6 +34,7 @@ import { Planning } from './Planning';
 import {
   FloorScope,
   EngineeringFloor,
+  FloorDetail,
   FloorSide,
   TeamConversation,
   useFloor,
@@ -430,17 +431,25 @@ function Studio({
                 console={
                   nav.projectId && !creating ? (
                     <>
-                      {['floor', 'activity'].includes(nav.destination) && (
+                      {nav.destination === 'floor' && (
                         <FloorSide
                           activity={activity}
                           observatoryEnabled={features.observatoryEnabled}
-                          panels={nav.destination === 'floor'}
+                          panels
                         />
                       )}
                       <DiagnosticConsole
                         activity={activity}
                         route={nav.destination}
                         status={hostStatus}
+                        detail={
+                          ['floor', 'activity'].includes(nav.destination) ? (
+                            <FloorDetail
+                              activity={activity}
+                              observatoryEnabled={features.observatoryEnabled}
+                            />
+                          ) : null
+                        }
                       />
                     </>
                   ) : null

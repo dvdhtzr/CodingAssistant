@@ -83,8 +83,11 @@ test('mission control shell exposes a keyboard skip target and named evidence re
   assert.match(shell, /id="mission-content" className="main-workspace"/);
   assert.match(shell, /aria-label="Projects and navigation"/);
   assert.match(shell, /className="dx-region"/);
+  // One inspector landmark, owned by the shell: a route contributes detail into it and
+  // never raises a second one of its own.
+  assert.match(shell, /aria-label="Contextual inspector"/);
   const floor = readFileSync(new URL('../src/product/FloorWorkspace.tsx', import.meta.url), 'utf8');
-  assert.match(floor, /aria-label="Contextual inspector"/);
+  assert.doesNotMatch(floor, /aria-label="Contextual inspector"/);
   const dx = readFileSync(new URL('../src/product/DiagnosticConsole.tsx', import.meta.url), 'utf8');
   assert.match(dx, /aria-label="Diagnostic console"/);
 });
