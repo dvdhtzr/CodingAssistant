@@ -425,6 +425,9 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 
     public ConcurrentQueue<string> GuideMessages { get; } = new();
 
+    /// <summary>Answers about a requested change, one for each model call.</summary>
+    public ConcurrentQueue<string> ChangeReplies { get; } = new();
+
     public string LeadReply { get; set; } = """{"disposition":"Approved","summary":"No static concerns were found.","findings":[]}""";
 
     /// <summary>The Lead answer to a recheck, which asks for verdicts. Null means the Lead answers with <see cref="LeadReply"/>.</summary>
@@ -446,6 +449,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         AgentPurpose.Architecture => new Fixed(this, Recommendation),
         AgentPurpose.TechnicalLead => new TechnicalLeadRouted(this),
         AgentPurpose.ProjectGuide => new GuideRouted(this),
+        AgentPurpose.ProjectChange => new Fixed(this, ChangeReplies.TryDequeue(out var answer) ? answer : "{}"),
         AgentPurpose.WebTestList => new GatedFixed(this, WebTestReply, WebTestGate),
         _ => this,
     };
@@ -713,16 +717,19 @@ public sealed class FixtureArchiveDownloader : Application.Atlas.IGitHubArchiveD
         ("Sample-root/node_modules/dependency.js", "untrusted dependency"),
         ("Sample-root/Assets/image.png", "not source"));
 
+    /// <summary>What the next download returns.</summary>
+    public byte[] Served { get; set; } = Archive;
+
     public Task<byte[]> DownloadAsync(Domain.Atlas.GitHubCommit commit, CancellationToken cancellation)
     {
         Interlocked.Increment(ref _downloads);
         Last = commit;
         return Missing.ContainsKey(commit.Commit)
             ? Task.FromException<byte[]>(new DomainException(ErrorCode.AtlasRepositoryNotAccessible))
-            : Task.FromResult(Archive);
+            : Task.FromResult(Served);
     }
 
-    private static byte[] Build(params (string Name, string Content)[] entries)
+    public static byte[] Build(params (string Name, string Content)[] entries)
     {
         using var output = new MemoryStream();
         using (var zip = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))

@@ -110,6 +110,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<WebTestRun> WebTestRuns => Set<WebTestRun>();
 
+    public DbSet<RepositoryRun> RepositoryRuns => Set<RepositoryRun>();
+
     public DbSet<SourceSmokeReceipt> SourceSmokeReceipts => Set<SourceSmokeReceipt>();
 
     public DbSet<NativeEvaluationReview> NativeEvaluationReviews => Set<NativeEvaluationReview>();
@@ -131,6 +133,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Domain.Atlas.AtlasImportFile> AtlasImportFiles => Set<Domain.Atlas.AtlasImportFile>();
 
     public DbSet<Domain.Atlas.ProjectGuide> ProjectGuides => Set<Domain.Atlas.ProjectGuide>();
+
+    public DbSet<Domain.Changes.ProjectChange> ProjectChanges => Set<Domain.Changes.ProjectChange>();
 
     public DbSet<EngineeringSourceWrite> EngineeringSourceWrites => Set<EngineeringSourceWrite>();
 

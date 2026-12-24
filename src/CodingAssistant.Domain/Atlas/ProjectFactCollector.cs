@@ -86,6 +86,8 @@ public static partial class ProjectFactCollector
 
     public static bool IsDocument(string path) => Extension(path).ToLowerInvariant() is ".md" or ".markdown";
 
+    internal static bool IsTestPackage(string line) => TestSdk().IsMatch(line);
+
     private static bool IsAutomation(GuideFile file) =>
         file.Path.StartsWith(".github/workflows/", StringComparison.OrdinalIgnoreCase) && file.Lines.Count > 0;
 
@@ -130,7 +132,7 @@ public static partial class ProjectFactCollector
             // A solution file only lists projects. Counting it as one made guides name one project too many.
             case ".csproj" or ".fsproj":
                 projects.Add(new(Path.GetFileNameWithoutExtension(file.Name),
-                    file.Lines.Any(l => TestSdk().IsMatch(l)) ? ".NET test project" : ".NET project", file.Path, 1));
+                    file.Lines.Any(IsTestPackage) ? ".NET test project" : ".NET project", file.Path, 1));
                 Matches(file, dependencies, PackageReferencePattern, ".NET package");
                 break;
         }
@@ -318,7 +320,7 @@ public static partial class ProjectFactCollector
     private static partial Regex TestSdk();
 
     // Reused instances: a non-backtracking pattern cannot be source generated, and it keeps hostile lines linear.
-    private static readonly Regex PackageReferencePattern =
+    internal static readonly Regex PackageReferencePattern =
         new(@"<PackageReference\s[^>]*?Include\s*=\s*""(?<name>[^""]+)""([^>]*?\sVersion\s*=\s*""(?<version>[^""]*)"")?", Linear);
 
     private static readonly Regex RequirementPattern =

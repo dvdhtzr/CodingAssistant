@@ -147,6 +147,8 @@ if (options.ObservatoryEnabled)
 api.MapLeadReviewEndpoints();
 api.MapQaReviewEndpoints();
 api.MapWebTestEndpoints();
+api.MapRepositoryRunEndpoints();
+api.MapProjectChangeEndpoints();
 api.MapRepairProposalEndpoints();
 api.MapRepairRecoveryEndpoints();
 api.MapRepairCycleEndpoints();

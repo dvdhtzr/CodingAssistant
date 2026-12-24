@@ -121,6 +121,7 @@ Every project uses the same module names. A module owns its tables, use cases, e
 | Drafts | project drafts, task builds, agent contract preview | V6 |
 | Execution | run intents and executions, evaluation plan review, binder and authorization, static-web preflight, source smoke, verification scope, delivery evidence, web test lists and their Docker runs | V7 |
 | Review | Lead and QA reviews, engineering issues, behavioral contract review, repair proposals, repair cycles, rechecks, recovery | V8 |
+| Changes | A change to an imported GitHub commit that the owner describes, proposed by a local model as a patch | V8 |
 | Collaboration | Technical Lead decisions and triage, delegated repair, approved repair lineages | V8 |
 | Coordination | coordination rounds, the planning job, the ports that agent calls check | V9 |
 | CoordinationWorkflows | coordinated planning, source and repair preparation | V9 |

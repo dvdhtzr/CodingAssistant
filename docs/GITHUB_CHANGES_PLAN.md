@@ -2,7 +2,22 @@
 
 CodingAssistant can read a public GitHub commit today. It cannot change one, and this page does not
 open that door. It says what a change would have to look like, so the next person does not have to
-work it out from scratch. **Nothing here is approved.** Each step still needs the owner's decision.
+work it out from scratch.
+
+**Update, 2026-12-23:** the owner approved local patches for GitHub projects, never a push, and building
+one allowed version in Docker with packages from two sites. That part is built, see
+[repository runs](qualification/REPOSITORY_RUNS.md). It replaces the two sections on Docker and package
+downloads below for that version only.
+
+**Update, 2026-12-23, proposals:** the owner can describe a change on the Code guide page, and a local model proposes it.
+
+- The model first chooses up to 5 files, then gives search and replace blocks. Each old text must be in the file exactly once. The result is a real patch, so the limit on whole files below does not apply to it.
+- Paths that start with `.git`, lock files and package source settings cannot be changed. Text that a reader cannot see is refused.
+- The import stays as it is. The owner reads the edits and downloads a patch that `git apply` takes. Nothing is pushed.
+- A proposal is **not built or tested**. Running changed code needs its own decision by the owner.
+
+Tried on LessonForge `dea240c1` with `qwen2.5-coder:14b`: three requests gave patches that fit, one of them only at the second try.
+One of the three uses a field that does not exist, so it would not compile. Only a build and the tests can show that.
 
 ## The shape of a change
 

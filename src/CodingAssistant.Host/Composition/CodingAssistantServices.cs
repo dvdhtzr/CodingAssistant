@@ -161,9 +161,11 @@ public static partial class CodingAssistantServices
         await app.Services.GetRequiredService<M1IntentService>().RecoverInterruptedAsync(cancellation);
         await app.Services.GetRequiredService<ISourceSmokeEvidenceStore>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<WebTestService>().RecoverAsync(cancellation);
+        await app.Services.GetRequiredService<RepositoryRunService>().RecoverAsync(cancellation);
         await app.Services.RecoverNativePilotAsync(cancellation);
         await app.Services.GetRequiredService<Application.Drafts.DraftService>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<Application.Atlas.ProjectGuideService>().RecoverAsync(cancellation);
+        await app.Services.GetRequiredService<Application.Changes.ProjectChangeService>().RecoverAsync(cancellation);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Copied the database to backups/{FileName} before upgrading it")]

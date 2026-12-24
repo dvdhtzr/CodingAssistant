@@ -112,6 +112,7 @@ public sealed class ProjectGuideEndpointTests(TestHost host) : IClassFixture<Tes
 
         Assert.Equal(JsonValueKind.Null, page.GetProperty("guide").ValueKind); // Opening a project starts no model.
         Assert.Contains(page.GetProperty("facts").GetProperty("languages").EnumerateArray(), l => l.GetProperty("name").GetString() == "C#");
+        Assert.False(string.IsNullOrEmpty(page.GetProperty("run").GetProperty("outlook").GetString()));
         Assert.NotEqual(0, page.GetProperty("leftOut").GetArrayLength());
         Assert.Equal("Completed", guide.GetProperty("status").GetString());
         var sections = guide.GetProperty("sections").EnumerateArray().ToArray();

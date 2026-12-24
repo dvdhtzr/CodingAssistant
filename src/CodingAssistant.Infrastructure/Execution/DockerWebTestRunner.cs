@@ -68,6 +68,9 @@ internal sealed class DockerWebTestRunner(WebTestRunnerOptions options) : IWebTe
 
     public WebTestReadiness Readiness() => Check().Readiness;
 
+    /// <summary>The Docker command that the last safety check passed with, or null when it changed or was never checked.</summary>
+    internal string? VerifiedDocker() => Check().Receipt?.DockerExe;
+
     public async Task<WebTestReport> RunAsync(WebTestRunRequest request, Func<string, Task> onStage, CancellationToken cancellation)
     {
         if (PermissionFor(request.SourceSha256) is null)

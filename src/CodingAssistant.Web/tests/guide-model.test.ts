@@ -26,6 +26,53 @@ const saved = {
   createdUtc: '2026-12-23T00:00:00Z',
 };
 const statement = { text: 'Orders are kept here.', path: 'src/Order.cs', startLine: 2, endLine: 4 };
+const run = {
+  outlook: 'Partly',
+  totalParts: 2,
+  parts: [
+    {
+      name: 'recipe-web',
+      role: 'Web',
+      tool: 'Node.js',
+      packages: 3,
+      build: 'npm run build',
+      test: null,
+      start: 'npm run dev',
+      port: 5173,
+      notes: [],
+      path: 'web/package.json',
+      line: 1,
+    },
+    {
+      name: 'recipe-box',
+      role: 'Program',
+      tool: 'Python',
+      packages: 0,
+      build: null,
+      test: null,
+      start: null,
+      port: null,
+      notes: [
+        {
+          stops: true,
+          text: "The app can't run Python projects yet.",
+          path: 'pyproject.toml',
+          line: 1,
+        },
+      ],
+      path: 'pyproject.toml',
+      line: 1,
+    },
+  ],
+  notes: [
+    {
+      stops: false,
+      text: 'It mentions Ollama, a separate program.',
+      path: 'app.py',
+      line: 2,
+    },
+  ],
+};
 const page = (guide: unknown) => ({
   import: saved,
   facts: {
@@ -39,6 +86,7 @@ const page = (guide: unknown) => ({
     automation: none,
     documents: none,
   },
+  run,
   leftOut: [],
   sectionCount: 4,
   guide,
@@ -117,6 +165,16 @@ test('a guide page is read only for its own import, with its parts in order', ()
         importId,
       ),
     );
+});
+
+test('a run plan with an unknown word or a wrong count is refused', () => {
+  const read = (over: object) =>
+    guidePage({ ...page(null), run: { ...run, ...over } }, project, importId).run;
+  assert.equal(read({}).parts[0].port, 5173);
+  assert.throws(() => read({ outlook: 'Certain' }));
+  assert.throws(() => read({ totalParts: 1 }));
+  assert.throws(() => read({ parts: [{ ...run.parts[0], role: 'Admin' }] }));
+  assert.throws(() => read({ notes: [{ ...run.notes[0], path: '../secret' }] }));
 });
 
 test('progress and reasons are in plain words', () => {

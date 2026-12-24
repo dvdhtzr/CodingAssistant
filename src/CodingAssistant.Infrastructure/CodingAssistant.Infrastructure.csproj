@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="../../tools/m4/simple_web_allowed_versions.json" LogicalName="WebTests.AllowedVersions" />
+    <EmbeddedResource Include="Execution/Repositories/*.js;Execution/Repositories/*.sh;Execution/Repositories/*.json" LogicalName="RepositoryRuns.%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="CodingAssistant.NativePilot" />

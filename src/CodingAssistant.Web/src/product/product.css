@@ -2419,6 +2419,70 @@ summary:focus-visible,
   overflow: auto;
 }
 
+.run-commands {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0;
+}
+.run-commands > div {
+  display: flex;
+  gap: 10px;
+}
+.run-commands dt {
+  flex: 0 0 48px;
+  color: var(--muted);
+}
+.run-commands dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.run-note p {
+  margin: 6px 0;
+}
+
+/* Building and testing a GitHub project in Docker. */
+.patch-file {
+  margin-block: 10px;
+}
+.patch-file .source-code > span {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.patch-file [data-kind='added'] {
+  background: color-mix(in srgb, #2e9e5b 20%, transparent);
+}
+.patch-file [data-kind='removed'] {
+  background: color-mix(in srgb, #d64545 20%, transparent);
+}
+.patch-file [data-kind='place'] {
+  color: var(--muted);
+}
+.run-page {
+  margin: 1rem 0;
+}
+.run-page img {
+  display: block;
+  width: 100%;
+  max-width: 720px;
+  height: auto;
+  border: 1px solid var(--line, #ccc);
+}
+.run-steps {
+  list-style: none;
+  padding-left: 0;
+}
+.run-steps > li {
+  margin-block: 6px;
+}
+.run-steps > li[data-status='Failed'] > details > summary,
+.run-steps > li[data-status='TimedOut'] > details > summary {
+  font-weight: 600;
+}
+.run-steps .source-code {
+  max-height: 340px;
+}
+
 /* Tests of a simple web page in Docker. */
 .web-tests section {
   margin-block: 1.25rem;

@@ -393,6 +393,12 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                     "SYNTAX_ONLY", 1, 0, "{}", now);
                 context.Add(import);
                 context.Add(Domain.Atlas.ProjectGuide.Start(import, "qwen3.5:9b", null, now));
+                context.Add(Domain.Changes.ProjectChange.Start(import, "Show the date of each note.", "qwen3.5:9b", null, now));
+                // Stopped, because only one run of all projects may be going on.
+                var repositoryRun = Domain.Execution.RepositoryRun.Start(import, hash, "repository:example/Project",
+                    [new("App", Domain.Execution.RepositoryTool.DotNet, "App.csproj", true, false)], now);
+                repositoryRun.Interrupt(now);
+                context.Add(repositoryRun);
                 var webTests = Domain.Execution.WebTestList.Start(project.Id, run.Run.Id, hash, hash, "qwen3.5:9b", null, now);
                 webTests.Propose([new("test-1", "Title", new("requirement", "Reference"), [new("expect", null, "Notes")])], now);
                 webTests.Approve(webTests.TestsSha256!, webTests.Tests, now);
