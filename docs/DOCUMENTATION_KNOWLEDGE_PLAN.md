@@ -303,26 +303,34 @@ describes a boundary nothing implements yet.** `docs/SECURITY.md` is unchanged.
 >   and fragment is refused before a connection is opened.
 > - The request is a GET with no cookies, no credentials, no proxy and no redirect. The response must
 >   be `text/html` or `text/plain`, at most 524,288 bytes, and at most 8 pages are read for one click.
->   One attempt, no retry: a failure is reported to the owner, who may click again.
+>   One attempt, 30 seconds, no retry: a failure is reported to the owner, who may click again.
 > - Fetched text is data. It cannot change what a model is asked, what is accepted, or what tool or
 >   permission anything holds. No code example is run. No link in a page is followed, and no address
 >   is produced from a page.
 > - A page becomes passages the owner approves exactly, one at a time, as for any other knowledge
 >   source. An assignment binds an immutable snapshot, so a page that changes later cannot change what
 >   an existing assignment meant.
-> - There is no fallback host and no substitute source. When documentation cannot be retrieved under
->   these rules the failure is reported and the assignment proceeds without it, or not at all.
+> - There is no fallback host and no substitute source. A fetch that cannot be made under these rules
+>   fails at the owner's click, with nothing approved and nothing cached in its place. A project with
+>   no approved documentation runs as it does today: the context is empty and the evidence says so.
 
-Three of its choices are the drafter's and still want the owner's word, at the latest when stage C
-begins:
+Three of its choices were the drafter's. The owner settled all three on 2026-12-24, and the paragraph
+above already reads as they decided:
 
-1. **One attempt and a 30-second deadline**, where `GitHubArchiveDownloader` allows 45 seconds and no
-   retry. The intent is that a flaky fetch surfaces instead of being papered over.
-2. **"proceeds without it, or not at all"** leaves the behaviour on failure open. The stricter rule —
-   an assignment that asked for documentation and cannot get it refuses to start — is available.
-3. **The host and path list is the registry's, verbatim.** It and the registry must then change in one
-   commit, which a test can enforce by failing when a pinned profile names a host the document does
-   not.
+1. **One attempt, a 30-second deadline, no retry**, where `GitHubArchiveDownloader` allows 45 seconds.
+   A flaky fetch surfaces to the owner instead of being papered over, and one click never reaches the
+   host twice.
+2. **A project with no approved documentation proceeds, and the evidence records it.** No new refusal
+   is added. The draft had said an assignment might proceed "or not at all", which described something
+   that cannot happen: decision 1 puts fetching outside an assignment altogether, so the only failure
+   is a curation failure at the owner's click. A role whose retrieval finds nothing gets an empty
+   context, exactly as it does today, and the activity events say no passages were used.
+3. **A test must fail when a pinned profile names a host `docs/SECURITY.md` does not list.** The
+   registry and the document then have to change in one commit, which is the coupling stage C needs
+   and the reason the paragraph quotes the registry verbatim.
+
+Nothing else in stage C is settled. The fetcher itself, where the owner's click lives in the interface,
+and how a snapshot reaches the approval queue are all still to be designed.
 
 Phase 4 of the owner's brief — letting a project's own files, imports, manifests, target frameworks and
 dependency versions steer retrieval — belongs after D, and only as an input. Detected facts never
