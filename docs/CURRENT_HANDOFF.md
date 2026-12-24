@@ -11,11 +11,21 @@ This page says where the project stands. Keep it to one page: replace what is ou
 - When the Technical Lead escalates findings, the application saves a repair plan. Nothing runs until the owner classifies the findings and authorizes the repair.
 - The owner can decide on each finding, approve a repair and have it checked by a separate model. Three such rounds ran with real models.
 - A public GitHub project can be opened, explained in a guide, and, when the owner allowed that exact version, [built, tested and started in Docker](qualification/REPOSITORY_RUNS.md). Only LessonForge `dea240c1` is allowed.
-- Every page sits in one engineering-workstation shell: a navigation rail on the left, the page in the middle, and a
-  diagnostic console on the right that never moves. The console reads the existing activity feed, run and team
-  readback only, can be paused and frozen, and copies a safe diagnostic block with no prompts, model responses,
-  source text or tokens in it. Overview shows the command map: the Product Owner hub, five spokes, and a highlight
-  only where a lease or an assignment is actually recorded.
+- Every page sits in one engineering-workstation shell with four regions that a route change never moves: a
+  navigation rail on the left, the page in the middle, an inspector on the right, and a session log across the
+  foot. The log reads the existing activity feed only, can be paused and frozen, and the inspector copies a safe
+  diagnostic block with no prompts, model responses, source text or tokens in it. Both read one shared display
+  state, so they cannot disagree about what is on screen.
+- The Observatory and repair coordination are destinations in that shell, under Resources, instead of a second
+  bundle in another tab. Only the inner project-scoped workspace moved; the Host still serves the standalone
+  `/observatory` route unchanged, and the feature flag still decides whether the destinations appear.
+- Overview draws the command map as a topology: the Product Owner at the centre, five spokes around it, an
+  assignment edge out and a return edge back. Every edge is anchored at the hub, so no spoke-to-spoke route can be
+  drawn, and an edge lights only where a lease or an assignment is actually recorded.
+- A selected inference round reports how well each fact is known: OBSERVED, DERIVED, ESTIMATED, UNAVAILABLE, NOT
+  APPLICABLE or REQUIRES VERIFICATION. Token counts come from the provider and are exact. Temperature, the context
+  window, quantization, distillation, attention weights, model confidence and queue wait are marked unavailable
+  rather than guessed at.
 - Full validation passes on the owner's Windows machine: 2150 backend tests passed, none failed, 85 skipped (2026-12-23, `50f8a2e4`).
 
 ## What does not
