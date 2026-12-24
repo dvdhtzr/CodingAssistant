@@ -78,6 +78,7 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode DocumentationFetchDisabled = new("DOCUMENTATION_FETCH_DISABLED", ErrorCategory.Conflict);
     public static readonly ErrorCode DocumentationFetchFailed = new("DOCUMENTATION_FETCH_FAILED", ErrorCategory.Unavailable);
     public static readonly ErrorCode DocumentationContentRejected = new("DOCUMENTATION_CONTENT_REJECTED", ErrorCategory.Validation);
+    public static readonly ErrorCode DocumentationSelectionEmpty = new("DOCUMENTATION_SELECTION_EMPTY", ErrorCategory.Conflict);
     public static readonly ErrorCode AtlasRepositoryNotAccessible = new("ATLAS_REPOSITORY_NOT_ACCESSIBLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode AtlasNewestCommitUnknown = new("ATLAS_NEWEST_COMMIT_UNKNOWN", ErrorCategory.Unavailable);
     public static readonly ErrorCode AtlasRepositoryDownloadFailed = new("ATLAS_REPOSITORY_DOWNLOAD_FAILED", ErrorCategory.Unavailable);

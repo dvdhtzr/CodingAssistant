@@ -52,6 +52,7 @@ test(
       browser = await chromium.launch();
       const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
       const writes = [],
+        grounded = [],
         unexpected = [];
       let source = null,
         decision = null;
@@ -237,7 +238,18 @@ test(
           const body = req.postDataJSON();
           const job = ['engineering', 'lead-review', 'qa-review'].includes(role);
           const selection = job ? body.knowledge : body;
-          assert.equal(selection.sources[0].sourceId, source.sourceId);
+          if (selection.documentation) {
+            // Grounded by the Host instead of by hand: no pins from the page, a version instead.
+            assert.deepEqual(selection.sources, []);
+            assert.deepEqual(selection.documentation, {
+              language: 'Python',
+              version: '3.13',
+              limit: 4,
+            });
+            grounded.push(role);
+          } else {
+            assert.equal(selection.sources[0].sourceId, source.sourceId);
+          }
           assert.equal(selection.query, 'SQLite WAL');
           if (role === 'engineering') assert.equal(body.planSha256, hash);
           if (role.endsWith('review')) assert.equal(body.sourceSha256, hash);
@@ -358,6 +370,21 @@ test(
         await page.getByRole('checkbox', { name: 'Storage policy · v1' }).waitFor();
         await page.waitForFunction(() => !document.querySelector('fieldset[disabled]'));
       }
+
+      // A job role can be grounded by the Host instead: a version, and no sources picked by hand.
+      await page.getByLabel('Engineering role').selectOption('engineering/start');
+      await page
+        .getByRole('checkbox', {
+          name: 'Ground this from approved documentation, chosen by the Host',
+        })
+        .check();
+      await page.getByLabel('Language version this project targets').fill('3.13');
+      await page.getByRole('button', { name: 'Preview role work' }).click();
+      await confirm('engineering/start', confirmation('APPROVE ROLE KNOWLEDGE JOB'));
+      await page.waitForFunction(() => !document.querySelector('fieldset[disabled]'));
+      // Both the preview and the confirmed start carry the same target, so the phrase the owner gave
+      // approves the pins that target produced and nothing else.
+      assert.deepEqual(grounded, ['engineering', 'engineering']);
       await page.getByRole('button', { name: 'Read role provenance' }).click();
       await page.getByText('QaEngineer · RoleKnowledgeCitation', { exact: true }).waitFor();
       assert.equal(await page.locator('img[src=x]').count(), 0);
@@ -398,6 +425,8 @@ test(
         'engineering',
         'lead-review',
         'qa-review',
+        // And once more for the engineering run the Host grounded itself.
+        'engineering',
       ]);
       assert.deepEqual(unexpected, []);
     } finally {

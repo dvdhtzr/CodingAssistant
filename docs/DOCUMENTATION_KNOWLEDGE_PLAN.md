@@ -531,6 +531,33 @@ at a later target version and for a purpose the passage was not approved for, th
 decisions back out of the project's activity and checks no passage text reached it. Full validation
 passed.
 
+#### Wired into a role run, 2026-12-24
+
+Selection now grounds a run, in place of the owner listing sources by hand. `KnowledgeJobSelection`
+takes an optional target — a language, the version the project targets and a limit — and when it is
+given, `KnowledgeJobPreparation` asks selection for the pins instead of taking them from the caller,
+narrowed to that role's own purpose.
+
+What did not change is the approval. The grant and the owner's `APPROVE ROLE KNOWLEDGE JOB <hash>`
+phrase still bind the exact pins, so the owner approves precisely what selection chose; they simply no
+longer have to assemble the list. If the corpus moves between preview and confirmation, the phrase stops
+matching, exactly as before.
+
+Three rules hold the edges:
+
+- A request that carries both its own sources and a target is refused. The phrase approves one list, and
+  an ambiguous origin for that list is not something to confirm.
+- A target that selects nothing answers `DOCUMENTATION_SELECTION_EMPTY`, and the selection event records
+  the emptiness. That refusal is the owner's cue to run without knowledge, which the run already allows;
+  nothing substitutes a different version quietly.
+- The three job roles share one path, so the engineer, the lead reviewer and the QA engineer each select
+  against their own purpose and no other.
+
+On the owner's page, a job role can now be grounded from approved documentation with a version instead of
+a hand-picked list. The checkbox and version box appear only for those three roles, the preview and the
+confirmed start carry the same target, and the browser test proves the page sends no pins of its own when
+it is used.
+
 ### The evidence amendment, approved by the owner on 2026-12-24 and in force
 
 The owner approved this amendment on 2026-12-24 and it is applied. A documentation source now names the
