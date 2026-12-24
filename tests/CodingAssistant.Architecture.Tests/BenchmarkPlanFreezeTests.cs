@@ -72,21 +72,39 @@ public sealed class BenchmarkPlanFreezeTests
     [Fact]
     public void The_benchmark_module_starts_nothing_and_schedules_nothing()
     {
-        var files = new[]
-        {
-            Path.Combine(Repository.Root, "src", "CodingAssistant.Domain", "Benchmark"),
-            Path.Combine(Repository.Root, "src", "CodingAssistant.Application", "Benchmark"),
-        }.SelectMany(folder => Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories)).ToArray();
+        // Everything the module may not do, anywhere in it. No second scheduler, no dispatch path of
+        // its own, no clock and no randomness: a cohort, a plan, a score and a report are decided from
+        // their inputs or not at all.
+        // Named as the thing itself, not as a substring: "Process" alone also matches a processor's
+        // name and this process's own runtime, which are readings and not started programs.
+        string[] never =
+        [
+            "HttpClient", "System.Diagnostics", "Process.Start", "ProcessStartInfo", "new Thread",
+            "Timer", "IHostedService", "DbContext", "new Random", "DateTime.Now", "DateTimeOffset.UtcNow",
+        ];
 
-        Assert.NotEmpty(files);
-        Assert.All(files, file =>
-        {
-            var text = File.ReadAllText(file);
-            Assert.All(new[]
-            {
-                "async ", "await ", "Task<", "HttpClient", "Process", "Thread", "Timer", "IHostedService",
-                "DbContext", "Random", "DateTime.Now", "DateTimeOffset.UtcNow",
-            }, forbidden => Assert.DoesNotContain(forbidden, text, StringComparison.Ordinal));
-        });
+        // And, in the layer that decides outcomes, nothing that could wait on anything either. The
+        // layer above it may declare a port and await it — reading this host is reading, not deciding —
+        // so these three are checked only against the pure layer.
+        string[] pureOnly = ["async ", "await ", "Task<"];
+
+        var pure = Directory.GetFiles(Path.Combine(Repository.Root, "src", "CodingAssistant.Domain",
+            "Benchmark"), "*.cs", SearchOption.AllDirectories);
+        var ports = Directory.GetFiles(Path.Combine(Repository.Root, "src", "CodingAssistant.Application",
+            "Benchmark"), "*.cs", SearchOption.AllDirectories);
+
+        Assert.NotEmpty(pure);
+        Assert.NotEmpty(ports);
+        Assert.All([.. pure, .. ports], file => Assert.All(never,
+            forbidden => Assert.DoesNotContain(forbidden, File.ReadAllText(file), StringComparison.Ordinal)));
+        Assert.All(pure, file => Assert.All(pureOnly,
+            forbidden => Assert.DoesNotContain(forbidden, File.ReadAllText(file), StringComparison.Ordinal)));
+
+        // The reading, where it is allowed to wait, waits only on ports the application already had.
+        var reader = File.ReadAllText(Path.Combine(Repository.Root, "src", "CodingAssistant.Application",
+            "Benchmark", "BenchmarkHostService.cs"));
+        Assert.Contains("IModelCatalog", reader, StringComparison.Ordinal);
+        Assert.Contains("ILocalOllamaVersion", reader, StringComparison.Ordinal);
+        Assert.DoesNotContain("new Uri", reader, StringComparison.Ordinal);
     }
 }

@@ -15,7 +15,7 @@ refusal, by name.
 | AEI-1.1 — manifest, scorer, evidence bindings, model-free controls | Built on 2026-12-24 |
 | AEI-1.2 — versioned fixtures and sealed expectations | Built on 2026-12-24, in JavaScript |
 | AEI-1.3 — paired cohort plan and effort accounting | Built on 2026-12-24 |
-| AEI-1.4 — owner-host preflight and actual baseline trials | Preflight built on 2026-12-24; the trials need the owner's phrase and a host readback |
+| AEI-1.4 — owner-host preflight and actual baseline trials | Preflight and gathering built on 2026-12-24; the trials need the owner's phrase |
 | AEI-1.5 — baseline report and preregistration | Shape built on 2026-12-24; the report needs 1.4's trials |
 
 ### What AEI-1.1 is
@@ -236,11 +236,32 @@ The marker follows. A report on the pinned model now also needs a preflight that
 a clean baseline from trials nobody authorized earns nothing. That is one more refusal in a rule that is
 already mostly refusals.
 
+### The gathering, 2026-12-24
+
+`BenchmarkHostService` reads this host from what the application could already see, and it starts no
+program, opens no address of its own and installs nothing:
+
+- the .NET version, from its own runtime, in its own process;
+- the local Ollama server's version, through `ILocalOllamaVersion`, which the model catalog already
+  implements over the loopback address it already uses;
+- the installed digest of the pinned model, through `IModelCatalog.DigestAsync`, which answers the rest
+  of the application the same way;
+- logical cores and available memory, from this process's own view of the machine.
+
+Two values it cannot see that way, and says so rather than inventing: the **Node version** and whether a
+**GPU is present**. Observing either needs a started program or a vendor tool. They come from what the
+owner states, and where the owner has stated nothing the value is reported unread — which is what makes
+`Readiness` block with `the host readback is incomplete`. The processor's name is read from the platform
+where it exposes one and stated otherwise, and an observation is never overwritten by a statement.
+
+So the gathering is honest about its provenance: most of the host is observed, two fields are the
+owner's word, and nothing is a default. A composed preflight takes its caps from the cohort, so it
+cannot record a wider cap than the cohort declared — and `Readiness` checks them anyway, because a
+preflight can arrive from somewhere other than this composer.
+
 ### What AEI-1.4 still does not have
 
-The gathering. Reading the versions and the hardware is the Host's work and it is not written: the
-Benchmark module is held by an architecture test to no scheduler, clock or started program, so the
-reading cannot live there. And the trials themselves have not run, which is the thing the phrase is for.
+The trials. That is what the phrase is for, and nothing else is in the way.
 
 ### What AEI-1.5's shape is
 
