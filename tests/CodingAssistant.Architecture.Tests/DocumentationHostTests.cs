@@ -44,8 +44,9 @@ public sealed class DocumentationHostTests
             Assert.Contains("`" + profile.ContentType + "`", section, StringComparison.Ordinal);
         }
 
-        // And the deadline the fetcher actually waits.
-        Assert.Contains("30 seconds", section, StringComparison.Ordinal);
+        // And the deadline the fetcher actually waits, which bounds one page and not the whole click.
+        Assert.Contains("30 seconds for each", section, StringComparison.Ordinal);
+        Assert.Contains("bounds a page and not the click", section, StringComparison.Ordinal);
     }
 
     [Fact]

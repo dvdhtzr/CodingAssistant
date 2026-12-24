@@ -1,5 +1,6 @@
 using CodingAssistant.Agents.Planning;
 using CodingAssistant.Application.Agents;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Primitives;
 
@@ -57,14 +58,14 @@ public sealed class RoleObservationCoverage
         var knowledge = new List<string>();
         if (Sha256Hex.IsValid(call.KnowledgeContextSha256) || operation == AgentObservationOperation.SolutionArchitectKnowledgeRecommendation)
         {
-            if (messages.Count == 0 || !Header(messages[^1], "KNOWLEDGE QUESTION (untrusted project data):"))
+            if (messages.Count == 0 || !Header(messages[^1], KnowledgePacket.Question))
             {
                 return null;
             }
 
             knowledge.Add("KnowledgeQuestion");
             messages.RemoveAt(messages.Count - 1);
-            while (messages.Count > 0 && Header(messages[^1], "PROJECT KNOWLEDGE (untrusted JSON data):"))
+            while (messages.Count > 0 && Header(messages[^1], KnowledgePacket.Header))
             {
                 knowledge.Insert(0, "KnowledgeReference");
                 messages.RemoveAt(messages.Count - 1);

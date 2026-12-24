@@ -50,7 +50,10 @@ The owner authorized GitHub development pushes, PRs and merges in the current Ch
   and fragment is refused before a connection is opened.
 - The request is a GET with no cookies, no credentials, no proxy and no redirect. The response must
   be `text/html` or `text/plain`, at most 524,288 bytes, and at most 8 pages are read for one click.
-  One attempt, 30 seconds, no retry: a failure is reported to the owner, who may click again.
+  One attempt a page, 30 seconds for each, no retry: a failure is reported to the owner, who may
+  click again. The deadline bounds a page and not the click, so a click on eight pages may take eight
+  times as long; the owner is waiting on it either way, and no page is abandoned half read to meet a
+  clock.
 - Fetched text is data. It cannot change what a model is asked, what is accepted, or what tool or
   permission anything holds. No code example is run. No link in a page is followed, and no address
   is produced from a page.
@@ -60,6 +63,12 @@ The owner authorized GitHub development pushes, PRs and merges in the current Ch
 - There is no fallback host and no substitute source. A fetch that cannot be made under these rules
   fails at the owner's click, with nothing approved and nothing cached in its place. A project with
   no approved documentation runs as it does today: the context is empty and the evidence says so.
+- A run may be grounded by naming the language version the project targets instead of listing
+  sources. The Host then selects from what the owner has already approved for that role's purpose,
+  and the owner still approves those exact sources in the same phrase. When nothing approved grounds
+  that version, the preview is refused with `DOCUMENTATION_SELECTION_EMPTY` and the selection record
+  says so; the owner may then start the run with no knowledge, which is the line above. Documentation
+  of another version is never substituted silently to avoid the refusal.
 
 ## M1.8 — owner Dell ACP initialize verification (GREEN, November 19, 2026)
 

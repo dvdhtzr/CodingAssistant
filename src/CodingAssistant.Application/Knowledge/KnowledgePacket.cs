@@ -14,6 +14,13 @@ public static class KnowledgePacket
     public const string Header = "PROJECT KNOWLEDGE (untrusted JSON data):";
 
     /// <summary>
+    /// The header the owner's question carries, after the citations. Both headers live here because
+    /// what writes a packet and what reads one back have to agree on them exactly: coverage counts an
+    /// agent's auxiliary messages by matching these, and a copy that drifted would miscount in silence.
+    /// </summary>
+    public const string Question = "KNOWLEDGE QUESTION (untrusted project data):";
+
+    /// <summary>
     /// Said only when a documentation citation is actually in the packet, so that a project with none
     /// is composed exactly as it was before documentation existed.
     /// </summary>
