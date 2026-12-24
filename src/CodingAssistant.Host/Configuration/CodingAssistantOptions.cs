@@ -35,6 +35,14 @@ public sealed class CodingAssistantOptions
     /// <summary>Opt-in qualification-only MCP workspace. No production role or tool activation.</summary>
     public bool McpFixtureEnabled { get; set; }
 
+    /// <summary>
+    /// Opt-in retrieval of language documentation from an approved source profile. Refused until the
+    /// fetching stage is qualified and the owner's amendment to the security requirements is recorded,
+    /// so configuration alone never reaches a documentation host. See
+    /// <c>docs/DOCUMENTATION_KNOWLEDGE_PLAN.md</c>.
+    /// </summary>
+    public bool DocumentationFetchEnabled { get; set; }
+
     public int McpFixturePort { get; set; }
 
     /// <summary>Windows-only availability of qualified protected recording. Never grants project consent.</summary>
@@ -103,6 +111,16 @@ public sealed class CodingAssistantOptions
         if (ObservatoryProtectedCaptureEnabled && (!ObservatoryEnabled || !OperatingSystem.IsWindows()))
         {
             problems.Add("Protected Observatory recording requires the enabled workspace on Windows.");
+        }
+
+        if (DocumentationFetchEnabled)
+        {
+            // The boundary is written, the fetcher exists, and the owner's curation path now calls it,
+            // but nothing here has ever contacted a real documentation host: every test reads a
+            // fixture, so redirect behaviour and the handler's own flags have never been shown together
+            // over a socket. Until that qualification evidence exists, this setting is refused, and
+            // lifting it is the owner's act on that evidence rather than a line in a stage.
+            problems.Add("Documentation fetching is not yet qualified for production.");
         }
 
         if (InitialEngineerStreamingEnabled || InitialEngineerNativeAtlasEnabled)

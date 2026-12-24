@@ -52,12 +52,39 @@ test(
       browser = await chromium.launch();
       const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
       const writes = [],
+        grounded = [],
         unexpected = [];
       let source = null,
         decision = null;
       const base = '/api/projects/' + project;
       const knowledge = base + '/knowledge';
       const specimen = 'SQLite WAL <img src=x onerror=alert(1)> literal text';
+      const documentationProfile = {
+        profileId: 'python-library-reference',
+        language: 'Python',
+        host: 'docs.python.org',
+        title: 'Python Standard Library',
+        authority: 'NormativeReference',
+        stability: 'Stable',
+        license: 'PSF-2.0',
+        versions: ['3.12', '3.13'],
+        pathPrefixes: ['/library/'],
+        maximumPagesPerFetch: 8,
+      };
+      const stagedPassage = {
+        id: 'd'.repeat(32),
+        profileId: 'python-library-reference',
+        canonicalUrl: 'https://docs.python.org/3.13/library/csv.html',
+        documentVersion: '3.13',
+        authority: 'NormativeReference',
+        headingPath: ['csv', 'Reader objects'],
+        title: 'csv - Reader objects',
+        text: 'Staged documentation text <img src=x onerror=alert(1)> stays literal.',
+        ordinal: 0,
+        bytes: 68,
+        contentSha256: 'e'.repeat(64),
+        retrievedUtc: '2026-12-24T10:00:00+00:00',
+      };
       await page.route('**/api/**', async (route) => {
         const req = route.request(),
           p = new URL(req.url()).pathname;
@@ -211,7 +238,18 @@ test(
           const body = req.postDataJSON();
           const job = ['engineering', 'lead-review', 'qa-review'].includes(role);
           const selection = job ? body.knowledge : body;
-          assert.equal(selection.sources[0].sourceId, source.sourceId);
+          if (selection.documentation) {
+            // Grounded by the Host instead of by hand: no pins from the page, a version instead.
+            assert.deepEqual(selection.sources, []);
+            assert.deepEqual(selection.documentation, {
+              language: 'Python',
+              version: '3.13',
+              limit: 4,
+            });
+            grounded.push(role);
+          } else {
+            assert.equal(selection.sources[0].sourceId, source.sourceId);
+          }
           assert.equal(selection.query, 'SQLite WAL');
           if (role === 'engineering') assert.equal(body.planSha256, hash);
           if (role.endsWith('review')) assert.equal(body.sourceSha256, hash);
@@ -247,6 +285,37 @@ test(
             ],
             nextAfter: 1,
           });
+        // The documentation panel reads its pinned profiles and whatever is staged, nothing else.
+        if (p.endsWith('/knowledge/documentation/profiles'))
+          return json(p.startsWith(knowledge) ? [documentationProfile] : []);
+        if (p.endsWith('/knowledge/documentation/staged'))
+          return json(
+            p.startsWith(knowledge)
+              ? {
+                  staged: [stagedPassage],
+                  held: 1,
+                  maximumStaged: 64,
+                  allowance: {
+                    origin: 'AuthoritativeDocumentation',
+                    authorized: 3,
+                    maximumAuthorized: 48,
+                    versions: 3,
+                    maximumVersions: 256,
+                  },
+                }
+              : {
+                  staged: [],
+                  held: 0,
+                  maximumStaged: 64,
+                  allowance: {
+                    origin: 'AuthoritativeDocumentation',
+                    authorized: 0,
+                    maximumAuthorized: 48,
+                    versions: 0,
+                    maximumVersions: 256,
+                  },
+                },
+          );
         unexpected.push([req.method(), p]);
         return route.fulfill({ status: 404 });
       });
@@ -301,6 +370,21 @@ test(
         await page.getByRole('checkbox', { name: 'Storage policy · v1' }).waitFor();
         await page.waitForFunction(() => !document.querySelector('fieldset[disabled]'));
       }
+
+      // A job role can be grounded by the Host instead: a version, and no sources picked by hand.
+      await page.getByLabel('Engineering role').selectOption('engineering/start');
+      await page
+        .getByRole('checkbox', {
+          name: 'Ground this from approved documentation, chosen by the Host',
+        })
+        .check();
+      await page.getByLabel('Language version this project targets').fill('3.13');
+      await page.getByRole('button', { name: 'Preview role work' }).click();
+      await confirm('engineering/start', confirmation('APPROVE ROLE KNOWLEDGE JOB'));
+      await page.waitForFunction(() => !document.querySelector('fieldset[disabled]'));
+      // Both the preview and the confirmed start carry the same target, so the phrase the owner gave
+      // approves the pins that target produced and nothing else.
+      assert.deepEqual(grounded, ['engineering', 'engineering']);
       await page.getByRole('button', { name: 'Read role provenance' }).click();
       await page.getByText('QaEngineer · RoleKnowledgeCitation', { exact: true }).waitFor();
       assert.equal(await page.locator('img[src=x]').count(), 0);
@@ -310,6 +394,15 @@ test(
           .getAttribute('href'),
         new RegExp('project=' + project),
       );
+      // The documentation panel shows what is staged, as text, under the profile's own bounds.
+      await page.getByText('csv - Reader objects', { exact: true }).waitFor();
+      await page.getByText('docs.python.org', { exact: false }).first().waitFor();
+      // The allowance documentation draws on is its own, and the page says so before a read.
+      await page
+        .getByText('3 of 48 documentation sources approved, 45 left.', { exact: false })
+        .waitFor();
+      assert.equal(await page.locator('img[src=x]').count(), 0);
+
       await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(other);
       await page.getByText('No approved sources.').waitFor();
       assert.equal(await page.getByText('Storage policy · v1', { exact: true }).count(), 0);
@@ -318,6 +411,10 @@ test(
         await page.getByText('QaEngineer · RoleKnowledgeCitation', { exact: true }).count(),
         0,
       );
+      await page.getByText('No documentation profiles are pinned.').waitFor();
+      assert.equal(await page.getByText('csv - Reader objects', { exact: true }).count(), 0);
+      assert.equal(await page.getByText('Staged documentation text', { exact: false }).count(), 0);
+
       assert.deepEqual(writes, [
         'approve',
         'index',
@@ -328,6 +425,8 @@ test(
         'engineering',
         'lead-review',
         'qa-review',
+        // And once more for the engineering run the Host grounded itself.
+        'engineering',
       ]);
       assert.deepEqual(unexpected, []);
     } finally {

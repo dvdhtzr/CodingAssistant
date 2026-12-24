@@ -14,6 +14,9 @@ Start with the [README](../README.md) to run and test the application.
 
 The `AEI_*` files belong to the [AEI roadmap](AEI_ROADMAP.md), which is planned work.
 
+The [documentation knowledge plan](DOCUMENTATION_KNOWLEDGE_PLAN.md) is also planned work: how agents
+would read official language documentation, and the decisions the owner made about it.
+
 ## Evidence
 
 [`milestones/`](milestones) and [`qualification/`](qualification) are dated records of what was tested, where and with what result. They describe the code of their time, including files that no longer exist.

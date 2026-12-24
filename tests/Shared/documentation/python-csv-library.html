@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>csv &#8212; comma separated values &#8212; Python 3.13.1 documentation</title>
+  <link rel="stylesheet" href="../_static/pydoctheme.css">
+  <style>.highlight { background: #eee; }</style>
+  <script src="../_static/documentation_options.js"></script>
+</head>
+<body>
+  <nav class="related" aria-label="Related">
+    <a href="../library/json.html" title="json">previous page</a>
+    <a href="../library/sqlite3.html" title="sqlite3">next page</a>
+  </nav>
+  <div class="document">
+    <h1>csv &#8212; comma separated values</h1>
+    <p>This fixture stands in for a library reference page. It is written for the tests and is not a
+       copy of any published page.</p>
+    <p>The module reads and writes tabular text. A reader yields one list of strings per row; a
+       writer takes one sequence per row and applies the dialect's quoting rules.</p>
+    <h2>Reader objects</h2>
+    <p>A reader is an iterator. Each iteration returns the next row as a list of strings, and the
+       reader does not convert the fields to any other type.</p>
+    <pre>with open(path, newline='') as handle:
+    for row in reader(handle):
+        print(row)</pre>
+    <p>Open the file with <code>newline=''</code>, or an embedded line break inside a quoted field
+       will be read as the end of a row on some platforms.</p>
+    <h2>Errors</h2>
+    <p>An inconsistent row raises <code>csv.Error</code>. A field longer than the limit raises the
+       same error, and the limit can be read and set with <code>field_size_limit()</code>.</p>
+    <h3>Dialects</h3>
+    <p>A dialect groups the separator, the quote character and the line terminator. Registering one
+       under a name keeps a reader and a writer in step.</p>
+  </div>
+  <footer>
+    <p>&#169; Fixture text for CodingAssistant tests.</p>
+  </footer>
+  <script>window.documentationVersion = "3.13.1";</script>
+</body>
+</html>

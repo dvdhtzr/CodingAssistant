@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getJson as standaloneRead, projectPath } from '../shared/api';
 import type { WorkspaceBoundary } from '../shared/workspaceBoundary';
+import { DocumentationCuration } from './DocumentationCuration';
 import { CurationFields, emptyProvenance, type Provenance } from './CurationFields';
 import {
   knowledgePath,
@@ -153,6 +154,8 @@ export function ProjectKnowledge({
   const [query, setQuery] = useState('');
   const [topic, setTopic] = useState('technology-stack');
   const [role, setRole] = useState<RoleOperation>(initialRole ?? 'requirements/draft');
+  const [groundFromDocumentation, setGroundFromDocumentation] = useState(false);
+  const [targetVersion, setTargetVersion] = useState('');
   const [roleUsage, setRoleUsage] = useState<Activity[]>([]);
   const [after, setAfter] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -258,13 +261,18 @@ export function ProjectKnowledge({
   const chosen = sources.filter(
     (s) => selected.includes(s.sourceId) && s.authorized && s.indexState === 'Published',
   );
+  // For the three job roles the Host can choose the documentation itself, against the version the
+  // project targets. The owner still approves the exact pins it chose, in the same phrase as ever.
+  const grounding = isJobOperation(role) && groundFromDocumentation;
   const validSelection =
     chosen.length > 0 &&
     chosen.length === selected.length &&
     chosen.every((s) => s.model === chosen[0].model && s.modelDigest === chosen[0].modelDigest);
   const canPreview = loaded && !busy && !mutationBlocked;
   const selectedRole = roles.find((r) => r.operation === role)!;
-  const roleEligible = validSelection && chosen.every((s) => permits(s, selectedRole.purpose));
+  const roleEligible = grounding
+    ? /^\d{1,4}(\.\d{1,4}){0,2}$/.test(targetVersion.trim())
+    : validSelection && chosen.every((s) => permits(s, selectedRole.purpose));
   const previous = sources.find((s) => s.sourceId === replaceId);
   const sourceBytes = new TextEncoder().encode(content).length;
 
@@ -422,7 +430,14 @@ export function ProjectKnowledge({
     if (!canPreview || !roleEligible || !query.trim()) return;
     const c = begin();
     if (!c) return;
-    const selection = { query, sources: chosen.map(selectionOf), confirmation: null };
+    const selection = grounding
+      ? {
+          query,
+          sources: [],
+          confirmation: null,
+          documentation: { language: 'Python', version: targetVersion.trim(), limit: 4 },
+        }
+      : { query, sources: chosen.map(selectionOf), confirmation: null };
     try {
       let body: Record<string, unknown>;
       if (role === 'requirements/draft') {
@@ -877,7 +892,41 @@ export function ProjectKnowledge({
             ))}
           </select>
         </label>
-        {validSelection && !roleEligible && (
+        {isJobOperation(role) && (
+          <>
+            <label>
+              <input
+                type="checkbox"
+                checked={groundFromDocumentation}
+                onChange={(e) => {
+                  setGroundFromDocumentation(e.target.checked);
+                  invalidate();
+                }}
+              />
+              Ground this from approved documentation, chosen by the Host
+            </label>
+            {grounding && (
+              <label>
+                Language version this project targets
+                <input
+                  value={targetVersion}
+                  spellCheck={false}
+                  onChange={(e) => {
+                    setTargetVersion(e.target.value);
+                    invalidate();
+                  }}
+                />
+              </label>
+            )}
+            {grounding && (
+              <p>
+                Python documentation approved for this role, at that version or the nearest below
+                it, strongest authority first. You still approve the exact sources it pins.
+              </p>
+            )}
+          </>
+        )}
+        {!grounding && validSelection && !roleEligible && (
           <p>One or more selected sources are not current for this role purpose.</p>
         )}
         <button disabled={!roleEligible || !query.trim()} onClick={() => void previewRole()}>
@@ -1010,6 +1059,12 @@ export function ProjectKnowledge({
           </article>
         )}
       </section>
+      <DocumentationCuration
+        project={project}
+        model={model}
+        disabled={mutationBlocked}
+        onApproved={() => setRefresh((n) => n + 1)}
+      />
     </div>
   );
 }

@@ -1,0 +1,102 @@
+using System.Text.RegularExpressions;
+using CodingAssistant.Application.Activity;
+using CodingAssistant.Application.Knowledge;
+using CodingAssistant.Application.Projects;
+using CodingAssistant.Domain;
+using CodingAssistant.Domain.Knowledge;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Projects;
+using CodingAssistant.Tests.Shared;
+
+namespace CodingAssistant.Application.Tests;
+
+/// <summary>
+/// Selection reads records the owner approved earlier, under whatever rules were in force then. One
+/// record it can no longer read must not stop the rest of a project's documentation from grounding
+/// anything: it is skipped by name, and the run goes on.
+/// </summary>
+public sealed class DocumentationSelectionServiceTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 24, 9, 0, 0, TimeSpan.Zero);
+    private const string Model = "nomic-embed-text:v1.5";
+
+    private readonly FakeProjectStore _projects = new();
+    private readonly FakeActivityWriter _activity = new();
+    private readonly Project _project;
+
+    public DocumentationSelectionServiceTests() =>
+        _project = _projects.Add(Project.Create(HexId.New(), "Notes", "Build offline notes", Now));
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_record_selection_can_no_longer_read_is_skipped_and_the_rest_still_ground_the_run()
+    {
+        var readable = Approved("https://docs.python.org/3.13/library/csv.html", DocumentationFixtures.CsvLibrary);
+
+        // A record written under a rule the owner has since narrowed: documentation with no pointer to
+        // the read that produced it, which the evidence amendment now refuses. Nothing writes this
+        // today; what matters is that reading it back is survivable.
+        var stale = Approved("https://docs.python.org/3.13/library/pathlib.html",
+            DocumentationFixtures.InstructionBearing) with
+        {
+            SourceId = "stale-source",
+        };
+        var without = Regex.Replace(stale.ProvenanceJson!, "\"evidence\":\\[[^\\]]*\\]", "\"evidence\":[]");
+        Assert.NotEqual(stale.ProvenanceJson, without);
+        stale = stale with { ProvenanceJson = without };
+        Assert.Throws<DomainException>(() => KnowledgeCuration.Read(without));
+
+        var view = await Service(stale, readable).SelectAsync(_project.Id, DocumentationLanguage.Python, "3.13",
+            KnowledgePurpose.Implementation, 4, Token);
+
+        // The readable one still grounds the run, and the other is named as skipped rather than
+        // taking the whole selection down with it.
+        Assert.Equal(readable.SourceId, Assert.Single(view.Chosen).SourceId);
+        var skipped = Assert.Single(view.Skipped);
+        Assert.Equal("stale-source", skipped.SourceId);
+        Assert.Equal(DocumentationSelectionService.Unreadable, skipped.Reason);
+        Assert.False(view.Empty);
+        Assert.Single(_activity.Activity);
+    }
+
+    private DocumentationSelectionService Service(params KnowledgeSourceSummary[] approved) =>
+        new(new ListingSourceStore(approved), _activity,
+            new ProjectService(_projects, TimeProvider.System), TimeProvider.System);
+
+    /// <summary>A source as it stands after the owner approved one passage of a real page.</summary>
+    private KnowledgeSourceSummary Approved(string url, string html)
+    {
+        var profile = DocumentationSourceRegistry.Find("python-library-reference");
+        var excerpt = DocumentationPage.Excerpts(DocumentationFixtures.Page(html))[0];
+        var snapshot = DocumentationPage.Snapshots(profile, "3.13", url, "3.13", [excerpt], Now,
+            DocumentationCacheStatus.Fetched, Now)[0];
+        var staged = StagedDocumentation.Stage(HexId.New(), _project.Id, profile, snapshot, excerpt, 7,
+            Sha256Hex.Of("read event").Value, Now);
+        var draft = DocumentationApproval.Draft(staged, profile, [KnowledgePurpose.Implementation], Model,
+            Sha256Hex.Of("model").Value, Now);
+        return new KnowledgeSourceSummary(DocumentationApproval.SourceId(staged), 1, draft.Title,
+            Sha256Hex.Of(draft.Text).Value, Sha256Hex.Of("approval").Value, Model,
+            Sha256Hex.Of("model").Value, Now, Authorized: true, KnowledgeIndexState.Published.ToString(),
+            Sha256Hex.Of("index").Value, KnowledgeCuration.Serialize(draft.Provenance!));
+    }
+
+    /// <summary>Only listing is used by selection; the rest of the store is not its business.</summary>
+    private sealed class ListingSourceStore(IReadOnlyList<KnowledgeSourceSummary> approved) : IKnowledgeSourceStore
+    {
+        public Task<IReadOnlyList<KnowledgeSourceSummary>> ListAsync(ProjectId projectId,
+            CancellationToken cancellation) => Task.FromResult(approved);
+
+        public Task<KnowledgeSourceSummary> ApproveAsync(KnowledgeSourceDraft draft, string? confirmation,
+            CancellationToken cancellation) => throw new NotSupportedException();
+
+        public Task<KnowledgeSourceAllowance> AllowanceAsync(ProjectId projectId, KnowledgeOrigin origin,
+            CancellationToken cancellation) => throw new NotSupportedException();
+
+        public Task<KnowledgeSourceVersion> RequireCurrentAsync(ProjectId projectId, string sourceId, int version,
+            string approvalSha256, CancellationToken cancellation) => throw new NotSupportedException();
+
+        public Task RevokeAsync(ProjectId projectId, string sourceId, int version, string approvalSha256,
+            string? confirmation, CancellationToken cancellation) => throw new NotSupportedException();
+    }
+}

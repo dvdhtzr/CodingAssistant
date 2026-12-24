@@ -14,6 +14,7 @@ const A = 'a'.repeat(32),
 const time = '2026-12-12T00:00:00Z';
 const project = (id, title, objective) => ({ id, title, objective, createdUtc: time, revision: 1 });
 const featureFlags = {
+  documentationFetchEnabled: false,
   knowledgeEnabled: false,
   mcpFixtureEnabled: false,
   observatoryEnabled: false,

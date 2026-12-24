@@ -6,6 +6,8 @@
     <TieredPGO>false</TieredPGO>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/DocumentationFixtures.cs" Link="Shared/DocumentationFixtures.cs" />
+    <None Include="../Shared/documentation/*.html" Link="Fixtures/documentation/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
     <Compile Include="../Shared/PlanningScenario.cs" Link="Shared/PlanningScenario.cs" />
     <Compile Include="../Shared/PilotQualificationFixture.cs" Link="Shared/PilotQualificationFixture.cs" />

@@ -84,7 +84,11 @@ internal sealed class OwnerScript : IDisposable
             start.ArgumentList.Add(argument);
         }
 
-        start.Environment["STUB_PATH"] = _tools + Path.PathSeparator + System.Environment.GetEnvironmentVariable("PATH");
+        // Windows' own whoami and icacls come before whatever the shell that started the tests has on PATH:
+        // a Unix shell's /usr/bin/whoami would otherwise shadow them and the script would refuse to run.
+        var system = OperatingSystem.IsWindows() ? System.Environment.SystemDirectory + Path.PathSeparator : "";
+        start.Environment["STUB_PATH"] =
+            _tools + Path.PathSeparator + system + System.Environment.GetEnvironmentVariable("PATH");
         start.Environment["STUB_SCRIPT"] = _script;
         start.Environment["STUB_LOG"] = _log;
         start.Environment["STUB_FAIL"] = failing;
