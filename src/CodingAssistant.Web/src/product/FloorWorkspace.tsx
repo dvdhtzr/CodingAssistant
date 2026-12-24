@@ -1,3 +1,4 @@
+import type { FlowNode } from './flowModel.ts';
 import {
   createContext,
   useContext,
@@ -49,7 +50,10 @@ type Selection =
   | { kind: 'event'; event: Activity }
   | { kind: 'handoff'; message: Message; proposal: boolean }
   | { kind: 'task'; snapshot: TaskInspection }
-  | { kind: 'plan'; plan: Plan; taskId: string };
+  | { kind: 'plan'; plan: Plan; taskId: string }
+  // A node on a page's flow canvas. It carries only what the canvas already draws, so
+  // selecting one can never bring anything new into the inspector.
+  | { kind: 'flow'; node: FlowNode; page: string };
 type FloorContextValue = {
   selection: Selection | null;
   selectionVersion: number;

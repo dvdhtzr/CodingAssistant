@@ -1,3 +1,6 @@
+import { FlowCanvas, FlowSummary } from './FlowCanvas.tsx';
+import { qualityFlow } from './pageFlows.ts';
+import { useFloor } from './FloorWorkspace.tsx';
 import { SavedFileText } from './SavedFileText';
 import type { JourneyState } from './journeyModel';
 import { useState, useCallback } from 'react';
@@ -656,6 +659,9 @@ export function Quality({
     .filter((kind) => kind !== panel && kind !== lookAgain)
     .map(reviewOption);
   const running = (['lead', 'qa'] as const).filter((kind) => reviews[kind]?.state === 'Running');
+  const { selection, select } = useFloor();
+  // A projection of the reviews and cycles this page already read.
+  const qualityCanvas = qualityFlow(reviews, cycles.value ?? [], !error);
   const repairDetails: Option = {
     label: 'Show the repair details',
     note: 'Every repair, check and recovery choice.',
@@ -758,6 +764,14 @@ export function Quality({
         {step.target !== 'refresh' && refresh}
       </div>
       <FlowSteps stage={flowStage(shownJourney)} repaired={!!cycles.value?.length} />
+      <FlowCanvas
+        flow={qualityCanvas}
+        label="Review and repair flow"
+        selectedId={selection?.kind === 'flow' ? selection.node.id : null}
+        onSelect={(node) => select({ kind: 'flow', node, page: 'Quality & Delivery' })}
+        footer="Findings are counted as the review recorded them. Nothing here is scored."
+      />
+      <FlowSummary flow={qualityCanvas} label="Review and repair flow" />
       {error && (
         <p role="alert" className="error">
           {error} New review actions disabled.

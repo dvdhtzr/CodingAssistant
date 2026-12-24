@@ -3268,3 +3268,161 @@ summary:focus-visible,
     width: 100%;
   }
 }
+
+/* --- Page flow canvas ---------------------------------------------------
+   The console canvas the page centres share. Node positions are set inline
+   because they are computed from the saved state; every colour is here. */
+.dx-flow {
+  position: relative;
+  width: 100%;
+  margin: 8px 0 12px;
+  padding-top: 20px;
+  border: 1px solid var(--dx-rule);
+  background:
+    linear-gradient(var(--dx-scan) 1px, transparent 1px) 0 0 / 100% 26px,
+    var(--dx-well);
+}
+.dx-flow-empty {
+  margin: 8px 0 12px;
+  padding: 14px;
+  border: 1px dashed var(--dx-rule);
+  background: var(--dx-well);
+}
+.dx-flow-edges {
+  position: absolute;
+  inset: 20px 0 0;
+  width: 100%;
+  height: calc(100% - 20px);
+}
+.dx-flow-edge {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+.dx-flow-edge-back {
+  stroke-dasharray: 4 4;
+}
+.dx-flow-head {
+  fill: var(--line);
+}
+.dx-flow-edge[data-live='true'] {
+  stroke: var(--dx-cyan);
+  stroke-width: 2;
+}
+.dx-flow-column-title {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  margin: 0;
+  font-family: var(--dx-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.dx-flow-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 6px 8px;
+  border: 1px solid var(--dx-rule);
+  border-radius: 2px;
+  background: var(--surface);
+  font-family: var(--dx-mono);
+  font-size: 10.5px;
+  overflow: hidden;
+}
+.dx-flow-node[aria-pressed='true'] {
+  border-color: var(--dx-cyan);
+  box-shadow: 0 0 0 1px var(--dx-cyan);
+}
+.dx-flow-node[data-state='ACTIVE'] {
+  border-color: var(--dx-cyan);
+}
+.dx-flow-node[data-state='BLOCKED'] {
+  border-color: var(--dx-red);
+}
+.dx-flow-node[data-state='COMPLETE'] {
+  border-color: var(--dx-green);
+}
+.dx-flow-node-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+.dx-flow-node-title {
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dx-flow-node-kind,
+.dx-flow-node-meta {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.dx-flow-node-state {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+}
+.dx-flow-node[data-state='ACTIVE'] .dx-flow-node-state {
+  color: var(--dx-cyan);
+}
+.dx-flow-node[data-state='WAITING'] .dx-flow-node-state {
+  color: var(--dx-amber);
+}
+.dx-flow-node[data-state='BLOCKED'] .dx-flow-node-state {
+  color: var(--dx-red);
+}
+.dx-flow-node[data-state='COMPLETE'] .dx-flow-node-state {
+  color: var(--dx-green);
+}
+.dx-flow-node-detail,
+.dx-flow-node-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dx-flow-foot {
+  position: absolute;
+  left: 8px;
+  bottom: 4px;
+  margin: 0;
+  font-size: 10px;
+}
+.dx-flow-summary {
+  margin: 0 0 12px;
+}
+.dx-flow-summary .dx-link-list b {
+  color: var(--text);
+}
+/* A computed diagram cannot stay readable here, so the words take over. The summary
+   carries every node and every edge, so nothing is lost by hiding the canvas. */
+@media (max-width: 900px) {
+  .dx-flow {
+    display: none;
+  }
+}
+@media (min-width: 901px) {
+  .dx-flow-summary {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

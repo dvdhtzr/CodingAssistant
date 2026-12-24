@@ -116,7 +116,44 @@ function selectionLabel(selection: Selection): string | null {
       selection.message.toAgent
     );
   if (selection.kind === 'task') return 'Task · ' + selection.snapshot.task.id;
+  // Identifiers and states only: a node's own words stay on the page and out of the
+  // copied diagnostic block.
+  if (selection.kind === 'flow')
+    return selection.page + ' · ' + selection.node.kind + ' · ' + selection.node.state;
   return 'Plan item · ' + selection.taskId;
+}
+
+/** What the inspector says about a node selected on a page's flow canvas.
+ *
+ * Every line here is already drawn on the canvas; selecting a node moves it into the
+ * inspector rather than fetching anything, so this cannot reach saved content that the
+ * page itself is not showing. */
+function FlowSelection({ selection }: { selection: Extract<Selection, { kind: 'flow' }> }) {
+  const { node, page } = selection;
+  return (
+    <dl className="dx-state" aria-label="Selected node">
+      <dt>PAGE</dt>
+      <dd>{page}</dd>
+      <dt>OBJECT</dt>
+      <dd>{node.title}</dd>
+      <dt>KIND</dt>
+      <dd>{node.kind}</dd>
+      <dt>STATE</dt>
+      <dd>{node.state}</dd>
+      {node.detail && (
+        <>
+          <dt>RECORDED</dt>
+          <dd>{node.detail}</dd>
+        </>
+      )}
+      {node.meta && (
+        <>
+          <dt>REFERENCE</dt>
+          <dd>{node.meta}</dd>
+        </>
+      )}
+    </dl>
+  );
 }
 
 /** The inspector at the right of the shell: what is selected, and the saved state behind
@@ -268,6 +305,7 @@ export function DiagnosticConsole({
             {selectionLabel(selection) ??
               'Nothing selected. Selecting a role, task or event here, on the page or in the session log sets this context.'}
           </p>
+          {selection?.kind === 'flow' && <FlowSelection selection={selection} />}
           <div className="dx-actions">
             <button className="dx-copy" onClick={() => void copy()}>
               COPY DIAGNOSTICS

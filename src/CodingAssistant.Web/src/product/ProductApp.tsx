@@ -1,3 +1,5 @@
+import { TeamFlowPanel } from './TeamFlowPanel.tsx';
+import { HistoryFlowPanel } from './HistoryFlowPanel.tsx';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../shared/api';
 import { ProductClient } from './client';
@@ -842,6 +844,7 @@ function ProjectWorkroom({
       {destination === 'team' && (
         <>
           <h2>Team</h2>
+          <TeamFlowPanel />
           <CoordinationPanel
             query={coordination}
             sourceEligible={sourceEligible}
@@ -860,6 +863,7 @@ function ProjectWorkroom({
             Everything that was saved for this project, newest first. Select a line to see its
             details.
           </p>
+          <HistoryFlowPanel activity={activity} />
           <ActivityList activity={activity} />
           {features.observatoryEnabled && <ObservationHistory />}
         </>

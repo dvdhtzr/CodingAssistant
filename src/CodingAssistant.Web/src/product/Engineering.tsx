@@ -1,3 +1,6 @@
+import { FlowCanvas, FlowSummary } from './FlowCanvas.tsx';
+import { engineeringFlow } from './pageFlows.ts';
+import { useFloor } from './FloorWorkspace.tsx';
 import type { JourneyState } from './journeyModel';
 import { useState, useCallback, type ReactNode } from 'react';
 import { type ProductClient } from './client';
@@ -283,6 +286,9 @@ export function Engineering({
     planning.value?.architecture.readyForSourceGeneration === true &&
     planning.value.architecture.architectureSha256 === plan.architectureSha256;
   const active = run?.run.state === 'Running';
+  const { selection, select } = useFloor();
+  // The canvas is a projection of the same readback this page already holds.
+  const flow = engineeringFlow(run, !readError);
   // While the project is read again the last known step stays in place, but it starts nothing.
   const settled = !['waiting', 'uncertain'].includes(journey.status);
   const canWrite = settled && !disabled && !manualDispatchBlocked && approved && !active;
@@ -447,6 +453,14 @@ export function Engineering({
           {refusal(action.error)}
         </p>
       )}
+      <FlowCanvas
+        flow={flow}
+        label="Engineering flow"
+        selectedId={selection?.kind === 'flow' ? selection.node.id : null}
+        onSelect={(node) => select({ kind: 'flow', node, page: 'Engineering' })}
+        footer="Task order is the order the run recorded. No dependency graph is saved."
+      />
+      <FlowSummary flow={flow} label="Engineering flow" />
       <StepCard
         id="journey-engineering"
         eyebrow={restart ? 'Your choice' : 'Next step'}

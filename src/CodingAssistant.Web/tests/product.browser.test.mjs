@@ -340,14 +340,16 @@ test(
       assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'), 'journey');
       await page.getByRole('button', { name: 'History', exact: true }).click();
       const history = page.getByRole('main', { name: 'Project workroom' });
-      await history.getByText('Saved activity Fixture B', { exact: true }).waitFor();
+      // The saved ledger list, not the event topology above it, which draws the same labels.
+      const entry = (label) => history.getByRole('button', { name: label, exact: true });
+      await entry('Saved activity Fixture B').waitFor();
       const inspector = page.getByRole('complementary', { name: 'Contextual inspector' });
-      await history.getByText('Saved activity Fixture B', { exact: true }).click();
+      await entry('Saved activity Fixture B').click();
       await inspector.getByRole('heading', { name: 'Saved activity Fixture B' }).waitFor();
       await chooseProject('Fixture A');
       await page.getByRole('heading', { name: 'Fixture A', exact: true }).waitFor();
       await page.getByRole('button', { name: 'History', exact: true }).click();
-      await history.getByText('Saved activity Fixture A', { exact: true }).waitFor();
+      await entry('Saved activity Fixture A').waitFor();
       assert.equal(
         await inspector.getByRole('heading', { name: 'Saved activity Fixture B' }).count(),
         0,

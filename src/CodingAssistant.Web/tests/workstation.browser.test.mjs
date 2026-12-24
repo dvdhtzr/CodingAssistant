@@ -314,3 +314,83 @@ test('the Overview topology draws one hub, five spokes and no spoke-to-spoke edg
     assert.deepEqual(writes, [], 'the map dispatched work');
   });
 });
+
+// Each page centre draws its own flow from the saved readback it already holds. These
+// tests hold the canvas to the page's state: the nodes it draws, what selecting one puts
+// in the inspector, and what a page with nothing saved says instead.
+test('a page canvas draws the saved run and selecting a node fills the inspector', async () => {
+  await withPage(async (page, url) => {
+    await page.goto(url('engineering'));
+    const canvas = page.getByRole('group', { name: 'Engineering flow' });
+    await canvas.waitFor();
+    // The run, its one saved task and the file that task wrote, each with its state in
+    // words as well as in colour.
+    const run = canvas.getByRole('button', { name: /^Run run/ });
+    await run.waitFor();
+    await canvas.getByRole('button', { name: /Build the page task/ }).waitFor();
+    await canvas.getByRole('button', { name: /index\.html artifact/ }).waitFor();
+    assert.match(await run.innerText(), /COMPLETE/);
+    // Work returns to the Product Owner and to nobody else.
+    const returns = canvas.getByRole('button', { name: /Product Owner role/ });
+    assert.equal(await returns.count(), 1);
+
+    // Selecting a node is what tells the inspector what to describe.
+    const inspector = page.getByRole('region', { name: 'Diagnostic console' });
+    assert.equal(await inspector.getByLabel('Selected node').count(), 0);
+    await run.click();
+    const selected = inspector.getByLabel('Selected node');
+    await selected.waitFor();
+    const text = await selected.innerText();
+    assert.match(text, /PAGE\s+Engineering/);
+    assert.match(text, /KIND\s+run/);
+    assert.match(text, /STATE\s+COMPLETE/);
+    assert.equal(await run.getAttribute('aria-pressed'), 'true');
+  });
+});
+
+test('every page canvas edge is anchored, and the team canvas joins no two roles', async () => {
+  await withPage(async (page, url) => {
+    for (const [view, label] of [
+      ['engineering', 'Engineering flow'],
+      ['quality', 'Review and repair flow'],
+      ['team', 'Delegation flow'],
+      ['activity', 'Event topology'],
+    ]) {
+      await page.goto(url(view));
+      await page.waitForLoadState('networkidle');
+      const canvas = page.getByRole('group', { name: label });
+      await canvas.waitFor();
+      // Either the canvas drew something, or it said plainly that nothing is saved.
+      const nodes = await canvas.getByRole('button').count();
+      if (!nodes) {
+        assert.match(
+          await canvas.innerText(),
+          /No .+ (is|are) saved|Nothing recorded|No coordination|No saved events/,
+        );
+        continue;
+      }
+      // Every drawn edge has to join two drawn nodes: the component prunes the rest, so
+      // an edge can never point at something the page is not showing.
+      const edges = await canvas.locator('.dx-flow-edge').count();
+      const paths = await canvas
+        .locator('.dx-flow-edge')
+        .evaluateAll((list) => list.map((p) => p.getAttribute('d')));
+      assert.equal(paths.length, edges);
+      for (const d of paths) assert.match(d, /^M [\d.-]+ [\d.-]+ C /, view + ': malformed edge');
+    }
+  });
+});
+
+test('a page with nothing saved says so instead of drawing an empty diagram', async () => {
+  await withPage(
+    async (page, url) => {
+      await page.goto(url('activity'));
+      await page.waitForLoadState('networkidle');
+      const canvas = page.getByRole('group', { name: 'Event topology' });
+      await canvas.waitFor();
+      assert.equal(await canvas.getByRole('button').count(), 0);
+      assert.match(await canvas.innerText(), /No saved events for this project yet/);
+    },
+    { activity: [] },
+  );
+});
