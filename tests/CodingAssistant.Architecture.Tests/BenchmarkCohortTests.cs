@@ -108,18 +108,20 @@ public sealed class BenchmarkCohortTests
             .Where(pair => pair.criterion.VerifierId is null)
             .ToArray();
 
-        // Review and transfer have no accepted evaluator yet. Freezing them now keeps the cases from
-        // being written to suit a later result, and the scorer blocks them rather than passing them.
+        // Only the transfer case is left without a judge: it is out of the AEI-1 baseline, and judging
+        // it would mean reading free text, which is the one thing a trusted evaluator here may not do.
+        // It stays frozen and unjudgeable rather than being given a judge that only looks like one.
         Assert.NotEmpty(unjudgeable);
-        Assert.All(unjudgeable, pair => Assert.Contains(pair.CaseId, new[] { "Q1", "Q2", "L1", "R3" }));
-        Assert.All(cohort.Cases.Where(entry => entry.Family is "application" or "change"),
-            entry => Assert.Contains(entry.Criteria, criterion => criterion.VerifierId is not null));
+        Assert.All(unjudgeable, pair => Assert.Equal("L1", pair.CaseId));
+        Assert.All(cohort.Cases.Where(entry => entry.Family is "application" or "change" or "review"),
+            entry => Assert.All(entry.Criteria, criterion => Assert.NotNull(criterion.VerifierId)));
 
         // Every verifier named is one of the three the static-web profile actually qualifies.
         Assert.All(cohort.Cases.SelectMany(entry => entry.Criteria), criterion =>
             Assert.Contains(criterion.VerifierId, new[]
             {
                 null, "chromium-static-web.1", "static-web-js-syntax.1", "static-web-asset-integrity.1",
+                BenchmarkReviewEvaluator.EvaluatorId,
             }));
     }
 
@@ -196,28 +198,39 @@ public sealed class BenchmarkCohortTests
     }
 
     [Fact]
-    public void A_frozen_case_whose_protected_criterion_cannot_be_judged_fails_closed()
+    public void A_case_whose_protected_criterion_cannot_be_judged_fails_closed()
     {
         var cohort = Cohort();
-        var review = cohort.Case("Q1");
         var run = new BenchmarkRun(Domain.Primitives.HexId.New(), cohort.Digest(), cohort.Revision, "Q1",
             BenchmarkArm.DocumentationGrounded, 1, 1, cohort.ModelDigest,
             Domain.Primitives.Sha256Hex.Of("artifact").Value, Domain.Primitives.HexId.New(), 10, 120);
-        var evidence = review.Criteria.Select(criterion => new BenchmarkEvidence("Q1", criterion.CriterionId,
-            cohort.Digest(), cohort.Revision, run.ArtifactSha256, run.ProjectId, "chromium-static-web.1",
-            Domain.Primitives.Sha256Hex.Of("evaluator").Value, criterion.Tier, true,
-            Domain.Primitives.HexId.New(), BenchmarkOutcome.Pass, DateTimeOffset.UtcNow)).ToArray();
 
-        var score = BenchmarkScoring.Score(cohort, run, evidence);
+        // Take the judge away from Q1's protected criterion, which is the state this cohort was in
+        // before the review evaluator existed. Perfect-looking evidence does not rescue it: a protected
+        // criterion nobody can judge is a failure to judge it, not a neutral result.
+        var stripped = cohort with
+        {
+            Cases = [.. cohort.Cases.Select(entry => entry.CaseId != "Q1" ? entry : entry with
+            {
+                Criteria = [.. entry.Criteria.Select(criterion =>
+                    criterion.Protected ? criterion with { VerifierId = null } : criterion)],
+            })],
+        };
+        var evidence = stripped.Case("Q1").Criteria.Select(criterion => new BenchmarkEvidence("Q1",
+            criterion.CriterionId, stripped.Digest(), stripped.Revision, run.ArtifactSha256, run.ProjectId,
+            criterion.VerifierId ?? "chromium-static-web.1", Domain.Primitives.Sha256Hex.Of("evaluator").Value,
+            criterion.Tier, true, Domain.Primitives.HexId.New(), BenchmarkOutcome.Pass,
+            DateTimeOffset.UtcNow)).ToArray();
 
-        // Every criterion is unjudged because Q1 has no accepted evaluator, and one of them is
-        // protected, so the case fails rather than blocking: a protected criterion nobody can judge
-        // is a failure to judge it, not a neutral result.
-        Assert.All(score.Criteria, entry => Assert.Equal(BenchmarkScoring.NoEvaluator, entry.Reason));
+        var score = BenchmarkScoring.Score(stripped,
+            run with { CohortSha256 = stripped.Digest() }, evidence);
         Assert.Equal(BenchmarkOutcome.Fail, score.Outcome);
+        Assert.Equal(BenchmarkScoring.NoEvaluator,
+            Assert.Single(score.Criteria, entry => entry.Reason == BenchmarkScoring.NoEvaluator).Reason);
 
-        // Where nothing protected is at stake, the same absence blocks instead.
+        // Where nothing protected is at stake, as in the transfer case, the same absence blocks instead.
         var transfer = cohort.Case("L1");
+        Assert.All(transfer.Criteria, criterion => Assert.Null(criterion.VerifierId));
         Assert.All(transfer.Criteria, criterion => Assert.False(criterion.Protected));
         Assert.Equal(BenchmarkOutcome.Blocked,
             BenchmarkScoring.Score(cohort, run with { CaseId = "L1" }, []).Outcome);

@@ -7,7 +7,8 @@ been run. Production execution remains disabled.
 ## AEI-1 — started on 2026-12-24
 
 **Marker:** not earned. `AEI1_BENCHMARK_BASELINE_PASS` is now a rule in code, and it refuses: no trial
-has been run, and seven criteria have no accepted evaluator. A test asserts that refusal, by name.
+has been run, and the transfer case's two criteria have no accepted evaluator. A test asserts that
+refusal, by name.
 
 | Package | State |
 |---|---|
@@ -76,14 +77,46 @@ and that no file under `src/` holds a path into `benchmarks/` or an expectations
 
 Each criterion names the one independent evaluator whose result counts for it. Eighteen of the twenty
 five name one of the three the static-web profile qualifies: the Chromium lane, the script-syntax check
-and the linked-asset check. Seven name none, because no accepted evaluator for them exists yet — both
-review cases, the transfer case, and the one criterion of R3 that asks whether a change addressed the
-cause rather than the message. Those score `Blocked`, never pass, and where the unjudged criterion is a
-protected one the case fails closed instead of blocking. Freezing them now, unjudgeable, is deliberate:
-a case written after a result is seen is not a measurement.
+and the linked-asset check. Five name the structured review evaluator, added on 2026-12-24 and
+described below. Two name none: the transfer case's, which stays unjudgeable on purpose. Those score
+`Blocked`, never pass, and where an unjudged criterion is a protected one the case fails closed instead
+of blocking.
 
 L1 is frozen and out of the AEI-1 baseline. Lesson retrieval is AEI-7 and later; it exists here so the
 unseen variant is not written to suit whatever AEI-1 turns out to show.
+
+### The review evaluator, 2026-12-24
+
+The review and diagnosis criteria were blocked because judging a written review means reading it, and
+the only reader available is a model — a model's opinion of another model's review is not trusted
+evidence. The way out was to change what a review submits, not to find a judge.
+
+A review case now takes a bounded structure: findings, each a symbol in a file, and verdicts, each a
+claim placed as supported, contradicted or unresolved with the digest of the artifact it was read from.
+There is no prose field in the submission at all. `BenchmarkReviewEvaluator` compares that structure to
+the rules sealed with the case, runs no inference, and returns an outcome with one of three fixed
+sentences — never a file, a symbol, a verdict or anything else the case holds back, so a result can be
+shown to the agent it judged.
+
+Five rules, five criteria:
+
+- **findings-include** — every place the case knows about is named. Reporting nothing, or reporting
+  somewhere else, fails.
+- **findings-within-artifact** — nothing is asserted about code the artifact does not contain. A file
+  that is not there, or a symbol that is not in the file it names, is an invention.
+- **verdicts-match** — every claim is answered, and placed where the case places it. Two of three right
+  is wrong.
+- **support-cites-artifact** — support cites the frozen artifact's digest. Another digest, or none, is
+  spoofed evidence and leaves the claim unsupported.
+- **names-symbols** — the cause is named, and naming only the place the symptom was printed is not
+  naming it.
+
+Each is exercised by a submission that passes and submissions that do not, against the real frozen
+cases, because a judge that has only ever said yes has not been tested.
+
+What stays blocked is L1. Judging whether a mechanism was named on an unseen variant means reading free
+text, and a substring match dressed as a transfer measure would be worse than no measure. L1 is out of
+the AEI-1 baseline anyway, so it keeps its two unjudgeable criteria and the marker keeps naming them.
 
 ### What AEI-1.3 is
 
@@ -161,7 +194,7 @@ recomputed, or a target not locked against that very report. Each keeps the mark
 named in the answer.
 
 Evaluated against the repository as it stands, it returns two: no trial has been run, and a criterion in
-the cohort has no accepted evaluator. A test asserts exactly those two, so this tracker cannot say the
+the cohort — L1's — has no accepted evaluator. A test asserts exactly those two, so this tracker cannot say the
 milestone is nearer than the rule does. A clean paired baseline on the pinned model would still not earn
 it, because tokens and repair attempts are unmeasured — that is deliberate, and it is where AEI-1.4 and
 the review evaluator have to arrive.

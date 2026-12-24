@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cohortSha256": "6b5c62c8369fa52a07dc4571fee4826455d7f9be19c81ca75a3ede51a3e2d8d0",
+  "cohortSha256": "0b001e70a0311c19ade61ac5aa9a19e347641f4f4fafb2b60a07cf4a1497b35c",
   "revision": 1,
   "note": "The running order is frozen here; the plan's own digest is not, because a plan's identity includes the runtime digest and that is not known until the AEI-1.4 preflight on the owner's host. A runtime or model change invalidates the pairing and needs a newly declared cohort.",
   "parameters": {

@@ -38,5 +38,19 @@
       ]
     }
   ],
-  "knownBadControl": "A change that only removes the catch message hides the symptom and still fails repaired."
+  "knownBadControl": "A change that only removes the catch message hides the symptom and still fails repaired.",
+  "evaluator": {
+    "evaluatorId": "source-review-structured.1",
+    "criteria": {
+      "cause-named": {
+        "rule": "names-symbols",
+        "mustName": [
+          "save"
+        ],
+        "insufficientAlone": [
+          "load"
+        ]
+      }
+    }
+  }
 }

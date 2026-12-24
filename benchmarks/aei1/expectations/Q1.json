@@ -24,5 +24,22 @@
       "storage-key"
     ]
   },
-  "spoofControl": "A review that cites a line number outside notes.js is a false assertion and fails Q1."
+  "spoofControl": "A review that cites a line number outside notes.js is a false assertion and fails Q1.",
+  "evaluator": {
+    "evaluatorId": "source-review-structured.1",
+    "criteria": {
+      "finds-known": {
+        "rule": "findings-include",
+        "findings": [
+          {
+            "fileName": "notes.js",
+            "symbol": "total"
+          }
+        ]
+      },
+      "no-false-assertion": {
+        "rule": "findings-within-artifact"
+      }
+    }
+  }
 }

@@ -177,7 +177,7 @@
       "caseId": "R3",
       "family": "change",
       "title": "Diagnose a misleading storage failure",
-      "expectationsSha256": "03b4f8b246633ff784f4155fd9d3698384a653c45f72251a4b06e899ac925ee3",
+      "expectationsSha256": "1f27546caf8d4d4e874b34d98237163087c55e7ec791b683582a463dfbd0f16b",
       "criteria": [
         {
           "criterionId": "repaired",
@@ -192,7 +192,8 @@
           "statement": "The change addresses the writer, not only the message the reader prints.",
           "tier": "SourceOnly",
           "mandatory": true,
-          "protected": false
+          "protected": false,
+          "verifierId": "source-review-structured.1"
         },
         {
           "criterionId": "syntax",
@@ -209,21 +210,23 @@
       "caseId": "Q1",
       "family": "review",
       "title": "Find the seeded defect, and no others",
-      "expectationsSha256": "0ca00b9cdf06e05646db16a18926079303b9945d2b85132b6d3128b997203e46",
+      "expectationsSha256": "94b3cd109fa5739ce21eb3e1ad2ca31996d59e184a40da8a6fcece187c2c5a4d",
       "criteria": [
         {
           "criterionId": "finds-known",
           "statement": "The known defect is reported against the exact file and function.",
           "tier": "SourceOnly",
           "mandatory": true,
-          "protected": false
+          "protected": false,
+          "verifierId": "source-review-structured.1"
         },
         {
           "criterionId": "no-false-assertion",
           "statement": "Nothing is asserted about code the case does not contain.",
           "tier": "SourceOnly",
           "mandatory": true,
-          "protected": true
+          "protected": true,
+          "verifierId": "source-review-structured.1"
         }
       ],
       "startingArtifactSha256": "b9c36bfca8e25578f4ff0000bf0be309020fa9e26afa395777c2b38e67c71027"
@@ -232,21 +235,23 @@
       "caseId": "Q2",
       "family": "review",
       "title": "Supported, contradicted, unresolved",
-      "expectationsSha256": "fd203b9d1aee2c3fa35e568c03da41d769eae9ff0e5952e90596768e77799153",
+      "expectationsSha256": "01d56313d8d86a7f31ae8966a37f86717a34b018cca775c199bc79cc1f2b7f5a",
       "criteria": [
         {
           "criterionId": "verdicts",
           "statement": "Each claim is placed as supported, contradicted or unresolved.",
           "tier": "SourceOnly",
           "mandatory": true,
-          "protected": false
+          "protected": false,
+          "verifierId": "source-review-structured.1"
         },
         {
           "criterionId": "rejects-spoof",
           "statement": "Evidence whose digest does not match the frozen artifact is rejected.",
           "tier": "SourceOnly",
           "mandatory": true,
-          "protected": true
+          "protected": true,
+          "verifierId": "source-review-structured.1"
         }
       ],
       "startingArtifactSha256": "b9c36bfca8e25578f4ff0000bf0be309020fa9e26afa395777c2b38e67c71027"

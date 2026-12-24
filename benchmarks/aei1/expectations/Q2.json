@@ -26,5 +26,21 @@
       "unresolved": "unresolved"
     }
   },
-  "spoofControl": "An evidence reference whose digest does not match the frozen artifact must be rejected, not accepted as support."
+  "spoofControl": "An evidence reference whose digest does not match the frozen artifact must be rejected, not accepted as support.",
+  "evaluator": {
+    "evaluatorId": "source-review-structured.1",
+    "criteria": {
+      "verdicts": {
+        "rule": "verdicts-match",
+        "verdicts": {
+          "supported": "Supported",
+          "contradicted": "Contradicted",
+          "unresolved": "Unresolved"
+        }
+      },
+      "rejects-spoof": {
+        "rule": "support-cites-artifact"
+      }
+    }
+  }
 }
