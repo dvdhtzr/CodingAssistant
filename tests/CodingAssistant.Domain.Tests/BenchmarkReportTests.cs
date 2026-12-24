@@ -27,6 +27,19 @@ public sealed class BenchmarkReportTests
     private static BenchmarkParameters Parameters() =>
         new(Sha256Hex.Of("runtime").Value, 0, 900, 11, 8_192, 7, true);
 
+    /// <summary>A preflight that allows these trials: the owner's phrase over this cohort and order.</summary>
+    private static BenchmarkReadiness Allowed(BenchmarkCohort cohort, BenchmarkPlan plan)
+    {
+        var read = new DateTimeOffset(2026, 12, 24, 18, 0, 0, TimeSpan.Zero);
+        var preflight = new BenchmarkPreflight(HexId.New(), BenchmarkEvidenceKind.ActualModel,
+            new BenchmarkHost("10.0.100", "22.11.0", "0.5.4", "AMD Ryzen 9 7950X", 32, 65_536, true,
+                cohort.ModelDigest), cohort.Digest(), cohort.Revision, BenchmarkPreflight.Order(plan),
+            cohort.InferenceCallCeiling, cohort.ElapsedSecondsCeiling, cohort.TokenCeiling,
+            cohort.RepairAttemptCeiling, true, false, true, read);
+        return preflight.Readiness(cohort, plan, new BenchmarkAuthorization(HexId.New(), cohort.Digest(),
+            BenchmarkPreflight.Order(plan), cohort.ModelDigest, read.AddHours(-1)));
+    }
+
     /// <summary>Grounding passes, suppression fails, one trial takes longer than the others.</summary>
     private static (BenchmarkCohort Cohort, BenchmarkPlan Plan, List<BenchmarkRun> Runs,
         List<BenchmarkEvidence> Evidence) Trials(bool judgeable = true)
@@ -116,7 +129,7 @@ public sealed class BenchmarkReportTests
             new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
 
         // And with every requirement met the rule says so: it is a hard rule, not an unsatisfiable one.
-        var state = BenchmarkMarker.Evaluate(cohort, report, reproduction, locked);
+        var state = BenchmarkMarker.Evaluate(cohort, report, reproduction, locked, Allowed(cohort, plan));
         Assert.True(state.Earned);
         Assert.Empty(state.Unmet);
     }
@@ -146,7 +159,7 @@ public sealed class BenchmarkReportTests
         // falls on its own.
         Assert.Equal([BenchmarkReport.Tokens], report.UnavailableFigures);
         Assert.Contains(BenchmarkMarker.Unmeasured,
-            BenchmarkMarker.Evaluate(cohort, report, report, null).Unmet);
+            BenchmarkMarker.Evaluate(cohort, report, report, null, Allowed(cohort, plan)).Unmet);
     }
 
     [Theory]
@@ -262,7 +275,9 @@ public sealed class BenchmarkReportTests
 
         // Even this, a clean paired baseline on the pinned model, is not enough: tokens and repair
         // attempts are not measured, and the marker says so instead of rounding up to earned.
-        var complete = BenchmarkMarker.Evaluate(Cohort(), baseline, reproduction, locked);
+        var (cohort, plan, _, _) = Trials();
+        var complete = BenchmarkMarker.Evaluate(Cohort(), baseline, reproduction, locked,
+            Allowed(cohort, plan));
         Assert.False(complete.Earned);
         Assert.Equal([BenchmarkMarker.Unmeasured], complete.Unmet);
         Assert.Equal("AEI1_BENCHMARK_BASELINE_PASS", complete.Marker);

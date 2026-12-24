@@ -1,8 +1,8 @@
 # CodingAssistant — AEI living progress tracker
 
 **Roadmap:** [AEI_ROADMAP.md](AEI_ROADMAP.md), v1.0, owner-approved direction, 2026-12-15.  
-**Status:** AEI-0 is closed. AEI-1 has started: every package but AEI-1.4 is built, and no trial has
-been run. Production execution remains disabled.
+**Status:** AEI-0 is closed. AEI-1 has started: every package is built except the trials themselves,
+which wait on the owner's phrase. No trial has been run. Production execution remains disabled.
 
 ## AEI-1 — started on 2026-12-24
 
@@ -15,7 +15,7 @@ refusal, by name.
 | AEI-1.1 — manifest, scorer, evidence bindings, model-free controls | Built on 2026-12-24 |
 | AEI-1.2 — versioned fixtures and sealed expectations | Built on 2026-12-24, in JavaScript |
 | AEI-1.3 — paired cohort plan and effort accounting | Built on 2026-12-24 |
-| AEI-1.4 — owner-host preflight and actual baseline trials | Not started; needs the owner's separate authorization |
+| AEI-1.4 — owner-host preflight and actual baseline trials | Preflight built on 2026-12-24; the trials need the owner's phrase and a host readback |
 | AEI-1.5 — baseline report and preregistration | Shape built on 2026-12-24; the report needs 1.4's trials |
 
 ### What AEI-1.1 is
@@ -192,6 +192,56 @@ runtime or model change invalidates the pairing, and the host's runtime is not r
 preflight. The order does not depend on it, so the order is frozen now and tested against the rules;
 the digest is the preflight's to record.
 
+### What AEI-1.4's preflight is
+
+A readback and a decision, and no more than that. `BenchmarkHost` is what the Host read: the .NET, Node
+and Ollama versions, the processor, logical cores, memory, whether a GPU is present, and the digest of
+the model as installed. Nothing in the module reads a machine, asks a provider or starts anything — the
+Host supplies the values, and a field nobody read is empty rather than guessed, which the record
+refuses.
+
+`BenchmarkPreflight.RuntimeDigest()` is the value AEI-1.3 left open. A plan's identity includes its
+runtime, and no host had been read, so `plan.json` froze the order and not the plan digest. This is the
+reading: one digest over the versions, the hardware and the installed model. A different Ollama build
+is a different runtime, so the same running order under it is a different plan — which is what the
+charter means when it says a runtime change invalidates the pairing.
+
+`Readiness` decides one thing, whether trials may begin, and it decides it only by refusing. Each of
+these blocks by name:
+
+- the installed model is not the one the cohort pinned,
+- the preflight is for another cohort digest, revision or running order,
+- a cap recorded at run time is not the one the cohort declared,
+- the round capture is not qualified, so tokens could not be recorded,
+- generated application execution is enabled,
+- the holdout has already been revealed,
+- the host readback is incomplete,
+- a preflight for a stand-in is being used to authorize trials on the model,
+- no owner authorization names this cohort, order and model.
+
+### The phrase, and what it is for
+
+A preflight authorizes nothing. Every check passing is not permission; the owner's phrase is, and
+nothing in the code can produce it. The authorization is a record over an exact cohort, an exact running
+order and an exact model, confirmed by:
+
+```
+APPROVE BENCHMARK TRIALS 1cc9832c1b4f493957024f55ad234f2b931e052fca873f78219f9c0f8da5820a
+```
+
+An authorization for another cohort, another order or another model authorizes nothing here, and one
+granted after the host was read is refused: the readback it would rest on had not happened yet.
+
+The marker follows. A report on the pinned model now also needs a preflight that allowed its trials, so
+a clean baseline from trials nobody authorized earns nothing. That is one more refusal in a rule that is
+already mostly refusals.
+
+### What AEI-1.4 still does not have
+
+The gathering. Reading the versions and the hardware is the Host's work and it is not written: the
+Benchmark module is held by an architecture test to no scheduler, clock or started program, so the
+reading cannot live there. And the trials themselves have not run, which is the thing the phrase is for.
+
 ### What AEI-1.5's shape is
 
 The report, the lock and the marker, all model-free, so the only thing AEI-1.5 waits on is trials.
@@ -304,7 +354,7 @@ owner says to start. Running models or generated code for the benchmark needs it
 | ID | Name | Status |
 |---|---|---|
 | AEI-0 | Baseline and architectural audit | CLOSED on 2026-12-23 — `AEI0_BASELINE_AND_MAPPING_PASS` for `9bccfa59` |
-| AEI-1 | Benchmark framework | STARTED — 1.1, 1.2, 1.3 and 1.5's shape built 2026-12-24; 1.4 needs the owner's authorization |
+| AEI-1 | Benchmark framework | STARTED — every package built by 2026-12-24 except the trials, which need the owner's phrase |
 | AEI-2 | Extensible Agent Skills | PLANNED |
 | AEI-3 | Intelligent context management | PLANNED |
 | AEI-4 | Governed commands, workflows and hooks | PLANNED |

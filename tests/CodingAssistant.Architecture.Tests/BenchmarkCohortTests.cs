@@ -169,9 +169,24 @@ public sealed class BenchmarkCohortTests
     }
 
     [Fact]
+    public void The_phrase_the_document_shows_is_the_one_this_cohort_would_accept()
+    {
+        var cohort = Cohort();
+        var authorization = new BenchmarkAuthorization(Domain.Primitives.HexId.New(), cohort.Digest(),
+            Domain.Primitives.Sha256Hex.Of("any order").Value, cohort.ModelDigest, DateTimeOffset.UtcNow);
+
+        // If the cohort is re-frozen, the phrase in the tracker stops being the phrase that authorizes
+        // it. Better to fail here than to leave the owner a line that would authorize nothing.
+        var progress = File.ReadAllText(Path.Combine(Repository.Root, "docs", "AEI_PROGRESS.md"));
+        Assert.Contains(authorization.Confirmation(), progress, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_reader_refuses_a_manifest_that_is_not_the_one_reviewed()
     {
-        var json = Text("cohort.json");
+        // Normalized, so the refusals below are about the manifest and not about whether this
+        // checkout wrote the file with one line ending or two.
+        var json = Text("cohort.json").Replace("\r\n", "\n", StringComparison.Ordinal);
         var refused = new[]
         {
             json.Replace("\"revision\": 1", "\"revision\": 1, \"extra\": true", StringComparison.Ordinal),
