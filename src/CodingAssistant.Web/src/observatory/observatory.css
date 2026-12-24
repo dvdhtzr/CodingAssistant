@@ -3,17 +3,33 @@
  * font size or its navigation. The standalone /observatory page wraps its root in the
  * same class and adds standalone.css for the page-level resets. */
 .obs-pane {
+  /* The pane takes the shell's palette where the shell provides one, and keeps its own
+     colours otherwise, so the standalone /observatory page looks exactly as it did. */
+  --obs-bg: var(--bg, #111720);
+  --obs-surface: var(--surface, #17212d);
+  --obs-panel: var(--panel, #202d3c);
+  --obs-control: var(--panel, #202b39);
+  --obs-well: var(--dx-well, #141c26);
+  --obs-line: var(--line, #344358);
+  --obs-line-soft: var(--line, #304052);
+  --obs-line-strong: var(--line, #415066);
+  --obs-text: var(--text, #e3eaf3);
+  --obs-muted: var(--muted, #a9b8ca);
+  --obs-chosen: var(--hover, #253b50);
+  --obs-focus: var(--focus, #8bc7ff);
+  --obs-link: var(--accent, #9ccaff);
+  --obs-ok: var(--dx-green, #89e7bb);
+  --obs-warn: var(--dx-amber, #f1cd8b);
   font-size: 13px;
-  color: #e3eaf3;
-  background: #111720;
-  color-scheme: dark;
+  color: var(--obs-text);
+  background: var(--obs-bg);
   & button,
   & input,
   & select {
     font: inherit;
     color: inherit;
-    background: #202b39;
-    border: 1px solid #415066;
+    background: var(--obs-control);
+    border: 1px solid var(--obs-line-strong);
     border-radius: 4px;
     padding: 6px 8px;
   }
@@ -28,11 +44,11 @@
   & input:focus-visible,
   & select:focus-visible,
   & a:focus-visible {
-    outline: 2px solid #8bc7ff;
+    outline: 2px solid var(--obs-focus);
     outline-offset: 2px;
   }
   & a {
-    color: #9ccaff;
+    color: var(--obs-link);
   }
   & h1,
   & h2,
@@ -79,7 +95,7 @@
   & .filters,
   & footer {
     padding: 6px 8px;
-    border-bottom: 1px solid #304052;
+    border-bottom: 1px solid var(--obs-line-soft);
   }
   & .topbar .subtle {
     margin-left: auto;
@@ -93,17 +109,17 @@
     gap: 4px;
   }
   & nav [aria-current] {
-    border-color: #8bc7ff;
+    border-color: var(--obs-focus);
   }
   & .live {
-    color: #89e7bb;
+    color: var(--obs-ok);
   }
   & .warning {
-    color: #f1cd8b;
+    color: var(--obs-warn);
   }
   & .subtle,
   & small {
-    color: #a9b8ca;
+    color: var(--obs-muted);
   }
   & .agent-strip {
     display: grid;
@@ -127,8 +143,8 @@
     max-width: 100%;
   }
   & .chosen {
-    border-color: #8bc7ff;
-    background: #253b50;
+    border-color: var(--obs-focus);
+    background: var(--obs-chosen);
   }
   & .filters input {
     width: 180px;
@@ -152,16 +168,16 @@
     flex-direction: column;
     min-height: 0;
     min-width: 0;
-    border: 1px solid #344358;
+    border: 1px solid var(--obs-line);
     border-radius: 5px;
-    background: #17212d;
+    background: var(--obs-surface);
     overflow: hidden;
   }
   & .panel-header {
     justify-content: space-between;
     padding: 8px;
-    background: #202d3c;
-    border-bottom: 1px solid #344358;
+    background: var(--obs-panel);
+    border-bottom: 1px solid var(--obs-line);
   }
   & .pagebar {
     padding: 6px 8px;
@@ -181,13 +197,13 @@
     width: 100%;
     border-radius: 0;
     border: 0;
-    border-bottom: 1px solid #344358;
+    border-bottom: 1px solid var(--obs-line);
     padding: 8px;
     background: transparent;
   }
   & .event.chosen {
-    background: #253b50;
-    box-shadow: inset 3px 0 #8bc7ff;
+    background: var(--obs-chosen);
+    box-shadow: inset 3px 0 var(--obs-focus);
   }
   & .event small {
     grid-column: 4;
@@ -195,7 +211,7 @@
   & .event-seq,
   & time {
     font-variant-numeric: tabular-nums;
-    color: #a9b8ca;
+    color: var(--obs-muted);
   }
   & .event-actor {
     overflow-wrap: anywhere;
@@ -209,12 +225,12 @@
     margin: 10px 0;
   }
   & .details dl div {
-    border-bottom: 1px solid #344358;
+    border-bottom: 1px solid var(--obs-line);
     padding: 5px 0;
   }
   & .details dt {
     font-size: 12px;
-    color: #a9b8ca;
+    color: var(--obs-muted);
   }
   & .details dd {
     margin: 3px 0;
@@ -222,7 +238,7 @@
   }
   & .notice {
     padding: 8px;
-    color: #b9c7d8;
+    color: var(--obs-muted);
   }
   & footer {
     font-size: 12px;
@@ -265,7 +281,7 @@
   }
   & .debug-group {
     margin-bottom: 6px;
-    border: 1px solid #344358;
+    border: 1px solid var(--obs-line);
     border-radius: 4px;
     overflow: hidden;
   }
@@ -284,10 +300,10 @@
   }
   & .debug-step {
     margin: 3px 0;
-    background: #17212d;
+    background: var(--obs-surface);
   }
   & .debug-step.chosen {
-    background: #253b50;
+    background: var(--obs-chosen);
   }
   & .debug-group details {
     padding: 4px 12px;
@@ -295,10 +311,10 @@
   & .debug-group summary {
     cursor: pointer;
     padding: 6px;
-    color: #b9c7d8;
+    color: var(--obs-muted);
   }
   & .debug-group summary:focus-visible {
-    outline: 2px solid #8bc7ff;
+    outline: 2px solid var(--obs-focus);
   }
   & .debug-group > .debug-step {
     border-radius: 0;
@@ -308,22 +324,22 @@
     width: 100%;
   }
   & .pagebar [aria-pressed='true'] {
-    border-color: #8bc7ff;
+    border-color: var(--obs-focus);
   }
 
   & .protected-inspector {
     padding: 8px;
-    border-top: 1px solid #344358;
+    border-top: 1px solid var(--obs-line);
     display: flex;
     flex-direction: column;
     gap: 6px;
   }
   & .protected-inspector .debug-invocation {
-    border: 1px solid #344358;
+    border: 1px solid var(--obs-line);
     border-radius: 4px;
   }
   & .protected-detail {
-    border: 1px solid #415066;
+    border: 1px solid var(--obs-line-strong);
     min-width: 0;
   }
   & .protected-detail pre {
@@ -336,8 +352,8 @@
     font-size: 12px;
   }
   & .live-rounds {
-    border: 1px solid #344358;
-    background: #17212d;
+    border: 1px solid var(--obs-line);
+    background: var(--obs-surface);
     border-radius: 5px;
     padding: 8px;
     display: flex;
@@ -387,13 +403,13 @@
   & .workflow-event small,
   & .workflow-recipient small {
     display: block;
-    color: #b9c7d8;
+    color: var(--obs-muted);
   }
   & .workflow-timeline {
     list-style: none;
     margin: 0;
     padding: 0 0 0 12px;
-    border-left: 2px solid #415066;
+    border-left: 2px solid var(--obs-line-strong);
   }
   & .workflow-timeline li {
     padding: 4px 0 8px;
@@ -412,22 +428,22 @@
     align-items: center;
     gap: 8px;
     padding: 6px;
-    border: 1px solid #415066;
+    border: 1px solid var(--obs-line-strong);
     border-radius: 5px;
   }
   & .workflow-node {
     padding: 6px;
-    border: 1px solid #415066;
+    border: 1px solid var(--obs-line-strong);
     border-radius: 4px;
     text-align: center;
     overflow-wrap: anywhere;
   }
   & .workflow-arrow {
     font-size: 20px;
-    color: #8bc7ff;
+    color: var(--obs-focus);
   }
   & .workflow-proposal {
-    outline: 1px dashed #9facc0;
+    outline: 1px dashed var(--obs-muted);
     outline-offset: -2px;
   }
   & .workflow-sequence {
@@ -439,11 +455,11 @@
   & .workflow-sequence caption {
     text-align: left;
     padding: 6px;
-    color: #b9c7d8;
+    color: var(--obs-muted);
   }
   & .workflow-sequence th,
   & .workflow-sequence td {
-    border: 1px solid #415066;
+    border: 1px solid var(--obs-line-strong);
     padding: 5px;
     vertical-align: top;
     text-align: left;
@@ -452,10 +468,10 @@
   & .workflow-sequence th {
     position: sticky;
     top: 0;
-    background: #202d3c;
+    background: var(--obs-panel);
   }
   & .workflow-sequence td:empty {
-    background: #141c26;
+    background: var(--obs-well);
   }
   & .workflow-recipient {
     border-style: dashed;
@@ -474,19 +490,19 @@
      Compact rows, each one marked with how well the fact is known. The mark
      repeats the status, so the label never rests on colour alone. */
   & .round-readback {
-    border: 1px solid #415066;
+    border: 1px solid var(--obs-line-strong);
     border-radius: 4px;
     padding: 8px;
     margin: 8px 0 12px;
-    background: #141c26;
+    background: var(--obs-well);
   }
   & .round-seq {
     font-variant-numeric: tabular-nums;
-    color: #a9b8ca;
+    color: var(--obs-muted);
   }
   & .round-section {
     margin-top: 8px;
-    border-top: 1px solid #304052;
+    border-top: 1px solid var(--obs-line-soft);
     padding-top: 6px;
   }
   & .round-section h4 {
@@ -494,7 +510,7 @@
     font-size: 11px;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #a9b8ca;
+    color: var(--obs-muted);
   }
   & .round-section dl {
     display: grid;
@@ -507,11 +523,11 @@
     gap: 4px 10px;
     align-items: baseline;
     padding: 3px 0;
-    border-bottom: 1px solid #253040;
+    border-bottom: 1px solid var(--obs-line-soft);
   }
   & .round-section dt {
     font-size: 12px;
-    color: #c6d3e2;
+    color: var(--obs-text);
   }
   & .round-section dd {
     margin: 0;
@@ -527,31 +543,31 @@
   & .round-status {
     font-size: 9.5px;
     letter-spacing: 0.08em;
-    border: 1px solid #415066;
+    border: 1px solid var(--obs-line-strong);
     border-radius: 2px;
     padding: 0 4px;
     white-space: nowrap;
-    color: #a9b8ca;
+    color: var(--obs-muted);
   }
   & .round-mark {
     margin-right: 3px;
   }
   & .round-status[data-status='OBSERVED'] {
-    color: #89e7bb;
-    border-color: #2f6b4f;
+    color: var(--obs-ok);
+    border-color: var(--obs-line);
   }
   & .round-status[data-status='DERIVED'] {
-    color: #8bc7ff;
-    border-color: #335a80;
+    color: var(--obs-focus);
+    border-color: var(--obs-line);
   }
   & .round-status[data-status='ESTIMATED'],
   & .round-status[data-status='REQUIRES VERIFICATION'] {
-    color: #f1cd8b;
-    border-color: #7a6135;
+    color: var(--obs-warn);
+    border-color: var(--obs-line);
   }
   & .round-note {
     flex-basis: 100%;
-    color: #9facc0;
+    color: var(--obs-muted);
     font-size: 11px;
   }
   @media (max-width: 900px) {
