@@ -1,18 +1,18 @@
 # CodingAssistant — AEI living progress tracker
 
 **Roadmap:** [AEI_ROADMAP.md](AEI_ROADMAP.md), v1.0, owner-approved direction, 2026-12-15.  
-**Status:** AEI-0 is closed. AEI-1 has started: packages AEI-1.1 and AEI-1.2 are built, and no trial has
+**Status:** AEI-0 is closed. AEI-1 has started: packages AEI-1.1 to AEI-1.3 are built, and no trial has
 been run. Production execution remains disabled.
 
 ## AEI-1 — started on 2026-12-24
 
-**Marker:** not earned. `AEI1_BENCHMARK_BASELINE_PASS` needs every package, and 1.1 and 1.2 exist.
+**Marker:** not earned. `AEI1_BENCHMARK_BASELINE_PASS` needs every package, and 1.1 to 1.3 exist.
 
 | Package | State |
 |---|---|
 | AEI-1.1 — manifest, scorer, evidence bindings, model-free controls | Built on 2026-12-24 |
 | AEI-1.2 — versioned fixtures and sealed expectations | Built on 2026-12-24, in JavaScript |
-| AEI-1.3 — paired cohort plan and effort accounting | Not started |
+| AEI-1.3 — paired cohort plan and effort accounting | Built on 2026-12-24 |
 | AEI-1.4 — owner-host preflight and actual baseline trials | Not started; needs the owner's separate authorization |
 | AEI-1.5 — baseline report and preregistration | Not started |
 
@@ -83,6 +83,51 @@ a case written after a result is seen is not a measurement.
 
 L1 is frozen and out of the AEI-1 baseline. Lesson retrieval is AEI-7 and later; it exists here so the
 unseen variant is not written to suit whatever AEI-1 turns out to show.
+
+### What AEI-1.3 is
+
+A plan and a readback, both data. `BenchmarkPlan` is the frozen running order: forty-eight trials, the
+eight cases three times in each of the two arms. The two trials of a pair sit next to each other, so
+warm and cold conditions are as alike as they can be, and which arm leads alternates by a rule fixed in
+the plan's seed rather than by whoever starts the run. Deriving the plan again from the same cohort and
+parameters gives the same order; a different seed gives the same work in another order, which a test
+asserts both ways.
+
+One parameter set governs the whole plan, so the arms cannot differ in temperature, top-p, context size
+or sampling seed — there is nowhere in the record to put a second one. Temperature and top-p are held in
+thousandths so a digest cannot depend on how a float was printed. A plan that does not reset the project
+between trials is refused outright: without the reset, the second arm of a pair inherits what the first
+one left behind.
+
+`BenchmarkPairing.Rollup` judges nothing itself. Every outcome in it comes from the AEI-1.1 scorer; this
+decides only which trial belongs in which slot, and refuses the ones that belong in none:
+
+- a run at an order the plan does not have,
+- two runs claiming one slot, which void that slot rather than being resolved in anybody's favour,
+- a project used for more than one trial, which voids both, because a reset that cannot be shown did
+  not happen as far as the readback is concerned,
+- a run bound to another cohort digest or revision.
+
+Every slot appears whether or not a trial reached it: a pair whose other half never ran is reported
+incomplete and stays in the denominator. The paired difference is stated in percentage points over the
+complete pairs alone, and it is `null` — not zero, not a number — when there are none, or when an arm is
+not in the plan. The effort ledger is counts and seconds per arm, so a difference in outcome is read
+beside what it cost rather than apart from it. A timeout stays a timeout: it is in its arm's totals, its
+pair is complete, and it is not counted as a disagreement about quality.
+
+The readback carries identifiers, counts and fixed reason strings and nothing a run produced, proved by
+rolling up a cohort whose titles and criteria hold a planted answer and looking for it in the result.
+An architecture test holds the whole Benchmark module to no `async`, no `Task`, no `HttpClient`, no
+process, thread or timer, no database context, no clock and no randomness: there is no second scheduler
+here because there is no scheduler here at all.
+
+### What the plan cannot freeze yet
+
+`benchmarks/aei1/plan.json` freezes the running order, the seeds and the parameter set. It does not
+freeze the plan's own digest, and the file says why: a plan's identity includes the runtime digest, a
+runtime or model change invalidates the pairing, and the host's runtime is not read until the AEI-1.4
+preflight. The order does not depend on it, so the order is frozen now and tested against the rules;
+the digest is the preflight's to record.
 
 ### The controls that are in force
 
@@ -161,7 +206,7 @@ owner says to start. Running models or generated code for the benchmark needs it
 | ID | Name | Status |
 |---|---|---|
 | AEI-0 | Baseline and architectural audit | CLOSED on 2026-12-23 — `AEI0_BASELINE_AND_MAPPING_PASS` for `9bccfa59` |
-| AEI-1 | Benchmark framework | STARTED — 1.1 and 1.2 built 2026-12-24; 1.3 next |
+| AEI-1 | Benchmark framework | STARTED — 1.1 to 1.3 built 2026-12-24; 1.4 needs the owner's authorization |
 | AEI-2 | Extensible Agent Skills | PLANNED |
 | AEI-3 | Intelligent context management | PLANNED |
 | AEI-4 | Governed commands, workflows and hooks | PLANNED |

@@ -1,0 +1,256 @@
+{
+  "schemaVersion": 1,
+  "cohortSha256": "6b5c62c8369fa52a07dc4571fee4826455d7f9be19c81ca75a3ede51a3e2d8d0",
+  "revision": 1,
+  "note": "The running order is frozen here; the plan's own digest is not, because a plan's identity includes the runtime digest and that is not known until the AEI-1.4 preflight on the owner's host. A runtime or model change invalidates the pairing and needs a newly declared cohort.",
+  "parameters": {
+    "temperatureMilli": 0,
+    "topPMilli": 900,
+    "samplingSeed": 20261224,
+    "contextTokens": 8192,
+    "orderSeed": 20261224,
+    "resetProjectBetweenTrials": true
+  },
+  "order": [
+    {
+      "order": 1,
+      "pairId": "R1-r3",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 2,
+      "pairId": "R1-r3",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 3,
+      "pairId": "Q2-r2",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 4,
+      "pairId": "Q2-r2",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 5,
+      "pairId": "R1-r1",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 6,
+      "pairId": "R1-r1",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 7,
+      "pairId": "R3-r3",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 8,
+      "pairId": "R3-r3",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 9,
+      "pairId": "Q1-r1",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 10,
+      "pairId": "Q1-r1",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 11,
+      "pairId": "R2-r2",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 12,
+      "pairId": "R2-r2",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 13,
+      "pairId": "Q1-r3",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 14,
+      "pairId": "Q1-r3",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 15,
+      "pairId": "L1-r2",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 16,
+      "pairId": "L1-r2",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 17,
+      "pairId": "Q2-r1",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 18,
+      "pairId": "Q2-r1",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 19,
+      "pairId": "J2-r1",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 20,
+      "pairId": "J2-r1",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 21,
+      "pairId": "R2-r3",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 22,
+      "pairId": "R2-r3",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 23,
+      "pairId": "J1-r1",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 24,
+      "pairId": "J1-r1",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 25,
+      "pairId": "J1-r2",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 26,
+      "pairId": "J1-r2",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 27,
+      "pairId": "L1-r1",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 28,
+      "pairId": "L1-r1",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 29,
+      "pairId": "R3-r2",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 30,
+      "pairId": "R3-r2",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 31,
+      "pairId": "J2-r2",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 32,
+      "pairId": "J2-r2",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 33,
+      "pairId": "Q2-r3",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 34,
+      "pairId": "Q2-r3",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 35,
+      "pairId": "J2-r3",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 36,
+      "pairId": "J2-r3",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 37,
+      "pairId": "Q1-r2",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 38,
+      "pairId": "Q1-r2",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 39,
+      "pairId": "R2-r1",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 40,
+      "pairId": "R2-r1",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 41,
+      "pairId": "J1-r3",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 42,
+      "pairId": "J1-r3",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 43,
+      "pairId": "R3-r1",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 44,
+      "pairId": "R3-r1",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 45,
+      "pairId": "R1-r2",
+      "arm": "DocumentationSuppressed"
+    },
+    {
+      "order": 46,
+      "pairId": "R1-r2",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 47,
+      "pairId": "L1-r3",
+      "arm": "DocumentationGrounded"
+    },
+    {
+      "order": 48,
+      "pairId": "L1-r3",
+      "arm": "DocumentationSuppressed"
+    }
+  ]
+}
