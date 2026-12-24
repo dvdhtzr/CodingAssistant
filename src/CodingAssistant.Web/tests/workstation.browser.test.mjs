@@ -1,0 +1,267 @@
+// The persistent engineering-workstation shell: one layout on every route, with a
+// diagnostic console that shows saved activity only and dispatches nothing.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { A, delivery, install, savedRun, serve, watch } from '../scripts/ui-fixtures.mjs';
+
+const time = '2026-12-12T00:00:00Z';
+const events = [
+  {
+    sequence: 1,
+    actor: 'ProductOwner',
+    kind: 'SpecificationApproved',
+    category: 'Team',
+    label: 'Requirements approved',
+    origin: 'OwnerAction',
+    createdUtc: time,
+    // A Host response may carry these; none of them may be retained or copied.
+    payload: { secret: 'RAW-PAYLOAD' },
+    prompt: 'RAW-PROMPT',
+  },
+  {
+    sequence: 2,
+    actor: 'Host',
+    kind: 'JobProgress',
+    category: 'Engineering',
+    label: 'Task started',
+    origin: 'HostObservation',
+    createdUtc: time,
+  },
+  {
+    sequence: 3,
+    actor: 'Host',
+    kind: 'ReadbackDegraded',
+    category: 'Diagnostics',
+    label: 'Readback retried',
+    origin: 'HostObservation',
+    createdUtc: time,
+  },
+];
+
+async function withPage(run, { activity = events } = {}) {
+  const { server, url } = await serve();
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    watch(page);
+    page.setDefaultTimeout(8000);
+    const writes = [];
+    await install(page, { view: 'home', run: savedRun, delivery: delivery() }, (suffix) => {
+      writes.push(suffix);
+      return undefined;
+    });
+    // Registered after install, so this answers the activity reads instead.
+    await page.route('**/api/projects/' + A + '/activity**', (route) => {
+      const after = Number(new URL(route.request().url()).searchParams.get('after')) || 0;
+      const page_ = activity.filter((e) => e.sequence > after);
+      route.fulfill({
+        json: { events: page_, nextAfter: page_.length ? page_.at(-1).sequence : after },
+      });
+    });
+    await run(page, (view) => url + '#project=' + A + '&view=' + view, writes);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+const routes = [
+  'home',
+  'conversation',
+  'planning',
+  'team',
+  'engineering',
+  'quality',
+  'activity',
+  'floor',
+];
+
+test('every route renders the same three regions, and the console never moves', async () => {
+  await withPage(async (page, url, writes) => {
+    const boxes = [];
+    for (const view of routes) {
+      await page.goto(url(view));
+      const rail = page.getByRole('navigation', { name: 'Project workspace' });
+      const main = page.getByRole('main', { name: 'Project workroom' });
+      const dxConsole = page.getByRole('region', { name: 'Diagnostic console' });
+      await dxConsole.waitFor();
+      await page.waitForLoadState('networkidle');
+      assert.equal(await rail.isVisible(), true, view + ': navigation rail');
+      assert.equal(await main.isVisible(), true, view + ': centre pane');
+      assert.equal(await dxConsole.isVisible(), true, view + ': diagnostic console');
+      // Left to right: rail, centre, console.
+      const [railBox, mainBox, consoleBox] = await Promise.all([
+        rail.boundingBox(),
+        main.boundingBox(),
+        dxConsole.boundingBox(),
+      ]);
+      assert.ok(railBox.x < mainBox.x, view + ': rail is left of the centre');
+      assert.ok(mainBox.x + mainBox.width <= consoleBox.x + 1, view + ': console is on the right');
+      boxes.push({ view, x: Math.round(consoleBox.x), width: Math.round(consoleBox.width) });
+    }
+    // The console keeps the same column on every route.
+    const first = boxes[0];
+    for (const box of boxes) {
+      assert.equal(box.x, first.x, box.view + ': console moved horizontally');
+      assert.equal(box.width, first.width, box.view + ': console changed width');
+    }
+    assert.deepEqual(writes, [], 'rendering the shell dispatched work');
+  });
+});
+
+test('the navigation rail keeps its items and marks the current route on every page', async () => {
+  await withPage(async (page, url) => {
+    for (const [view, label] of [
+      ['home', 'Overview'],
+      ['conversation', 'Product Owner'],
+      ['team', 'Team'],
+      ['engineering', 'Engineering'],
+      ['quality', 'Quality & Delivery'],
+      ['activity', 'History'],
+    ]) {
+      await page.goto(url(view));
+      const rail = page.getByRole('navigation', { name: 'Project workspace' });
+      await rail.getByRole('button', { name: 'Overview', exact: true }).waitFor();
+      for (const name of [
+        'Overview',
+        'Product Owner',
+        'Team',
+        'Engineering',
+        'Quality & Delivery',
+        'History',
+        'Resources',
+      ])
+        assert.equal(
+          await rail.getByRole('button', { name, exact: true }).count(),
+          1,
+          view + ': ' + name,
+        );
+      assert.equal(
+        await rail.getByRole('button', { name: label, exact: true }).getAttribute('aria-current'),
+        'page',
+        view + ': current item',
+      );
+    }
+  });
+});
+
+test('the console shows saved current state and real events, and can be paused and frozen', async () => {
+  await withPage(async (page, url, writes) => {
+    await page.goto(url('engineering'));
+    const dxConsole = page.getByRole('region', { name: 'Diagnostic console' });
+    const log = dxConsole.getByRole('region', { name: 'Saved activity events' });
+    await log.getByRole('button', { name: /Requirements approved/ }).waitFor();
+    assert.equal(await log.getByRole('button', { name: /Task started/ }).count(), 1);
+    // Current state names the project, the route and the saved run.
+    const state = dxConsole.getByRole('region', { name: 'Current state' });
+    await state.getByText('engineering', { exact: true }).waitFor();
+    await state.getByText(A, { exact: true }).waitFor();
+    // The stream is bounded and scrollable, not an unbounded page.
+    assert.equal(
+      await log.evaluate((el) => getComputedStyle(el).overflowY),
+      'auto',
+      'the event log must scroll',
+    );
+    // Filtering is by the authoritative categories.
+    await dxConsole.getByRole('button', { name: 'Show diagnostics events' }).click();
+    await log.getByRole('button', { name: /Readback retried/ }).waitFor();
+    assert.equal(await log.getByRole('button', { name: /Task started/ }).count(), 0);
+    await dxConsole.getByRole('button', { name: 'Show all events' }).click();
+    await log.getByRole('button', { name: /Task started/ }).waitFor();
+    // Pause holds the display; the readback behind it keeps running.
+    await dxConsole.getByRole('button', { name: 'Pause the event stream' }).click();
+    assert.equal(
+      await dxConsole.getByRole('button', { name: 'Resume the event stream' }).count(),
+      1,
+    );
+    await dxConsole.getByRole('button', { name: 'Resume the event stream' }).click();
+    // Freeze takes a snapshot and says so.
+    await dxConsole.getByRole('button', { name: 'Freeze a snapshot' }).click();
+    await dxConsole.getByText(/Frozen snapshot/).waitFor();
+    await dxConsole.getByRole('button', { name: 'Release the frozen snapshot' }).click();
+    assert.deepEqual(writes, [], 'console controls dispatched work');
+  });
+});
+
+test('copy diagnostics writes identifiers and states, and no raw prompt or payload', async () => {
+  await withPage(async (page, url, writes) => {
+    const copied = [];
+    // The clipboard is not granted in this harness, so capture what would be written.
+    await page.addInitScript(() => {
+      window.__copied = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: (text) => (window.__copied.push(text), Promise.resolve()) },
+      });
+    });
+    await page.goto(url('engineering'));
+    const dxConsole = page.getByRole('region', { name: 'Diagnostic console' });
+    await dxConsole
+      .getByRole('region', { name: 'Saved activity events' })
+      .getByRole('button', { name: /Task started/ })
+      .waitFor();
+    await page.waitForLoadState('networkidle');
+    await dxConsole.getByRole('button', { name: 'COPY DIAGNOSTICS' }).click();
+    await dxConsole.getByText('Diagnostics copied to the clipboard.').waitFor();
+    copied.push(...(await page.evaluate(() => window.__copied)));
+    assert.equal(copied.length, 1);
+    const report = copied[0];
+    for (const expected of [
+      '=== CODINGASSISTANT DIAGNOSTICS ===',
+      'Project id: ' + A,
+      'Route: engineering',
+      'Execution enabled: false',
+      'Local-only: true',
+      '--- ROLES ---',
+      'Product Owner [',
+      '#2 ' + time,
+      'Task started',
+    ])
+      assert.ok(report.includes(expected), 'missing: ' + expected);
+    for (const secret of ['RAW-PAYLOAD', 'RAW-PROMPT'])
+      assert.ok(!report.includes(secret), 'leaked: ' + secret);
+    assert.deepEqual(writes, [], 'copying diagnostics dispatched work');
+  });
+});
+
+test('the Overview map shows the Product Owner hub and five spokes, and no spoke-to-spoke edge', async () => {
+  await withPage(async (page, url, writes) => {
+    await page.goto(url('home'));
+    const map = page.getByRole('region', { name: 'Command map' });
+    await map.waitFor();
+    const topology = map.getByRole('region', { name: 'Hub and spoke coordination topology' });
+    await topology.locator('.hub-spoke-hub').waitFor();
+    assert.equal(await topology.locator('.hub-spoke-hub').count(), 1, 'exactly one hub');
+    assert.equal(await topology.locator('.hub-spoke-spoke').count(), 5, 'five spokes');
+    assert.match(await topology.locator('.hub-spoke-hub').innerText(), /Product Owner/);
+    for (const role of [
+      'Solution Architect',
+      'Technical Lead',
+      'Software Engineer',
+      'Lead Software Engineer',
+      'QA Engineer',
+    ])
+      assert.equal(
+        await topology
+          .locator('.hub-spoke-spoke .hub-spoke-name > strong')
+          .getByText(role, {
+            exact: true,
+          })
+          .count(),
+        1,
+        'spoke ' + role,
+      );
+    // Every connector begins at the hub: the tree can express no spoke-to-spoke route.
+    assert.equal(await topology.locator('.hub-spoke-connector').count(), 1);
+    assert.equal(
+      await topology.locator('.hub-spoke-spoke .hub-spoke-connector').count(),
+      0,
+      'a spoke must not carry its own connector',
+    );
+    // With no lease and no assignment in the fixture, nothing is highlighted as engaged.
+    assert.equal(await topology.locator('[data-engaged="true"]').count(), 0, 'quiet stays quiet');
+    await map.getByText('Nothing is running', { exact: true }).waitFor();
+    assert.deepEqual(writes, [], 'the map dispatched work');
+  });
+});

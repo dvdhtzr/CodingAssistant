@@ -2518,3 +2518,519 @@ summary:focus-visible,
     grid-template-columns: 1fr;
   }
 }
+
+/* ===========================================================================
+   Engineering workstation shell: persistent rail, centre pane and diagnostic
+   console. A 1990s operations-console register — thin rules, monospace
+   telemetry, compact density — built on the existing theme tokens so both
+   themes keep their contrast guarantees.
+   =========================================================================== */
+.ef-studio {
+  --dx-mono: 'Cascadia Mono', 'JetBrains Mono', Consolas, 'SF Mono', ui-monospace, monospace;
+  --dx-cyan: #5fe3ff;
+  --dx-amber: #ffb84d;
+  --dx-green: #5ddf9a;
+  --dx-red: #ff8a8a;
+  --dx-dim: #8fa3b8;
+  --dx-rule: #2b3b4d;
+  --dx-well: #0a111a;
+  --dx-scan: rgba(255, 255, 255, 0.025);
+}
+:root[data-theme='light'] .ef-studio {
+  --dx-cyan: #0a6072;
+  --dx-amber: #7d4a00;
+  --dx-green: #10603c;
+  --dx-red: #9d2020;
+  --dx-dim: #4b5970;
+  --dx-rule: #c3cbd9;
+  --dx-well: #f4f6fa;
+  --dx-scan: rgba(0, 0, 0, 0.02);
+}
+
+/* --- Regions ------------------------------------------------------------ */
+/* A plain block, not a flex column: the floor's panels keep their own internal
+   flex layout and their natural height, and the whole column scrolls as one. */
+.dx-region {
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The floor's own panels sit in the same column, above the console. */
+.dx-region > .inspector {
+  border-left: 0;
+}
+@media (min-width: 1051px) {
+  .ef-workspace.dx-workspace {
+    grid-template-columns: 190px minmax(0, 1fr) 330px;
+  }
+  .dx-region {
+    align-self: stretch;
+    min-height: 0;
+    overflow: auto;
+  }
+}
+@media (max-width: 1050px) {
+  .dx-workspace .dx-region {
+    grid-column: 2;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* --- Console ------------------------------------------------------------ */
+.dx-console {
+  font-size: 12px;
+  border-top: 1px solid var(--dx-rule);
+}
+.dx-region > .dx-console:first-child {
+  border-top: 0;
+}
+.dx-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background:
+    linear-gradient(var(--dx-scan) 50%, transparent 50%) 0 0 / 100% 3px,
+    var(--surface);
+  border-bottom: 1px solid var(--dx-rule);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.dx-head h2 {
+  margin: 0;
+  font-size: 12px;
+}
+.dx-collapse {
+  font-family: var(--dx-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border-color: transparent;
+  background: transparent;
+  padding: 2px 4px;
+  font-weight: 700;
+}
+.dx-link {
+  margin-left: auto;
+  font-family: var(--dx-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  padding: 2px 7px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  color: var(--dx-dim);
+  white-space: nowrap;
+}
+.dx-console[data-connection='LIVE'] .dx-link {
+  color: var(--dx-green);
+}
+.dx-console[data-connection='DEGRADED'] .dx-link,
+.dx-console[data-connection='CATCHING UP'] .dx-link {
+  color: var(--dx-amber);
+}
+.dx-console[data-connection='STALE'] .dx-link {
+  color: var(--dx-red);
+}
+.dx-console[data-connection='PAUSED'] .dx-link,
+.dx-console[data-connection='FROZEN'] .dx-link {
+  color: var(--dx-cyan);
+}
+.dx-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.dx-block {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--dx-rule);
+}
+.dx-block:last-child {
+  border-bottom: 0;
+}
+.dx-block h3 {
+  margin: 0 0 6px;
+  font-family: var(--dx-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dx-dim);
+}
+.dx-note {
+  margin: 4px 0;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+/* Current state: label/value telemetry, two columns, no wasted space. */
+.dx-state {
+  display: grid;
+  grid-template-columns: 5.9rem minmax(0, 1fr);
+  gap: 2px 8px;
+  margin: 0;
+  font-size: 11px;
+}
+.dx-state dt {
+  color: var(--dx-dim);
+  font-family: var(--dx-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  align-self: baseline;
+}
+.dx-state dd {
+  margin: 0;
+  font-family: var(--dx-mono);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.dx-state dd.digest {
+  font-size: 10px;
+  color: var(--dx-cyan);
+}
+
+/* Roles: state word carries the colour, never colour alone. */
+.dx-roles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.dx-roles button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-left: 3px solid var(--dx-dim);
+  border-radius: 0;
+  background: transparent;
+  font-size: 11px;
+}
+.dx-roles button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.dx-roles button[aria-pressed='true'] {
+  border-color: var(--dx-cyan);
+  background: var(--hover);
+}
+.dx-role-name {
+  font-weight: 600;
+}
+.dx-role-state {
+  font-family: var(--dx-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  justify-self: end;
+  align-self: center;
+  white-space: nowrap;
+}
+.dx-roles small {
+  grid-column: 1 / -1;
+  font-family: var(--dx-mono);
+  font-size: 9.5px;
+  color: var(--dx-dim);
+  overflow-wrap: anywhere;
+}
+.dx-roles li[data-state='ACTIVE'] button {
+  border-left-color: var(--dx-green);
+}
+.dx-roles li[data-state='ACTIVE'] .dx-role-state {
+  color: var(--dx-green);
+}
+.dx-roles li[data-state='REVIEWING'] button {
+  border-left-color: var(--dx-cyan);
+}
+.dx-roles li[data-state='REVIEWING'] .dx-role-state {
+  color: var(--dx-cyan);
+}
+.dx-roles li[data-state='WAITING'] button {
+  border-left-color: var(--dx-amber);
+}
+.dx-roles li[data-state='WAITING'] .dx-role-state {
+  color: var(--dx-amber);
+}
+.dx-roles li[data-state='BLOCKED'] button {
+  border-left-color: var(--dx-red);
+}
+.dx-roles li[data-state='BLOCKED'] .dx-role-state {
+  color: var(--dx-red);
+}
+.dx-roles li[data-state='COMPLETE'] .dx-role-state,
+.dx-roles li[data-state='NOT STARTED'] .dx-role-state,
+.dx-roles li[data-state='UNAVAILABLE'] .dx-role-state {
+  color: var(--dx-dim);
+}
+.dx-roles li[data-state='UNAVAILABLE'] button {
+  border-left-style: dashed;
+}
+
+/* Event stream: bounded, scrollable, newest at the bottom. */
+.dx-stream-block {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.dx-stream-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.dx-stream-head h3 {
+  margin: 0;
+}
+.dx-filters,
+.dx-controls {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.dx-filters {
+  margin-left: auto;
+}
+.dx-controls {
+  width: 100%;
+  margin-top: 4px;
+}
+.dx-filters button,
+.dx-controls button {
+  font-family: var(--dx-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 6px;
+  border-radius: 2px;
+}
+.dx-filters button[aria-pressed='true'],
+.dx-controls button[aria-pressed='true'] {
+  border-color: var(--dx-cyan);
+  color: var(--dx-cyan);
+  background: var(--hover);
+}
+.dx-log {
+  margin-top: 6px;
+  height: clamp(150px, 26vh, 340px);
+  overflow-y: auto;
+  background: var(--dx-well);
+  border: 1px solid var(--dx-rule);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-family: var(--dx-mono);
+}
+.dx-log:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.dx-event {
+  display: grid;
+  grid-template-columns: 5.2rem minmax(0, 1fr);
+  gap: 0 6px;
+  width: 100%;
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  font-family: var(--dx-mono);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+.dx-event:hover:not(:disabled) {
+  background: var(--hover);
+}
+.dx-event[aria-pressed='true'] {
+  border-color: var(--dx-cyan);
+  background: var(--hover);
+}
+.dx-event time {
+  color: var(--dx-dim);
+}
+.dx-event b {
+  color: var(--dx-cyan);
+  font-weight: 600;
+  grid-column: 2;
+}
+.dx-event span {
+  grid-column: 2;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.dx-event small {
+  grid-column: 1;
+  color: var(--dx-dim);
+  font-size: 9.5px;
+}
+.dx-event[data-category='Diagnostics'] b {
+  color: var(--dx-amber);
+}
+.dx-event[data-category='Team'] b {
+  color: var(--dx-green);
+}
+
+.dx-actions {
+  margin: 6px 0 2px;
+}
+.dx-copy {
+  width: 100%;
+  text-align: center;
+  font-family: var(--dx-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  padding: 7px;
+  border-radius: 2px;
+  border-color: var(--dx-cyan);
+  color: var(--dx-cyan);
+}
+.dx-copy:hover:not(:disabled) {
+  background: var(--hover);
+}
+.dx-console[data-collapsed='true'] .dx-body {
+  display: none;
+}
+
+/* --- Overview command map ----------------------------------------------- */
+.dx-map {
+  margin-top: 16px;
+  border: 1px solid var(--dx-rule);
+  padding: 12px;
+  background: var(--panel);
+}
+.dx-map-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--dx-rule);
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+.dx-map-head h2 {
+  margin: 0 0 2px;
+  font-family: var(--dx-mono);
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.dx-map-head p {
+  margin: 0;
+  font-size: 12px;
+}
+.dx-map-state {
+  font-family: var(--dx-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dx-dim);
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.dx-map-foot {
+  margin: 10px 0 0;
+  font-size: 11px;
+}
+/* High-contrast state on the shared topology, shown as a word and a rule,
+   never by colour alone. Quiet roles stay quiet. */
+.dx-map .ef-station[data-state] {
+  border-left-width: 3px;
+  border-left-style: solid;
+  border-left-color: var(--dx-dim);
+}
+.dx-map .ef-station[data-state='ACTIVE'] {
+  border-left-color: var(--dx-green);
+}
+.dx-map .ef-station[data-state='REVIEWING'] {
+  border-left-color: var(--dx-cyan);
+}
+.dx-map .ef-station[data-state='WAITING'] {
+  border-left-color: var(--dx-amber);
+}
+.dx-map .ef-station[data-state='BLOCKED'] {
+  border-left-color: var(--dx-red);
+}
+.dx-map .ef-station[data-state='UNAVAILABLE'] {
+  border-left-style: dashed;
+}
+.dx-map .ef-agent-state {
+  font-family: var(--dx-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  color: var(--dx-dim);
+}
+.dx-map .ef-station[data-state='ACTIVE'] .ef-agent-state {
+  color: var(--dx-green);
+}
+.dx-map .ef-station[data-state='REVIEWING'] .ef-agent-state {
+  color: var(--dx-cyan);
+}
+.dx-map .ef-station[data-state='WAITING'] .ef-agent-state {
+  color: var(--dx-amber);
+}
+.dx-map .ef-station[data-state='BLOCKED'] .ef-agent-state {
+  color: var(--dx-red);
+}
+/* A branch is drawn bright only where a real assignment or lease exists. */
+.hub-spoke-branches span[data-engaged='true'] {
+  background: var(--dx-cyan);
+}
+.hub-spoke-branches span[data-engaged='false'] {
+  opacity: 0.45;
+}
+
+/* --- Shell chrome ------------------------------------------------------- */
+/* The topbar and rail are shell furniture, not page content: they take the
+   same console register so the frame reads as one instrument. Page content
+   keeps its own presentation. */
+.ef-studio .topbar {
+  border-bottom: 1px solid var(--dx-rule);
+  gap: 10px;
+}
+.ef-studio .topbar button,
+.ef-studio .ef-rail button,
+.ef-studio .ef-menu button,
+.ef-studio .ef-menu a {
+  border-radius: 2px;
+}
+.ef-studio .brand-mark {
+  border-radius: 3px;
+  font-family: var(--dx-mono);
+  letter-spacing: 0.06em;
+}
+.ef-studio .brand small {
+  font-family: var(--dx-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-size: 9.5px;
+}
+.ef-studio .host-status {
+  font-family: var(--dx-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+.ef-rail {
+  border-right: 1px solid var(--dx-rule);
+  padding-top: 10px;
+}
+.ef-studio .ef-rail-action {
+  letter-spacing: 0.04em;
+  border-left: 3px solid transparent;
+}
+.ef-studio .ef-rail-action[aria-current='page'] {
+  border-left-color: var(--dx-cyan);
+}
+/* Thin rules and square corners inside the workroom, at the shell's density. */
+.ef-workspace .panel,
+.ef-workspace .quality-fold,
+.ef-workspace details.project-details {
+  border-radius: 3px;
+}

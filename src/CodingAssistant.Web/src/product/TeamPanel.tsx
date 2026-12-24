@@ -88,6 +88,10 @@ export type Station = {
   state?: ReactNode;
   assignment?: ReactNode;
   onSelect?: () => void;
+  /** A derived role state such as ACTIVE or BLOCKED, for high-contrast styling. */
+  stateTone?: string;
+  /** Drawn on the connector only for a real assignment or active coordination. */
+  engaged?: boolean;
 };
 const topology = [
   ['ProductOwner', 'PO', 'Product Owner', 'Asks you what to build and coordinates'],
@@ -128,6 +132,7 @@ export function HubSpokeVisualization({ station }: { station?: (role: string) =>
         key={role}
         data-tone={detail.tone}
         data-active={!!detail.active}
+        data-state={detail.stateTone}
         aria-pressed={!!detail.pressed}
         onClick={detail.onSelect}
       >
@@ -153,7 +158,7 @@ export function HubSpokeVisualization({ station }: { station?: (role: string) =>
         <div className="hub-spoke-branches">
           <span className="hub-spoke-bar" />
           {topology.slice(1).map(([role]) => (
-            <span key={role} />
+            <span key={role} data-engaged={!!station?.(role).engaged} />
           ))}
         </div>
       </div>
