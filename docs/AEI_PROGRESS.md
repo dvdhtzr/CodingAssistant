@@ -1,7 +1,82 @@
 # CodingAssistant — AEI living progress tracker
 
 **Roadmap:** [AEI_ROADMAP.md](AEI_ROADMAP.md), v1.0, owner-approved direction, 2026-12-15.  
-**Status:** AEI-0 is closed. AEI-1 is next and has not started. Production execution remains disabled.
+**Status:** AEI-0 is closed. AEI-1 has started: package AEI-1.1 is built, AEI-1.2 is blocked on one owner
+decision. Production execution remains disabled.
+
+## AEI-1 — started on 2026-12-24
+
+**Marker:** not earned. `AEI1_BENCHMARK_BASELINE_PASS` needs every package, and only 1.1 exists.
+
+| Package | State |
+|---|---|
+| AEI-1.1 — manifest, scorer, evidence bindings, model-free controls | Built on 2026-12-24 |
+| AEI-1.2 — versioned fixtures and sealed expectations | **Blocked** on the language decision below |
+| AEI-1.3 — paired cohort plan and effort accounting | Not started |
+| AEI-1.4 — owner-host preflight and actual baseline trials | Not started; needs the owner's separate authorization |
+| AEI-1.5 — baseline report and preregistration | Not started |
+
+### What AEI-1.1 is
+
+Three records and one scorer, in `src/CodingAssistant.Domain/Benchmark`, with no inference, no network
+and no new runtime path:
+
+- `BenchmarkCohort` freezes which cases are in the cohort, their publicly stated criteria, the arms it
+  may be run in, the pinned model digest, the repeat count and the inference and elapsed ceilings. Its
+  `Digest()` covers every one of those, with canonical ordering, so the same cohort written in another
+  order is the same cohort and a cohort that says anything different is a different one.
+- `BenchmarkRun` is one trial: case, arm, repeat, order, model digest, artifact, project and the effort
+  it actually spent. An arm the cohort did not declare is refused, because a trial in an undeclared arm
+  can be paired with nothing.
+- `BenchmarkEvidence` is one trusted criterion result, bound to the case, the criterion, the cohort
+  digest and revision, the artifact, the project, the evaluator and its version, the verification tier
+  and an admitted job's receipt.
+- `BenchmarkScoring` is the only thing that may say pass. A mandatory criterion passes only on exactly
+  one current, applicable, qualified result that passed.
+
+### The arms, and the documentation variable
+
+The declared arms are the charter's A, B and C, plus the pair this milestone was asked for:
+`DocumentationGrounded` and `DocumentationSuppressed` — the same harness, the same model digest and the
+same budget, with the owner's approved documentation available or withheld. Because the arm is part of
+the run and the run is checked against the cohort, the variable is locked by construction: a trial
+cannot quietly be run in an arm the cohort never declared, and a pair cannot be assembled across arms
+that were not both frozen.
+
+### The controls that are in force
+
+Eighteen model-free controls pass, and each is a way the scorer could have been talked into a pass:
+
+- One good control passes, so the scorer is not merely refusing everything.
+- One failed mandatory criterion fails the trial, however well the rest went.
+- A protected criterion that did not pass fails the trial even when it was blocked rather than failed.
+- Evidence that is missing, duplicated, bound to another cohort revision or digest, to another artifact
+  or another project, from an unqualified evaluator, carrying a forged receipt, or offering source
+  review where the criterion requires behaviour: each blocks its criterion and none passes.
+- A timeout or a protocol error stays itself, with complete passing evidence present, and is not
+  recorded as a failure; a trial over a declared ceiling becomes a protocol error.
+- A cohort that is not well formed is refused rather than repaired, including a case with nothing
+  mandatory in it, which could never fail and so would measure nothing.
+- The answers are not in the manifest: a case carries the digest of its sealed expectations and nothing
+  that could leak one, proved by serializing everything an agent could be shown and looking for them.
+
+### The decision AEI-1.2 waits on
+
+The documentation corpus is Python. The benchmark cases are not. `static-web` is the only qualified
+runtime profile and covers HTML, CSS and JavaScript; `node-server` is unqualified; the C# profile is a
+narrow pinned pilot. The charter's cases J1, J2 and R1 to R3 are static-web applications and .NET
+fixtures. So documentation grounding, as it stands, cannot change the outcome of a single frozen case:
+the variable is locked, and on this cohort it is also inert.
+
+Three ways out, none of them taken without the owner:
+
+1. Pin a JavaScript documentation host, which `static-web` generation would actually use. A second host
+   needs a `docs/SECURITY.md` amendment and the owner's approval, as the first one did.
+2. Pin a C# host for the .NET fixtures, which ride on a profile that is a scoped pilot only.
+3. Keep Python and measure the retrieval layer rather than generated code: relevance, provenance,
+   version fencing and no leakage, which is the charter's own "Context" experiment.
+
+Until one is chosen, AEI-1.2 cannot freeze fixtures that the documentation arms would separate.
 
 ## AEI-0 — closed on 2026-12-23
 
@@ -48,7 +123,7 @@ owner says to start. Running models or generated code for the benchmark needs it
 | ID | Name | Status |
 |---|---|---|
 | AEI-0 | Baseline and architectural audit | CLOSED on 2026-12-23 — `AEI0_BASELINE_AND_MAPPING_PASS` for `9bccfa59` |
-| AEI-1 | Benchmark framework | PLANNED — next, not started |
+| AEI-1 | Benchmark framework | STARTED — 1.1 built 2026-12-24, 1.2 blocked on the language decision |
 | AEI-2 | Extensible Agent Skills | PLANNED |
 | AEI-3 | Intelligent context management | PLANNED |
 | AEI-4 | Governed commands, workflows and hooks | PLANNED |
