@@ -247,16 +247,16 @@ test('copy diagnostics writes identifiers and states, and no raw prompt or paylo
   });
 });
 
-test('the Overview map shows the Product Owner hub and five spokes, and no spoke-to-spoke edge', async () => {
+test('the Overview topology draws one hub, five spokes and no spoke-to-spoke edge', async () => {
   await withPage(async (page, url, writes) => {
     await page.goto(url('home'));
     const map = page.getByRole('region', { name: 'Command map' });
     await map.waitFor();
-    const topology = map.getByRole('region', { name: 'Hub and spoke coordination topology' });
-    await topology.locator('.hub-spoke-hub').waitFor();
-    assert.equal(await topology.locator('.hub-spoke-hub').count(), 1, 'exactly one hub');
-    assert.equal(await topology.locator('.hub-spoke-spoke').count(), 5, 'five spokes');
-    assert.match(await topology.locator('.hub-spoke-hub').innerText(), /Product Owner/);
+    const topology = map.getByRole('group', { name: 'Hub and spoke coordination topology' });
+    await topology.locator('.dx-node-hub').waitFor();
+    assert.equal(await topology.locator('.dx-node-hub').count(), 1, 'exactly one hub');
+    assert.equal(await topology.locator('.dx-node-spoke').count(), 5, 'five spokes');
+    assert.match(await topology.locator('.dx-node-hub').innerText(), /Product Owner/);
     for (const role of [
       'Solution Architect',
       'Technical Lead',
@@ -265,25 +265,43 @@ test('the Overview map shows the Product Owner hub and five spokes, and no spoke
       'QA Engineer',
     ])
       assert.equal(
-        await topology
-          .locator('.hub-spoke-spoke .hub-spoke-name > strong')
-          .getByText(role, {
-            exact: true,
-          })
-          .count(),
+        await topology.locator('.dx-node-spoke .dx-node-role').getByText(role, { exact: true }).count(),
         1,
         'spoke ' + role,
       );
-    // Every connector begins at the hub: the tree can express no spoke-to-spoke route.
-    assert.equal(await topology.locator('.hub-spoke-connector').count(), 1);
-    assert.equal(
-      await topology.locator('.hub-spoke-spoke .hub-spoke-connector').count(),
-      0,
-      'a spoke must not carry its own connector',
-    );
+    // Every edge group is named for one spoke, and each of its two paths starts or ends
+    // at the hub anchor. No path joins two spokes, because none can be drawn between them.
+    const edges = topology.locator('.dx-edges > g');
+    assert.equal(await edges.count(), 5, 'one edge group per spoke');
+    const hubX = await topology.locator('.dx-edges > g .dx-edge-out').first().evaluate((el) => {
+      const d = el.getAttribute('d');
+      return Number(d.slice(2, d.indexOf(' ', 2)));
+    });
+    for (const d of await topology.locator('.dx-edge').evaluateAll((els) =>
+      els.map((el) => el.getAttribute('d')),
+    )) {
+      const points = d.match(/-?\d+(?:\.\d+)?/g).map(Number);
+      const xs = points.filter((_, i) => i % 2 === 0);
+      // 350 and 650 are the hub's own anchors; one end of every edge is one of them.
+      assert.ok(
+        xs[0] === hubX || xs[xs.length - 1] === hubX || xs[0] === 1000 - hubX || xs[xs.length - 1] === 1000 - hubX,
+        'an edge must touch the hub: ' + d,
+      );
+    }
+    // Each spoke gets an outbound assignment edge and a return edge to the hub.
+    assert.equal(await topology.locator('.dx-edge-out').count(), 5);
+    assert.equal(await topology.locator('.dx-edge-back').count(), 5);
     // With no lease and no assignment in the fixture, nothing is highlighted as engaged.
     assert.equal(await topology.locator('[data-engaged="true"]').count(), 0, 'quiet stays quiet');
-    await map.getByText('Nothing is running', { exact: true }).waitFor();
+    assert.equal(await topology.locator('[data-live="true"]').count(), 0, 'no edge is lit');
+    await map.getByText('No active coordination', { exact: true }).waitFor();
+    await map.getByText(/No assignment is recorded for any role right now/).waitFor();
+    // Selecting a node sets the shell's selection, which the inspector then describes.
+    await topology.locator('.dx-node-hub').click();
+    await page
+      .getByRole('region', { name: 'Diagnostic console' })
+      .getByText('Role \u00b7 Product Owner')
+      .waitFor();
     assert.deepEqual(writes, [], 'the map dispatched work');
   });
 });

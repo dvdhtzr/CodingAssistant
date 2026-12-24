@@ -40,7 +40,7 @@ import { WorkstationShell } from './WorkstationShell';
 import { ConsoleScope, DiagnosticConsole, usePublishConsoleJourney } from './DiagnosticConsole';
 import { StreamScope } from './consoleStream';
 import { SessionLog } from './SessionLog';
-import { OverviewMap } from './OverviewMap';
+import { TopologyCanvas } from './TopologyCanvas';
 import { collaborationLanding } from './collaborationPresentation';
 import { Engineering } from './Engineering';
 import { Quality } from './Quality';
@@ -824,11 +824,13 @@ function ProjectWorkroom({
       )}
       {destination === 'home' && (
         <section className="overview" aria-label="Project overview">
+          {/* The topology leads the Overview workspace: it is what this route is for.
+              The objective stays underneath it, where it is still one glance away. */}
+          <TopologyCanvas activity={activity} journey={shownJourney} />
           <div className="overview-lead">
             <h2>What you asked for</h2>
             <p className="objective">{project.objective}</p>
           </div>
-          <OverviewMap activity={activity} journey={shownJourney} />
         </section>
       )}
       {!available(destination, features) && (
