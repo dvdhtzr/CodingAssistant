@@ -83,7 +83,7 @@ export function Coordination() {
   );
 }
 
-function AuthorizationWorkspace({ project }: { project: string }) {
+export function AuthorizationWorkspace({ project }: { project: string }) {
   const [session, setSession] = useState<Session | null>(null);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [delivery, setDelivery] = useState<Delivery | null>(null);

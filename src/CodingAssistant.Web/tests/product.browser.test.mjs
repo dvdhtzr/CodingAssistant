@@ -1669,10 +1669,14 @@ test(
       assert.equal(await resources.getAttribute('aria-expanded'), 'false');
       await resources.click();
       assert.equal(await resources.getAttribute('aria-expanded'), 'true');
-      assert.equal(
-        await page.getByRole('link', { name: /Workflow Explorer/ }).getAttribute('href'),
-        '/observatory?project=' + A + '&view=workflow',
+      // The Observatory is a destination in this shell now, not a second bundle in a new
+      // tab. Opening it keeps the navigation rail and the diagnostic console in place.
+      await page.getByRole('button', { name: 'Inference Observatory', exact: true }).click();
+      await page.waitForFunction(
+        () => location.hash.endsWith('view=observatory') && !!document.querySelector('.obs-pane'),
       );
+      await page.getByRole('navigation', { name: 'Project workspace' }).waitFor();
+      await page.getByRole('region', { name: 'Diagnostic console' }).waitFor();
       assert.deepEqual(writes, []);
     });
   },

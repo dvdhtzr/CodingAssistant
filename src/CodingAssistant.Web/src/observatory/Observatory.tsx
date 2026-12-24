@@ -121,7 +121,7 @@ export function Observatory() {
   );
 }
 
-function ProjectWorkspace({ projectId }: { projectId: string }) {
+export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const live = useObservations(projectId);
   const [frozen, setFrozen] = useState<ObservationSnapshot | null>(null);
   const [filters, setFilters] = useState(defaults);

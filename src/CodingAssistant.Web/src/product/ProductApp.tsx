@@ -4,6 +4,7 @@ import { ProductClient } from './client';
 import { useProductActivity, type ActivityState } from './activity';
 import {
   navigationHash,
+  observeDestinations,
   primaryDestinations,
   readNavigation,
   resourceDestinations,
@@ -42,6 +43,7 @@ import { collaborationLanding } from './collaborationPresentation';
 import { Engineering } from './Engineering';
 import { Quality } from './Quality';
 import { EmbeddedCapability } from './EmbeddedCapability';
+import { ObservatoryPane } from './ObservatoryPane';
 import { OpenGitHubProject } from './OpenGitHubProject';
 import { CodeGuide, useImports } from './CodeGuide';
 import { ObservationHistory } from './ObservationHistory';
@@ -63,6 +65,8 @@ const enabledDestinations = new Set<Destination>([
   'engineering',
   'quality',
   'activity',
+  'observatory',
+  'coordination',
   'knowledge',
   'mcp',
 ]);
@@ -70,7 +74,9 @@ function available(dest: Destination, features: Features) {
   return (
     enabledDestinations.has(dest) &&
     (dest !== 'knowledge' || features.knowledgeEnabled) &&
-    (dest !== 'mcp' || features.mcpFixtureEnabled)
+    (dest !== 'mcp' || features.mcpFixtureEnabled) &&
+    // The Observatory panes read the same gated Host readback as the standalone route.
+    (!['observatory', 'coordination'].includes(dest) || features.observatoryEnabled)
   );
 }
 
@@ -497,24 +503,20 @@ function Studio({
                     ))}
                     <h2>Observe</h2>
                     {features.observatoryEnabled ? (
-                      <>
-                        <a
-                          href={'/observatory' + (nav.projectId ? '?project=' + nav.projectId : '')}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                      observeDestinations.map((dest) => (
+                        <button
+                          key={dest.id}
+                          disabled={busy || !nav.projectId}
+                          aria-current={
+                            !creating && nav.destination === dest.id && nav.projectId
+                              ? 'page'
+                              : undefined
+                          }
+                          onClick={() => open(nav.projectId, dest.id)}
                         >
-                          Agent Observatory ↗
-                        </a>
-                        {nav.projectId && (
-                          <a
-                            href={'/observatory?project=' + nav.projectId + '&view=workflow'}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            Workflow Explorer ↗
-                          </a>
-                        )}
-                      </>
+                          {dest.name}
+                        </button>
+                      ))
                     ) : (
                       <p className="muted">Observatory not enabled</p>
                     )}
@@ -961,6 +963,9 @@ function ProjectWorkroom({
       )}
       {destination === 'mcp' && features.mcpFixtureEnabled && (
         <EmbeddedCapability kind="mcp" onBusy={onBusy} />
+      )}
+      {['observatory', 'coordination'].includes(destination) && features.observatoryEnabled && (
+        <ObservatoryPane kind={destination === 'coordination' ? 'coordination' : 'observatory'} />
       )}
       {(visited.has('quality') || destination === 'quality') && (
         <div data-page="quality" hidden={destination !== 'quality'}>
