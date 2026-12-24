@@ -101,7 +101,10 @@ test('every route renders the same four regions, and none of them moves', async 
         session.boundingBox(),
       ]);
       assert.ok(railBox.x < mainBox.x, view + ': rail is left of the centre');
-      assert.ok(mainBox.x + mainBox.width <= consoleBox.x + 1, view + ': inspector is on the right');
+      assert.ok(
+        mainBox.x + mainBox.width <= consoleBox.x + 1,
+        view + ': inspector is on the right',
+      );
       assert.ok(
         sessionBox.y >= mainBox.y + mainBox.height - 1,
         view + ': the session log sits below the centre pane',
@@ -192,10 +195,7 @@ test('the session log shows real events and can be paused and frozen, and the in
     await log.getByRole('button', { name: /Task started/ }).waitFor();
     // Pause holds the display; the readback behind it keeps running.
     await session.getByRole('button', { name: 'Pause the event stream' }).click();
-    assert.equal(
-      await session.getByRole('button', { name: 'Resume the event stream' }).count(),
-      1,
-    );
+    assert.equal(await session.getByRole('button', { name: 'Resume the event stream' }).count(), 1);
     await session.getByRole('button', { name: 'Resume the event stream' }).click();
     // Freeze takes a snapshot and says so.
     await session.getByRole('button', { name: 'Freeze a snapshot' }).click();
@@ -265,7 +265,10 @@ test('the Overview topology draws one hub, five spokes and no spoke-to-spoke edg
       'QA Engineer',
     ])
       assert.equal(
-        await topology.locator('.dx-node-spoke .dx-node-role').getByText(role, { exact: true }).count(),
+        await topology
+          .locator('.dx-node-spoke .dx-node-role')
+          .getByText(role, { exact: true })
+          .count(),
         1,
         'spoke ' + role,
       );
@@ -273,18 +276,24 @@ test('the Overview topology draws one hub, five spokes and no spoke-to-spoke edg
     // at the hub anchor. No path joins two spokes, because none can be drawn between them.
     const edges = topology.locator('.dx-edges > g');
     assert.equal(await edges.count(), 5, 'one edge group per spoke');
-    const hubX = await topology.locator('.dx-edges > g .dx-edge-out').first().evaluate((el) => {
-      const d = el.getAttribute('d');
-      return Number(d.slice(2, d.indexOf(' ', 2)));
-    });
-    for (const d of await topology.locator('.dx-edge').evaluateAll((els) =>
-      els.map((el) => el.getAttribute('d')),
-    )) {
+    const hubX = await topology
+      .locator('.dx-edges > g .dx-edge-out')
+      .first()
+      .evaluate((el) => {
+        const d = el.getAttribute('d');
+        return Number(d.slice(2, d.indexOf(' ', 2)));
+      });
+    for (const d of await topology
+      .locator('.dx-edge')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('d')))) {
       const points = d.match(/-?\d+(?:\.\d+)?/g).map(Number);
       const xs = points.filter((_, i) => i % 2 === 0);
       // 350 and 650 are the hub's own anchors; one end of every edge is one of them.
       assert.ok(
-        xs[0] === hubX || xs[xs.length - 1] === hubX || xs[0] === 1000 - hubX || xs[xs.length - 1] === 1000 - hubX,
+        xs[0] === hubX ||
+          xs[xs.length - 1] === hubX ||
+          xs[0] === 1000 - hubX ||
+          xs[xs.length - 1] === 1000 - hubX,
         'an edge must touch the hub: ' + d,
       );
     }

@@ -469,4 +469,94 @@
       max-height: 55vh;
     }
   }
+
+  /* --- Inference round readback ---------------------------------------
+     Compact rows, each one marked with how well the fact is known. The mark
+     repeats the status, so the label never rests on colour alone. */
+  & .round-readback {
+    border: 1px solid #415066;
+    border-radius: 4px;
+    padding: 8px;
+    margin: 8px 0 12px;
+    background: #141c26;
+  }
+  & .round-seq {
+    font-variant-numeric: tabular-nums;
+    color: #a9b8ca;
+  }
+  & .round-section {
+    margin-top: 8px;
+    border-top: 1px solid #304052;
+    padding-top: 6px;
+  }
+  & .round-section h4 {
+    margin: 0 0 4px;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #a9b8ca;
+  }
+  & .round-section dl {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+  }
+  & .round-section dl div {
+    display: grid;
+    grid-template-columns: minmax(130px, 1fr) minmax(0, 2fr);
+    gap: 4px 10px;
+    align-items: baseline;
+    padding: 3px 0;
+    border-bottom: 1px solid #253040;
+  }
+  & .round-section dt {
+    font-size: 12px;
+    color: #c6d3e2;
+  }
+  & .round-section dd {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+  }
+  & .round-value {
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  & .round-status {
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+    border: 1px solid #415066;
+    border-radius: 2px;
+    padding: 0 4px;
+    white-space: nowrap;
+    color: #a9b8ca;
+  }
+  & .round-mark {
+    margin-right: 3px;
+  }
+  & .round-status[data-status='OBSERVED'] {
+    color: #89e7bb;
+    border-color: #2f6b4f;
+  }
+  & .round-status[data-status='DERIVED'] {
+    color: #8bc7ff;
+    border-color: #335a80;
+  }
+  & .round-status[data-status='ESTIMATED'],
+  & .round-status[data-status='REQUIRES VERIFICATION'] {
+    color: #f1cd8b;
+    border-color: #7a6135;
+  }
+  & .round-note {
+    flex-basis: 100%;
+    color: #9facc0;
+    font-size: 11px;
+  }
+  @media (max-width: 900px) {
+    & .round-section dl div {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
 }

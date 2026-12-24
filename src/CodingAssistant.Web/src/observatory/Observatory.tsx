@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { InferenceRoundPanel } from './InferenceRoundPanel';
 import { ApiError, getJson, projectPath } from '../shared/api';
 import {
   eventRun,
@@ -1032,6 +1033,11 @@ function EventDetail({
   return (
     <div className="details">
       <h3>{event.label}</h3>
+      {/* The labelled summary of the round comes first; the full operational record
+          below it is unchanged and remains the detail behind these lines. */}
+      {(provider || context || trace) && (
+        <InferenceRoundPanel event={event} provider={provider} context={context} lease={lease} />
+      )}
       <dl>
         {fields.map(([key, value]) => (
           <div key={key}>
