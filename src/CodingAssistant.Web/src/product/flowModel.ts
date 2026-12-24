@@ -24,7 +24,8 @@ export type FlowKind =
   | 'evidence'
   | 'assignment'
   | 'message'
-  | 'event';
+  | 'event'
+  | 'job';
 
 /** One line of saved fact about a selected object.
  *

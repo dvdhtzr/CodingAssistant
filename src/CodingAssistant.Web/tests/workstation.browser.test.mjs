@@ -372,6 +372,8 @@ test('a page canvas draws the saved run and selecting a node fills the inspector
 test('every page canvas edge is anchored, and the team canvas joins no two roles', async () => {
   await withPage(async (page, url) => {
     for (const [view, label] of [
+      ['conversation', 'Requirements and plan flow'],
+      ['planning', 'Requirements and plan flow'],
       ['engineering', 'Engineering flow'],
       ['quality', 'Review and repair flow'],
       ['team', 'Delegation flow'],
@@ -386,7 +388,7 @@ test('every page canvas edge is anchored, and the team canvas joins no two roles
       if (!nodes) {
         assert.match(
           await canvas.innerText(),
-          /No .+ (is|are) saved|Nothing recorded|No coordination|No saved events/,
+          /No .+ (is|are) saved|Nothing recorded|No coordination|No saved events|No requirements/,
         );
         continue;
       }

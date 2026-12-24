@@ -1,3 +1,4 @@
+import { OwnerFlowPanel } from './OwnerFlowPanel.tsx';
 import { TeamFlowPanel } from './TeamFlowPanel.tsx';
 import { HistoryFlowPanel } from './HistoryFlowPanel.tsx';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -917,6 +918,7 @@ function ProjectWorkroom({
           </nav>
         </div>
       )}
+      {['conversation', 'planning'].includes(destination) && <OwnerFlowPanel />}
       {(visited.has('conversation') || destination === 'conversation') && (
         <div hidden={destination !== 'conversation'}>
           <Conversation

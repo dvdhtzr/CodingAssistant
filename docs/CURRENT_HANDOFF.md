@@ -27,6 +27,10 @@ This page says where the project stands. Keep it to one page: replace what is ou
   found; the hub, the assignments in force and the roles holding them; the newest saved events by who recorded
   them. Selecting a node fills the inspector. A page with nothing saved says so rather than drawing a frame, and
   the existing controls are unchanged below the canvas.
+- The Product Owner page draws the same canvas over its two views: the requirements, the choices made against
+  them, the plan they produced, and the engineering waiting on an approved one. Knowledge draws what a retrieval
+  actually selected, with the similarity and offsets the host measured. Capabilities draws each approved grant
+  under the role it was approved for, with any invocation recorded against it.
 - A selected inference round reports how well each fact is known: OBSERVED, DERIVED, ESTIMATED, UNAVAILABLE, NOT
   APPLICABLE or REQUIRES VERIFICATION. Token counts come from the provider and are exact. Temperature, the context
   window, quantization, distillation, attention weights, model confidence and queue wait are marked unavailable

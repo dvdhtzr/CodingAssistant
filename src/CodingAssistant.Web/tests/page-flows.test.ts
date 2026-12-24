@@ -450,3 +450,226 @@ test('a repair cycle reports its bindings, grant and both source hashes', () => 
   ])
     assert.ok(labels.includes(expected), 'a repair cycle should report ' + expected);
 });
+
+import {
+  capabilityFlow,
+  knowledgeFlow,
+  ownerFlow,
+  type CapabilityGrant,
+  type KnowledgeSearch,
+  type OwnerDecision,
+  type OwnerPlan,
+  type OwnerSpecification,
+} from '../src/product/pageFlows.ts';
+
+const spec = (over: Partial<OwnerSpecification> = {}): OwnerSpecification => ({
+  version: 2,
+  status: 'Approved',
+  sha256: hash('a'),
+  model: 'fixture:7b',
+  approvedUtc: '2026-12-24T09:00:00Z',
+  createdUtc: '2026-12-24T08:00:00Z',
+  ...over,
+});
+const decision = (over: Partial<OwnerDecision> = {}): OwnerDecision => ({
+  topic: 'storage',
+  status: 'Proposed',
+  effectiveStatus: 'Waiting for your choice',
+  revision: 1,
+  selectedOptionId: null,
+  recommendedOptionId: 'sqlite',
+  options: [{}, {}],
+  proposalSha256: hash('b'),
+  specificationVersion: 2,
+  specificationSha256: hash('a'),
+  specificationCurrent: true,
+  proposedUtc: '2026-12-24T09:10:00Z',
+  reviewedUtc: null,
+  ...over,
+});
+const ownerPlan = (over: Partial<OwnerPlan> = {}): OwnerPlan => ({
+  revision: 1,
+  status: 'Approved',
+  effectiveStatus: 'Approved',
+  current: true,
+  model: 'fixture:7b',
+  planSha256: hash('c'),
+  architectureSha256: hash('d'),
+  specificationVersion: 2,
+  specificationSha256: hash('a'),
+  approvedUtc: '2026-12-24T09:30:00Z',
+  createdUtc: '2026-12-24T09:20:00Z',
+  ...over,
+});
+
+test('the owner flow runs requirements to choices to plan to engineering', () => {
+  const flow = ownerFlow(spec(), [decision()], ownerPlan(), true);
+  assert.ok(flowConsistent(flow));
+  assert.equal(node(flow, 'spec').state, 'COMPLETE');
+  assert.equal(node(flow, 'decision:storage').state, 'WAITING');
+  assert.equal(node(flow, 'plan').state, 'COMPLETE');
+  // An approved plan is what lets engineering start, and the canvas says only that.
+  assert.equal(node(flow, 'next:engineering').state, 'WAITING');
+  assert.match(node(flow, 'next:engineering').detail ?? '', /May be started/);
+});
+
+test('a decision made against older requirements is drawn as blocked, not done', () => {
+  const stale = decision({ specificationCurrent: false, selectedOptionId: null });
+  const flow = ownerFlow(spec(), [stale], null, true);
+  assert.equal(node(flow, 'decision:storage').state, 'BLOCKED');
+  const facts = node(flow, 'decision:storage').facts ?? [];
+  assert.ok(
+    facts.some((f) => f.label === 'Still matches the requirements' && f.value === 'No'),
+    'the canvas should say the requirements moved on',
+  );
+});
+
+test('an unapproved plan does not let engineering start', () => {
+  const flow = ownerFlow(spec(), [], ownerPlan({ approvedUtc: null, status: 'Draft' }), true);
+  assert.equal(node(flow, 'next:engineering').state, 'NOT STARTED');
+  assert.equal(
+    flow.edges.some((e) => e.to === 'next:engineering' && e.live),
+    false,
+  );
+});
+
+test('no requirements or rationale text reaches the owner canvas', () => {
+  const flow = ownerFlow(
+    { ...spec(), status: canary } as OwnerSpecification,
+    [decision({ topic: 'storage', recommendedOptionId: 'sqlite' })],
+    ownerPlan(),
+    true,
+  );
+  // The status is a saved state word and is carried; prose fields are not read at all,
+  // so an option's wording and a decision's rationale cannot appear here.
+  assert.equal(JSON.stringify(flow).includes('rationale'), false);
+  const labels = (node(flow, 'decision:storage').facts ?? []).map((f) => f.label);
+  assert.equal(labels.includes('Rationale'), false);
+  assert.ok(labels.includes('Options offered'), 'the count of options is carried');
+});
+
+const search = (over: Partial<KnowledgeSearch> = {}): KnowledgeSearch => ({
+  querySha256: hash('e'),
+  model: 'embed:fixture',
+  modelDigest: 'sha256:abc',
+  queryLeaseId: '9'.repeat(32),
+  citations: [
+    {
+      title: 'Styling rules',
+      sourceId: '1'.repeat(32),
+      version: 3,
+      similarity: 0.8137219,
+      offset: 420,
+      sourceSha256: hash('f'),
+      indexSha256: hash('g'),
+      textSha256: hash('h'),
+      approvalSha256: hash('i'),
+    },
+  ],
+  ...over,
+});
+
+test('a retrieval reports the similarity the host measured, not a rounded impression', () => {
+  const flow = knowledgeFlow(search(), true);
+  assert.ok(flowConsistent(flow));
+  const facts = node(flow, 'citation:0').facts ?? [];
+  assert.deepEqual(
+    facts.find((f) => f.label === 'Similarity'),
+    { label: 'Similarity', value: '0.813722' },
+  );
+  assert.ok(facts.some((f) => f.label === 'Offset in source' && f.value === '420'));
+  const query = node(flow, 'query').facts ?? [];
+  assert.ok(query.some((f) => f.label === 'Embedding model' && f.value === 'embed:fixture'));
+  assert.ok(query.some((f) => f.label === 'Query lease id'));
+});
+
+test('a retrieval that selected nothing says so and draws no passages', () => {
+  const flow = knowledgeFlow(search({ citations: [] }), true);
+  assert.deepEqual(
+    flow.columns.map((c) => c.id),
+    ['query'],
+  );
+  assert.deepEqual(flow.edges, []);
+  assert.match(knowledgeFlow(null, true).empty ?? '', /No retrieval has been run/);
+});
+
+const grant = (over: Partial<CapabilityGrant> = {}): CapabilityGrant => ({
+  grantId: '2'.repeat(32),
+  endpoint: 'fixture://tools',
+  role: 'SoftwareEngineer',
+  purpose: 'Look up a unit conversion',
+  model: 'fixture:7b',
+  modelDigest: 'sha256:abc',
+  approvalSha256: hash('a'),
+  schemaSha256: hash('b'),
+  tool: 'convert',
+  state: 'Approved',
+  revokedUtc: null,
+  invocationId: null,
+  invocationSha256: null,
+  selectionLeaseId: null,
+  selectionSha256: null,
+  argumentSha256: null,
+  resultSha256: null,
+  continuationLeaseId: null,
+  continuationSha256: null,
+  ...over,
+});
+
+test('a capability grant hangs off the role it was approved for', () => {
+  const flow = capabilityFlow([grant()], true);
+  assert.ok(flowConsistent(flow));
+  assert.equal(node(flow, 'cap-role:SoftwareEngineer').title, 'Software Engineer');
+  assert.equal(node(flow, 'grant:' + '2'.repeat(32)).state, 'COMPLETE');
+  assert.deepEqual(
+    flow.edges.map((e) => e.from + '>' + e.to),
+    ['cap-role:SoftwareEngineer>grant:' + '2'.repeat(32)],
+  );
+  // Nothing has been invoked, so there is no invocation column to look at.
+  assert.equal(
+    flow.columns.some((c) => c.id === 'calls'),
+    false,
+  );
+});
+
+test('a revoked grant is drawn as blocked and its edge is not lit', () => {
+  const flow = capabilityFlow([grant({ revokedUtc: '2026-12-24T12:00:00Z' })], true);
+  assert.equal(node(flow, 'grant:' + '2'.repeat(32)).state, 'BLOCKED');
+  assert.equal(
+    flow.edges.every((e) => !e.live),
+    true,
+  );
+});
+
+test('an invocation carries its hashes and leases, never an argument or a result', () => {
+  const flow = capabilityFlow(
+    [
+      grant({
+        invocationId: '3'.repeat(32),
+        invocationSha256: hash('c'),
+        argumentSha256: hash('d'),
+        resultSha256: hash('e'),
+        selectionLeaseId: '4'.repeat(32),
+        continuationLeaseId: '5'.repeat(32),
+      }),
+    ],
+    true,
+  );
+  const facts = node(flow, 'call:' + '3'.repeat(32)).facts ?? [];
+  for (const label of ['Argument sha256', 'Result sha256', 'Selection lease id'])
+    assert.ok(
+      facts.some((f) => f.label === label),
+      'an invocation should report ' + label,
+    );
+  // Only hashes and identifiers: every value is one or the other.
+  for (const fact of facts)
+    assert.match(fact.value, /^[a-f0-9]{32,64}$/, fact.label + ' is not an identifier');
+});
+
+test('the three remaining pages all report an unreadable readback rather than drawing', () => {
+  assert.match(ownerFlow(spec(), [], null, false).empty ?? '', /Readback unavailable/);
+  assert.match(knowledgeFlow(search(), false).empty ?? '', /Readback unavailable/);
+  assert.match(capabilityFlow([grant()], false).empty ?? '', /Readback unavailable/);
+  assert.match(capabilityFlow([], true).empty ?? '', /No capability has been approved/);
+  assert.match(ownerFlow(null, [], null, true).empty ?? '', /No requirements are saved/);
+});

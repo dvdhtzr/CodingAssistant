@@ -521,3 +521,352 @@ export function historyFlow(events: readonly Activity[], readable: boolean, limi
   }
   return { columns, edges, empty: null };
 }
+
+/* The readback each of the remaining pages passes in. They are written out here, rather
+ * than imported from the pages, so this module names exactly the fields it reads: adding
+ * a field to a page's own view cannot quietly widen what the canvas carries. */
+export interface OwnerSpecification {
+  version: number;
+  status: string;
+  sha256: string;
+  model: string;
+  approvedUtc: string | null;
+  createdUtc: string;
+}
+export interface OwnerDecision {
+  topic: string;
+  status: string;
+  effectiveStatus: string;
+  revision: number;
+  selectedOptionId: string | null;
+  recommendedOptionId: string;
+  options: readonly unknown[];
+  proposalSha256: string;
+  specificationVersion: number;
+  specificationSha256: string;
+  specificationCurrent: boolean;
+  proposedUtc: string;
+  reviewedUtc: string | null;
+}
+export interface OwnerPlan {
+  revision: number;
+  status: string;
+  effectiveStatus: string;
+  current: boolean;
+  model: string;
+  planSha256: string;
+  architectureSha256: string;
+  specificationVersion: number;
+  specificationSha256: string;
+  approvedUtc: string | null;
+  createdUtc: string;
+}
+export interface KnowledgeSearch {
+  querySha256: string;
+  model: string;
+  modelDigest: string;
+  queryLeaseId: string;
+  citations: readonly {
+    title: string;
+    sourceId: string;
+    version: number;
+    similarity: number;
+    offset: number;
+    sourceSha256: string;
+    indexSha256: string;
+    textSha256: string;
+    approvalSha256: string;
+  }[];
+}
+export interface CapabilityGrant {
+  grantId: string;
+  endpoint: string;
+  role: string;
+  purpose: string;
+  model: string;
+  modelDigest: string;
+  approvalSha256: string;
+  schemaSha256: string;
+  tool: string;
+  state: string;
+  revokedUtc: string | null;
+  invocationId: string | null;
+  invocationSha256: string | null;
+  selectionLeaseId: string | null;
+  selectionSha256: string | null;
+  argumentSha256: string | null;
+  resultSha256: string | null;
+  continuationLeaseId: string | null;
+  continuationSha256: string | null;
+}
+
+/** Product Owner: the requirements, the choices made against them, the plan they
+ * produced, and the engineering that is waiting on it.
+ *
+ * What the host wrote in prose — the requirements text, a decision's rationale, an
+ * option's wording, the plan's outline — stays on the page. The canvas carries the
+ * versions, hashes, statuses and approvals that say which of those things is current. */
+export function ownerFlow(
+  spec: OwnerSpecification | null,
+  decisions: readonly OwnerDecision[],
+  plan: OwnerPlan | null,
+  readable: boolean,
+): Flow {
+  if (!readable)
+    return emptyFlow(
+      'Readback unavailable. No saved requirements could be read, so nothing is drawn.',
+    );
+  if (!spec) return emptyFlow('No requirements are saved for this project yet.');
+
+  const approved = (at: string | null | undefined) => !!at;
+  const specNode: FlowNode = {
+    id: 'spec',
+    title: 'Requirements',
+    kind: 'artifact',
+    state: approved(spec.approvedUtc) ? 'COMPLETE' : 'WAITING',
+    detail: approved(spec.approvedUtc) ? 'Approved by you' : 'Waiting for your approval',
+    meta: 'v' + spec.version,
+    facts: facts(
+      ['Version', spec.version],
+      ['Status', spec.status],
+      ['Specification sha256', spec.sha256],
+      ['Model', spec.model],
+      ['Approved', spec.approvedUtc],
+      ['Created', spec.createdUtc],
+    ),
+  };
+
+  const decisionNodes: FlowNode[] = decisions.slice(0, 6).map((decision) => ({
+    id: 'decision:' + decision.topic,
+    title: clip(decision.topic, 30),
+    kind: 'decision',
+    state: decision.selectedOptionId
+      ? 'COMPLETE'
+      : decision.specificationCurrent
+        ? 'WAITING'
+        : 'BLOCKED',
+    detail: decision.selectedOptionId ? 'You chose an option' : decision.effectiveStatus,
+    meta: 'rev ' + decision.revision,
+    facts: facts(
+      ['Topic', decision.topic],
+      ['Status', decision.status],
+      ['Effective status', decision.effectiveStatus],
+      ['Revision', decision.revision],
+      // Which option, not what the option or its rationale said.
+      ['Option you chose', decision.selectedOptionId],
+      ['Option recommended', decision.recommendedOptionId],
+      ['Options offered', decision.options.length],
+      ['Proposal sha256', decision.proposalSha256],
+      ['Specification version', decision.specificationVersion],
+      ['Specification sha256', decision.specificationSha256],
+      ['Still matches the requirements', decision.specificationCurrent ? 'Yes' : 'No'],
+      ['Proposed', decision.proposedUtc],
+      ['Reviewed', decision.reviewedUtc],
+    ),
+  }));
+
+  const edges: FlowEdge[] = [];
+  for (const node of decisionNodes) edges.push({ from: 'spec', to: node.id, live: false });
+
+  const columns: FlowColumn[] = [
+    { id: 'requirements', title: 'Requirements', nodes: [specNode] },
+    { id: 'choices', title: 'Choices', nodes: decisionNodes },
+  ];
+
+  if (plan) {
+    const planNode: FlowNode = {
+      id: 'plan',
+      title: 'Implementation plan',
+      kind: 'artifact',
+      state: approved(plan.approvedUtc) ? 'COMPLETE' : plan.current ? 'WAITING' : 'BLOCKED',
+      detail: approved(plan.approvedUtc)
+        ? 'Approved by you'
+        : plan.current
+          ? plan.effectiveStatus
+          : 'Not current for these requirements',
+      meta: 'rev ' + plan.revision,
+      facts: facts(
+        ['Revision', plan.revision],
+        ['Status', plan.status],
+        ['Effective status', plan.effectiveStatus],
+        ['Current', plan.current ? 'Yes' : 'No'],
+        ['Model', plan.model],
+        ['Plan sha256', plan.planSha256],
+        ['Architecture sha256', plan.architectureSha256],
+        ['Specification version', plan.specificationVersion],
+        ['Specification sha256', plan.specificationSha256],
+        ['Approved', plan.approvedUtc],
+        ['Created', plan.createdUtc],
+      ),
+    };
+    columns.push({ id: 'plan', title: 'Plan', nodes: [planNode] });
+    for (const node of decisionNodes) edges.push({ from: node.id, to: 'plan', live: false });
+    if (!decisionNodes.length) edges.push({ from: 'spec', to: 'plan', live: false });
+    columns.push({
+      id: 'next',
+      title: 'Hands over to',
+      nodes: [
+        {
+          id: 'next:engineering',
+          title: 'Engineering',
+          kind: 'run',
+          state: approved(plan.approvedUtc) ? 'WAITING' : 'NOT STARTED',
+          detail: approved(plan.approvedUtc)
+            ? 'May be started from the Engineering page'
+            : 'Waiting for an approved plan',
+        },
+      ],
+    });
+    edges.push({ from: 'plan', to: 'next:engineering', live: approved(plan.approvedUtc) });
+  }
+  return { columns, edges, empty: null };
+}
+
+/** Knowledge: what a retrieval actually did.
+ *
+ * Similarity, offsets and hashes are the host's own record of the search. The retrieved
+ * text itself is not: it stays in the citation list on the page, where the owner reads
+ * it and can see the source it came from. */
+export function knowledgeFlow(search: KnowledgeSearch | null, readable: boolean): Flow {
+  if (!readable)
+    return emptyFlow(
+      'Readback unavailable. No saved retrieval could be read, so nothing is drawn.',
+    );
+  if (!search)
+    return emptyFlow('No retrieval has been run in this session. Search to see what it selected.');
+
+  const query: FlowNode = {
+    id: 'query',
+    title: 'Query',
+    kind: 'event',
+    state: 'COMPLETE',
+    detail: 'Embedded by a local model',
+    meta: short(search.querySha256),
+    facts: facts(
+      ['Query sha256', search.querySha256],
+      ['Embedding model', search.model],
+      ['Model digest', search.modelDigest],
+      ['Query lease id', search.queryLeaseId],
+      ['Citations returned', search.citations.length],
+    ),
+  };
+  const citations: FlowNode[] = search.citations.slice(0, 8).map((citation, index) => ({
+    id: 'citation:' + index,
+    title: clip(citation.title, 30),
+    kind: 'evidence',
+    state: 'COMPLETE',
+    // A similarity the host measured, reported as the number it is.
+    detail: 'similarity ' + citation.similarity.toFixed(4),
+    meta: short(citation.sourceSha256),
+    facts: facts(
+      ['Source title', citation.title],
+      ['Source id', citation.sourceId],
+      ['Version', citation.version],
+      ['Similarity', citation.similarity.toFixed(6)],
+      ['Offset in source', citation.offset],
+      ['Source sha256', citation.sourceSha256],
+      ['Index sha256', citation.indexSha256],
+      ['Passage sha256', citation.textSha256],
+      ['Approval sha256', citation.approvalSha256],
+    ),
+  }));
+  if (!citations.length)
+    return {
+      columns: [{ id: 'query', title: 'Retrieval', nodes: [query] }],
+      edges: [],
+      empty: null,
+    };
+  return {
+    columns: [
+      { id: 'query', title: 'Retrieval', nodes: [query] },
+      { id: 'citations', title: 'Selected passages', nodes: citations },
+    ],
+    edges: citations.map((node) => ({ from: 'query', to: node.id, live: false })),
+    empty: null,
+  };
+}
+
+/** Capabilities: each saved grant, and how far it has been taken.
+ *
+ * A grant is the owner's approval of one tool for one role. The canvas shows the
+ * approval, the schema it was approved against and the leases and hashes of anything
+ * invoked under it. No argument or result content is carried, only its hash. */
+export function capabilityFlow(grants: readonly CapabilityGrant[], readable: boolean): Flow {
+  if (!readable)
+    return emptyFlow('Readback unavailable. No saved grants could be read, so nothing is drawn.');
+  if (!grants.length) return emptyFlow('No capability has been approved for this project yet.');
+
+  const roles = new Map<string, FlowNode>();
+  const grantNodes: FlowNode[] = [];
+  const invocations: FlowNode[] = [];
+  const edges: FlowEdge[] = [];
+
+  for (const grant of grants.slice(0, 8)) {
+    const revoked = !!grant.revokedUtc;
+    const node: FlowNode = {
+      id: 'grant:' + grant.grantId,
+      title: clip(grant.tool, 28),
+      kind: 'decision',
+      state: revoked ? 'BLOCKED' : grant.state === 'Approved' ? 'COMPLETE' : 'WAITING',
+      detail: revoked ? 'Revoked by you' : grant.state,
+      meta: grant.endpoint,
+      facts: facts(
+        ['Grant id', grant.grantId],
+        ['Tool', grant.tool],
+        ['Endpoint', grant.endpoint],
+        ['Role', grant.role],
+        ['Purpose', grant.purpose],
+        ['State', grant.state],
+        ['Revoked', grant.revokedUtc],
+        ['Model', grant.model],
+        ['Model digest', grant.modelDigest],
+        ['Approval sha256', grant.approvalSha256],
+        ['Schema sha256', grant.schemaSha256],
+      ),
+    };
+    grantNodes.push(node);
+
+    const roleId = 'cap-role:' + grant.role;
+    if (!roles.has(roleId))
+      roles.set(roleId, {
+        id: roleId,
+        title: roleDisplayNameOrRaw(grant.role),
+        kind: 'role',
+        state: 'WAITING',
+        detail: 'Approved to use a tool',
+        facts: facts(['Role', roleDisplayNameOrRaw(grant.role)], ['Recorded as', grant.role]),
+      });
+    edges.push({ from: roleId, to: node.id, live: !revoked });
+
+    if (!grant.invocationId) continue;
+    const call: FlowNode = {
+      id: 'call:' + grant.invocationId,
+      title: 'Invocation',
+      kind: 'job',
+      state: 'COMPLETE',
+      detail: 'Recorded against this grant',
+      meta: short(grant.resultSha256),
+      facts: facts(
+        ['Invocation id', grant.invocationId],
+        ['Invocation sha256', grant.invocationSha256],
+        ['Argument sha256', grant.argumentSha256],
+        ['Result sha256', grant.resultSha256],
+        ['Selection lease id', grant.selectionLeaseId],
+        ['Selection sha256', grant.selectionSha256],
+        ['Continuation lease id', grant.continuationLeaseId],
+        ['Continuation sha256', grant.continuationSha256],
+        ['Under grant', grant.grantId],
+      ),
+    };
+    invocations.push(call);
+    edges.push({ from: node.id, to: call.id, live: false });
+  }
+
+  const columns: FlowColumn[] = [
+    { id: 'roles', title: 'Role', nodes: [...roles.values()] },
+    { id: 'grants', title: 'Approved tool', nodes: grantNodes },
+  ];
+  if (invocations.length)
+    columns.push({ id: 'calls', title: 'Recorded invocation', nodes: invocations });
+  return { columns, edges, empty: null };
+}
