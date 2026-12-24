@@ -144,6 +144,31 @@ public sealed class BenchmarkCohortTests
     }
 
     [Fact]
+    public void The_figures_a_report_requires_are_ones_the_host_already_records()
+    {
+        var capture = File.ReadAllText(Path.Combine(Repository.Root, "src", "CodingAssistant.Application",
+            "Observatory", "QualifiedRoundContent.cs"));
+        var repair = File.ReadAllText(Path.Combine(Repository.Root, "src", "CodingAssistant.Application",
+            "Review", "RunReviewEvidence.cs"));
+
+        // The benchmark does not measure tokens or repairs itself: it carries what the host already
+        // writes. Tokens are the round capture's prompt and generated counts, read from the provider's
+        // own reply; repair attempts are the attempts ancestral to a run. If either record loses those
+        // fields, a report that claims the figure would be claiming something nothing records, so this
+        // fails here rather than there.
+        Assert.Contains("PromptEvalCount", capture, StringComparison.Ordinal);
+        Assert.Contains("EvalCount", capture, StringComparison.Ordinal);
+        Assert.Contains("RunRepairAttempt", repair, StringComparison.Ordinal);
+        Assert.Contains("IReadOnlyList<RunRepairAttempt> Attempts", repair, StringComparison.Ordinal);
+
+        // And the cohort declares a ceiling for each, so a trial that ran past one is a protocol error
+        // rather than an expensive result.
+        var cohort = Cohort();
+        Assert.True(cohort.TokenCeiling > 0);
+        Assert.True(cohort.RepairAttemptCeiling >= 0);
+    }
+
+    [Fact]
     public void The_reader_refuses_a_manifest_that_is_not_the_one_reviewed()
     {
         var json = Text("cohort.json");

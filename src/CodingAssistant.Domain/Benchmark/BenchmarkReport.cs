@@ -22,10 +22,12 @@ public enum BenchmarkEvidenceKind
 public sealed record BenchmarkFailureCategory(BenchmarkArm Arm, string Reason, int Criteria, int Trials);
 
 /// <summary>
-/// The middle of what an arm spent. Inference calls, not tokens: this harness counts calls, and a
-/// median labelled tokens would be a figure nobody measured.
+/// The middle of what an arm spent: seconds, inference calls, tokens and repair attempts. A median is
+/// absent rather than zero when a trial in the arm did not record that figure, and each says how many
+/// trials it was taken over.
 /// </summary>
-public sealed record BenchmarkMedians(BenchmarkArm Arm, int ElapsedSeconds, int InferenceCalls, int Trials);
+public sealed record BenchmarkMedians(BenchmarkArm Arm, int ElapsedSeconds, int InferenceCalls, int? Tokens,
+    int? RepairAttempts, int Trials);
 
 /// <summary>
 /// One baseline report: the paired readback, the failure categories beneath it, each arm's medians, and
@@ -36,8 +38,8 @@ public sealed record BenchmarkReport(string ReportId, BenchmarkEvidenceKind Kind
     IReadOnlyList<BenchmarkFailureCategory> Failures, IReadOnlyList<BenchmarkMedians> Medians,
     IReadOnlyList<string> UnavailableFigures)
 {
-    /// <summary>Tokens are not counted by this harness, and repair attempts are not a concept in it.</summary>
-    public static readonly IReadOnlyList<string> NotMeasured = ["tokens", "repair attempts"];
+    public const string Tokens = "tokens";
+    public const string RepairAttempts = "repair attempts";
 
     /// <summary>
     /// The report these trials produce. It recomputes every outcome through the trusted scorer rather
@@ -67,8 +69,9 @@ public sealed record BenchmarkReport(string ReportId, BenchmarkEvidenceKind Kind
                     row.ArtifactSha256 == pair.run.ArtifactSha256)])))
             .ToArray();
 
-        return new BenchmarkReport(reportId, kind, rollup, [.. Categories(cohort, scored)],
-            [.. Middles(cohort, plan, runs)], NotMeasured);
+        var medians = Middles(cohort, plan, runs).ToArray();
+        return new BenchmarkReport(reportId, kind, rollup, [.. Categories(cohort, scored)], medians,
+            [.. Unavailable(medians)]);
     }
 
     /// <summary>
@@ -132,7 +135,32 @@ public sealed record BenchmarkReport(string ReportId, BenchmarkEvidenceKind Kind
         let orders = plan.Trials.Where(trial => trial.Arm == arm).Select(trial => trial.Order).ToHashSet()
         let within = runs.Where(run => orders.Contains(run.Order) && run.Arm == arm).ToArray()
         select new BenchmarkMedians(arm, Middle([.. within.Select(run => run.ElapsedSeconds)]),
-            Middle([.. within.Select(run => run.InferenceCalls)]), within.Length);
+            Middle([.. within.Select(run => run.InferenceCalls)]),
+            Recorded(within, run => run.Effort.Tokens), Recorded(within, run => run.RepairAttempts),
+            within.Length);
+
+    /// <summary>
+    /// Which required figures this report cannot state. It is read from the trials, not declared: a
+    /// figure every trial recorded is measured, and one any trial left out is not.
+    /// </summary>
+    private static IEnumerable<string> Unavailable(IReadOnlyList<BenchmarkMedians> medians)
+    {
+        if (medians.Count == 0 || medians.Any(entry => entry.Tokens is null))
+        {
+            yield return Tokens;
+        }
+
+        if (medians.Count == 0 || medians.Any(entry => entry.RepairAttempts is null))
+        {
+            yield return RepairAttempts;
+        }
+    }
+
+    /// <summary>The median of a figure, or nothing when a trial in the arm did not record it.</summary>
+    private static int? Recorded(IReadOnlyList<BenchmarkRun> runs, Func<BenchmarkRun, int?> figure) =>
+        runs.Count > 0 && runs.All(run => figure(run) is not null)
+            ? Middle([.. runs.Select(run => figure(run)!.Value)])
+            : null;
 
     /// <summary>The lower of the two middle values on an even count: a median, never an average.</summary>
     private static int Middle(IReadOnlyList<int> values)

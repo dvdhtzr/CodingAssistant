@@ -85,7 +85,7 @@ public sealed record BenchmarkMarkerState(string Marker, bool Earned, IReadOnlyL
 /// <summary>
 /// The rule for AEI-1's marker. It is a list of refusals and it is deliberately hard: a baseline that
 /// is not on the pinned model, a pair that never completed, a run the readback refused, a criterion
-/// nobody can judge, a figure the harness cannot produce, a result nobody reproduced, or a target that
+/// nobody can judge, a figure some trial did not record, a result nobody reproduced, or a target that
 /// was not locked against this very report each keep the marker unearned, and each is named.
 /// </summary>
 public static class BenchmarkMarker
@@ -96,7 +96,7 @@ public static class BenchmarkMarker
     public const string IncompletePairs = "a pair never completed, so the comparison is over fewer trials";
     public const string Refused = "the readback refused a run, so the trials are not all accounted for";
     public const string Unjudgeable = "a criterion in the cohort has no accepted evaluator";
-    public const string Unmeasured = "a required figure is not measured by this harness";
+    public const string Unmeasured = "a required figure was not recorded for every trial";
     public const string NotReproduced = "no independent recomputation agrees with this report";
     public const string NotPreregistered = "no target was locked against this baseline";
     public const string NoTrials = "no trial has been run";

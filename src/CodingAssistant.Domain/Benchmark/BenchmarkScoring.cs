@@ -52,7 +52,8 @@ public static class BenchmarkScoring
             return new BenchmarkScore(run.Terminal.Value, "the trial did not reach judgement", []);
         }
 
-        if (run.InferenceCalls > cohort.InferenceCallCeiling || run.ElapsedSeconds > cohort.ElapsedSecondsCeiling)
+        if (run.InferenceCalls > cohort.InferenceCallCeiling || run.ElapsedSeconds > cohort.ElapsedSecondsCeiling ||
+            run.Effort.Tokens > cohort.TokenCeiling || run.RepairAttempts > cohort.RepairAttemptCeiling)
         {
             // Over a declared ceiling, so whatever it produced was not produced under the protocol.
             return new BenchmarkScore(BenchmarkOutcome.ProtocolError, "the trial exceeded a declared ceiling", []);

@@ -13,7 +13,7 @@ public sealed class BenchmarkRollupTests
     private const BenchmarkArm Grounded = BenchmarkArm.DocumentationGrounded;
     private const BenchmarkArm Suppressed = BenchmarkArm.DocumentationSuppressed;
 
-    private static BenchmarkCohort Cohort() => new("paired", 1, Sha256Hex.Of("model").Value, 2, 40, 1_800,
+    private static BenchmarkCohort Cohort() => new("paired", 1, Sha256Hex.Of("model").Value, 2, 40, 1_800, 600_000, 3,
         [Grounded, Suppressed],
         [.. new[] { ("C1", "change"), ("C2", "application") }.Select(entry => new BenchmarkCase(entry.Item1,
             entry.Item2, $"Case {entry.Item1}", Sha256Hex.Of(entry.Item1).Value,

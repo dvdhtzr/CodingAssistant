@@ -57,8 +57,8 @@ public sealed record BenchmarkCase(string CaseId, string Family, string Title, s
 /// this one, and evidence bound to the old digest stops counting for the new.
 /// </summary>
 public sealed record BenchmarkCohort(string ManifestId, int Revision, string ModelDigest, int Repeats,
-    int InferenceCallCeiling, int ElapsedSecondsCeiling, IReadOnlyList<BenchmarkArm> Arms,
-    IReadOnlyList<BenchmarkCase> Cases)
+    int InferenceCallCeiling, int ElapsedSecondsCeiling, int TokenCeiling, int RepairAttemptCeiling,
+    IReadOnlyList<BenchmarkArm> Arms, IReadOnlyList<BenchmarkCase> Cases)
 {
     public const int MaximumCases = 64;
     public const int MaximumCriteria = 32;
@@ -77,7 +77,8 @@ public sealed record BenchmarkCohort(string ManifestId, int Revision, string Mod
     public BenchmarkCohort Require()
     {
         if (!Identifier.IsMatch(ManifestId ?? "") || Revision < 1 || Repeats is < 1 or > MaximumRepeats ||
-            InferenceCallCeiling < 1 || ElapsedSecondsCeiling < 1 ||
+            InferenceCallCeiling < 1 || ElapsedSecondsCeiling < 1 || TokenCeiling < 1 ||
+            RepairAttemptCeiling < 0 ||
             Cases is null or { Count: 0 } || Cases.Count > MaximumCases ||
             Arms is null or { Count: 0 } || Arms.Count > 5)
         {
@@ -157,6 +158,8 @@ public sealed record BenchmarkCohort(string ManifestId, int Revision, string Mod
         Repeats,
         InferenceCallCeiling,
         ElapsedSecondsCeiling,
+        TokenCeiling,
+        RepairAttemptCeiling,
         arms = Arms.Select(arm => arm.ToString()).Order(StringComparer.Ordinal),
         cases = Cases.OrderBy(entry => entry.CaseId, StringComparer.Ordinal).Select(entry => new
         {

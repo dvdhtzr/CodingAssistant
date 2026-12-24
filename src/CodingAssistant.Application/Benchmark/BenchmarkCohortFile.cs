@@ -58,8 +58,8 @@ public static class BenchmarkCohortFile
         }
 
         return new BenchmarkCohort(file.ManifestId ?? "", file.Revision, file.ModelDigest ?? "", file.Repeats,
-            file.InferenceCallCeiling, file.ElapsedSecondsCeiling, file.Arms ?? [],
-            [.. (file.Cases ?? []).Select(Case)]).Require();
+            file.InferenceCallCeiling, file.ElapsedSecondsCeiling, file.TokenCeiling, file.RepairAttemptCeiling,
+            file.Arms ?? [], [.. (file.Cases ?? []).Select(Case)]).Require();
     }
 
     /// <summary>
@@ -119,8 +119,8 @@ public static class BenchmarkCohortFile
             criterion.VerifierId))], entry.StartingArtifactSha256);
 
     private sealed record Document(int SchemaVersion, string? ManifestId, int Revision, string? ModelDigest,
-        int Repeats, int InferenceCallCeiling, int ElapsedSecondsCeiling, IReadOnlyList<BenchmarkArm>? Arms,
-        IReadOnlyList<CaseDocument>? Cases);
+        int Repeats, int InferenceCallCeiling, int ElapsedSecondsCeiling, int TokenCeiling,
+        int RepairAttemptCeiling, IReadOnlyList<BenchmarkArm>? Arms, IReadOnlyList<CaseDocument>? Cases);
 
     private sealed record CaseDocument(string? CaseId, string? Family, string? Title, string? ExpectationsSha256,
         IReadOnlyList<CriterionDocument>? Criteria, string? StartingArtifactSha256);

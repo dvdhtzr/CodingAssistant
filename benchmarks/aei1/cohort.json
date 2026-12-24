@@ -6,6 +6,8 @@
   "repeats": 3,
   "inferenceCallCeiling": 40,
   "elapsedSecondsCeiling": 1800,
+  "tokenCeiling": 600000,
+  "repairAttemptCeiling": 3,
   "arms": [
     "DocumentationGrounded",
     "DocumentationSuppressed"

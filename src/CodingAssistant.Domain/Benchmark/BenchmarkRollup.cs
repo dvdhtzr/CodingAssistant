@@ -10,9 +10,14 @@ public sealed record BenchmarkSlotOutcome(int Order, BenchmarkArm Arm, Benchmark
 public sealed record BenchmarkPairOutcome(string PairId, string CaseId, string Family, int Repeat,
     IReadOnlyList<BenchmarkSlotOutcome> Slots, bool Complete, bool Discordant);
 
-/// <summary>Everything one arm spent and came to. Counts and seconds only: no text from any run.</summary>
+/// <summary>
+/// Everything one arm spent and came to. Counts and seconds only: no text from any run. Tokens and
+/// repair attempts are absent rather than zero when any trial in the arm did not record them, because
+/// a total that skips a trial is not this arm's total.
+/// </summary>
 public sealed record BenchmarkArmTotals(BenchmarkArm Arm, int Attempted, int Pass, int Fail, int Blocked,
-    int Timeout, int ProtocolError, int Missing, long InferenceCalls, long ElapsedSeconds);
+    int Timeout, int ProtocolError, int Missing, long InferenceCalls, long ElapsedSeconds, long? Tokens,
+    long? RepairAttempts);
 
 /// <summary>One family's pass counts per arm, so a rollup cannot hide where a difference came from.</summary>
 public sealed record BenchmarkFamilyTotals(string Family, BenchmarkArm Arm, int Complete, int Pass);
@@ -180,8 +185,15 @@ public static class BenchmarkPairing
         return new BenchmarkArmTotals(arm, slots.Length, Count(BenchmarkOutcome.Pass),
             Count(BenchmarkOutcome.Fail), Count(BenchmarkOutcome.Blocked), Count(BenchmarkOutcome.Timeout),
             Count(BenchmarkOutcome.ProtocolError), slots.Count(slot => slot.Outcome is null),
-            effort.Sum(run => (long)run.InferenceCalls), effort.Sum(run => (long)run.ElapsedSeconds));
+            effort.Sum(run => (long)run.InferenceCalls), effort.Sum(run => (long)run.ElapsedSeconds),
+            Total(effort, run => run.Effort.Tokens), Total(effort, run => run.RepairAttempts));
     }
+
+    /// <summary>A total over the arm's trials, or nothing at all if any one of them did not record it.</summary>
+    private static long? Total(IReadOnlyList<BenchmarkRun> runs, Func<BenchmarkRun, int?> figure) =>
+        runs.Count > 0 && runs.All(run => figure(run) is not null)
+            ? runs.Sum(run => (long)figure(run)!.Value)
+            : null;
 
     private static IEnumerable<BenchmarkFamilyTotals> Families(IReadOnlyList<BenchmarkPairOutcome> pairs,
         BenchmarkCohort cohort) =>
