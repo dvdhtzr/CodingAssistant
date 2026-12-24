@@ -117,6 +117,7 @@ Every project uses the same module names. A module owns its tables, use cases, e
 | Planning | architecture decisions, runtime profiles, implementation plan, plan contract, adaptive work plan | V3 |
 | Delegation | delegation policy, routine-repair scope, upfront team authorization | V4 |
 | Engineering | engineering runs, run tasks, source revisions, provenance and inheritance, source lineage | V5 |
+| Benchmark | reading a frozen benchmark cohort, and checking a case against what it was frozen with | AEI-1 |
 | Atlas | Code Atlas ledger, snapshots and deltas, repository imports, drift, evidence; facts and the checked guide to an import | V5 |
 | Drafts | project drafts, task builds, agent contract preview | V6 |
 | Execution | run intents and executions, evaluation plan review, binder and authorization, static-web preflight, source smoke, verification scope, delivery evidence, web test lists and their Docker runs | V7 |

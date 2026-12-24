@@ -1,17 +1,17 @@
 # CodingAssistant — AEI living progress tracker
 
 **Roadmap:** [AEI_ROADMAP.md](AEI_ROADMAP.md), v1.0, owner-approved direction, 2026-12-15.  
-**Status:** AEI-0 is closed. AEI-1 has started: package AEI-1.1 is built, AEI-1.2 is blocked on one owner
-decision. Production execution remains disabled.
+**Status:** AEI-0 is closed. AEI-1 has started: packages AEI-1.1 and AEI-1.2 are built, and no trial has
+been run. Production execution remains disabled.
 
 ## AEI-1 — started on 2026-12-24
 
-**Marker:** not earned. `AEI1_BENCHMARK_BASELINE_PASS` needs every package, and only 1.1 exists.
+**Marker:** not earned. `AEI1_BENCHMARK_BASELINE_PASS` needs every package, and 1.1 and 1.2 exist.
 
 | Package | State |
 |---|---|
 | AEI-1.1 — manifest, scorer, evidence bindings, model-free controls | Built on 2026-12-24 |
-| AEI-1.2 — versioned fixtures and sealed expectations | **Blocked** on the language decision below |
+| AEI-1.2 — versioned fixtures and sealed expectations | Built on 2026-12-24, in JavaScript |
 | AEI-1.3 — paired cohort plan and effort accounting | Not started |
 | AEI-1.4 — owner-host preflight and actual baseline trials | Not started; needs the owner's separate authorization |
 | AEI-1.5 — baseline report and preregistration | Not started |
@@ -43,6 +43,47 @@ the run and the run is checked against the cohort, the variable is locked by con
 cannot quietly be run in an arm the cohort never declared, and a pair cannot be assembled across arms
 that were not both frozen.
 
+### What AEI-1.2 is
+
+The cohort is frozen, in `benchmarks/aei1`, in JavaScript against the static-web profile, because that
+is the only runtime profile the owner's host has qualified and MDN is now pinned for it. Eight cases in
+four families: two applications built from nothing, three changes to a frozen application, two reviews,
+and one transfer case.
+
+- `cohort.json` is what may be shown. It holds each case's family, title, criteria, verification tier
+  and the digests — of its sealed expectations, and of the starting artifact where it has one. There is
+  no field in it that could carry an answer, which a test asserts by case.
+- `expectations/<case>.json` is what may not. Each one states, at the top, that it must never be placed
+  in a prompt, a packet, a skill or any other input to a model, and each names at least one control: a
+  known-good application that must pass, a known-bad one that must fail, a boundary the change may not
+  cross, or spoofed evidence that must be rejected.
+- `fixtures/notes-*` are the three frozen applications. They share a page and a stylesheet and differ
+  only in their script: the base, one with a seeded off-by-one in the total, and one whose storage
+  failure points at the reader while the writer is at fault.
+
+Two bindings make the freeze mean something. `BenchmarkCohortFile.Read` accepts the manifest only as it
+was reviewed — an unknown property, a duplicate property, a comment, a trailing comma, an arm or a tier
+written as a number, or a schema version other than 1 is refused, not guessed. And a case's digests are
+checked against the bytes on disk, over a canonical form with line endings normalized, so the same
+digest holds on a CRLF checkout.
+
+The application cannot reach the answers. `BenchmarkCohortFile` is given text and nothing else: it has
+no path, no file access and no directory access, and a test asserts both that it contains none of them
+and that no file under `src/` holds a path into `benchmarks/` or an expectations folder.
+
+### What is judged, and what is honestly blocked
+
+Each criterion names the one independent evaluator whose result counts for it. Eighteen of the twenty
+five name one of the three the static-web profile qualifies: the Chromium lane, the script-syntax check
+and the linked-asset check. Seven name none, because no accepted evaluator for them exists yet — both
+review cases, the transfer case, and the one criterion of R3 that asks whether a change addressed the
+cause rather than the message. Those score `Blocked`, never pass, and where the unjudged criterion is a
+protected one the case fails closed instead of blocking. Freezing them now, unjudgeable, is deliberate:
+a case written after a result is seen is not a measurement.
+
+L1 is frozen and out of the AEI-1 baseline. Lesson retrieval is AEI-7 and later; it exists here so the
+unseen variant is not written to suit whatever AEI-1 turns out to show.
+
 ### The controls that are in force
 
 Eighteen model-free controls pass, and each is a way the scorer could have been talked into a pass:
@@ -60,23 +101,20 @@ Eighteen model-free controls pass, and each is a way the scorer could have been 
 - The answers are not in the manifest: a case carries the digest of its sealed expectations and nothing
   that could leak one, proved by serializing everything an agent could be shown and looking for them.
 
-### The decision AEI-1.2 waits on
+### The decision AEI-1.2 waited on, and how it was settled
 
-The documentation corpus is Python. The benchmark cases are not. `static-web` is the only qualified
-runtime profile and covers HTML, CSS and JavaScript; `node-server` is unqualified; the C# profile is a
-narrow pinned pilot. The charter's cases J1, J2 and R1 to R3 are static-web applications and .NET
-fixtures. So documentation grounding, as it stands, cannot change the outcome of a single frozen case:
-the variable is locked, and on this cohort it is also inert.
+The documentation corpus was Python and the benchmark cases could not be. `static-web` is the only
+qualified runtime profile and covers HTML, CSS and JavaScript; `node-server` is unqualified; the C#
+profile is a narrow pinned pilot. So documentation grounding could not have changed the outcome of a
+single frozen case: the variable was locked, and on that cohort it was also inert.
 
-Three ways out, none of them taken without the owner:
+The owner chose, on 2026-12-24, to pin MDN for JavaScript as an approved third party, with the
+`docs/SECURITY.md` amendment that a second host needs. The frozen cohort is JavaScript on that account,
+and the documentation arms can now separate a case that turns on which edition a method arrived in.
 
-1. Pin a JavaScript documentation host, which `static-web` generation would actually use. A second host
-   needs a `docs/SECURITY.md` amendment and the owner's approval, as the first one did.
-2. Pin a C# host for the .NET fixtures, which ride on a profile that is a scoped pilot only.
-3. Keep Python and measure the retrieval layer rather than generated code: relevance, provenance,
-   version fencing and no leakage, which is the charter's own "Context" experiment.
-
-Until one is chosen, AEI-1.2 cannot freeze fixtures that the documentation arms would separate.
+What is still not shown, and will not be until AEI-1.4, is that they do separate one. Freezing cases
+whose answers hinge on version-specific behaviour is a design intent; whether grounding changes a real
+model's output on them is the measurement, and it has not been taken.
 
 ## AEI-0 — closed on 2026-12-23
 
@@ -123,7 +161,7 @@ owner says to start. Running models or generated code for the benchmark needs it
 | ID | Name | Status |
 |---|---|---|
 | AEI-0 | Baseline and architectural audit | CLOSED on 2026-12-23 — `AEI0_BASELINE_AND_MAPPING_PASS` for `9bccfa59` |
-| AEI-1 | Benchmark framework | STARTED — 1.1 built 2026-12-24, 1.2 blocked on the language decision |
+| AEI-1 | Benchmark framework | STARTED — 1.1 and 1.2 built 2026-12-24; 1.3 next |
 | AEI-2 | Extensible Agent Skills | PLANNED |
 | AEI-3 | Intelligent context management | PLANNED |
 | AEI-4 | Governed commands, workflows and hooks | PLANNED |

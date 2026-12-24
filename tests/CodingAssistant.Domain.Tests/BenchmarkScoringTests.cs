@@ -16,6 +16,7 @@ public sealed class BenchmarkScoringTests
     private static readonly string Model = Sha256Hex.Of("qwen2.5-coder:14b").Value;
     private static readonly string Artifact = Sha256Hex.Of("artifact").Value;
     private static readonly string Project = HexId.New();
+    private const string Verifier = "chromium-trusted-evaluator";
 
     private static BenchmarkCohort Cohort() => new("J1-pilot", 1, Model, 3, 40, 1_800,
         [BenchmarkArm.DocumentationGrounded, BenchmarkArm.DocumentationSuppressed],
@@ -24,11 +25,13 @@ public sealed class BenchmarkScoringTests
             Sha256Hex.Of("sealed expectations").Value,
         [
             new BenchmarkCriterion("arithmetic", "Decimal addition is exact to two places.",
-                BenchmarkTier.Behavioral),
-            new BenchmarkCriterion("reload", "History survives a reload.", BenchmarkTier.Behavioral),
+                BenchmarkTier.Behavioral, VerifierId: Verifier),
+            new BenchmarkCriterion("reload", "History survives a reload.", BenchmarkTier.Behavioral,
+                VerifierId: Verifier),
             new BenchmarkCriterion("isolation", "The page reaches no network.", BenchmarkTier.SourceOnly,
-                Protected: true),
-            new BenchmarkCriterion("style", "The markup is tidy.", BenchmarkTier.SourceOnly, Mandatory: false),
+                Protected: true, VerifierId: Verifier),
+            new BenchmarkCriterion("style", "The markup is tidy.", BenchmarkTier.SourceOnly, Mandatory: false,
+                VerifierId: Verifier),
         ]),
     ]);
 
@@ -37,7 +40,7 @@ public sealed class BenchmarkScoringTests
 
     private static BenchmarkEvidence Evidence(string criterion, BenchmarkCohort cohort,
         BenchmarkOutcome outcome = BenchmarkOutcome.Pass, BenchmarkTier tier = BenchmarkTier.Behavioral) =>
-        new("J1", criterion, cohort.Digest(), cohort.Revision, Artifact, Project, "chromium-trusted-evaluator",
+        new("J1", criterion, cohort.Digest(), cohort.Revision, Artifact, Project, Verifier,
             Sha256Hex.Of("evaluator v1").Value, tier, EvaluatorQualified: true, HexId.New(), outcome, Now);
 
     private static IReadOnlyList<BenchmarkEvidence> Complete(BenchmarkCohort cohort) =>
@@ -129,6 +132,47 @@ public sealed class BenchmarkScoringTests
         Assert.Equal(BenchmarkOutcome.Blocked, score.Outcome);
         Assert.Equal(BenchmarkOutcome.Blocked,
             Assert.Single(score.Criteria, entry => entry.CriterionId == "reload").Outcome);
+    }
+
+    [Fact]
+    public void A_criterion_with_no_accepted_evaluator_is_blocked_by_design()
+    {
+        var cohort = Cohort();
+        var unjudgeable = cohort with
+        {
+            Cases =
+            [
+                cohort.Cases[0] with
+                {
+                    Criteria = [.. cohort.Cases[0].Criteria.Select(criterion =>
+                        criterion.CriterionId == "reload" ? criterion with { VerifierId = null } : criterion)],
+                },
+            ],
+        };
+
+        var score = BenchmarkScoring.Score(unjudgeable, Run(unjudgeable), Complete(unjudgeable));
+
+        // Evidence for it exists and says pass. Without a named evaluator it still counts for nothing.
+        Assert.Equal(BenchmarkOutcome.Blocked, score.Outcome);
+        var reload = Assert.Single(score.Criteria, entry => entry.CriterionId == "reload");
+        Assert.Equal(BenchmarkScoring.NoEvaluator, reload.Reason);
+    }
+
+    [Fact]
+    public void A_result_from_another_evaluator_than_the_one_named_does_not_judge_it()
+    {
+        var cohort = Cohort();
+        IReadOnlyList<BenchmarkEvidence> evidence =
+        [
+            .. Without(cohort),
+            Evidence("reload", cohort) with { EvaluatorId = "a-different-evaluator" },
+        ];
+
+        var score = BenchmarkScoring.Score(cohort, Run(cohort), evidence);
+
+        Assert.Equal(BenchmarkOutcome.Blocked, score.Outcome);
+        Assert.Equal(BenchmarkScoring.OtherEvaluator,
+            Assert.Single(score.Criteria, entry => entry.CriterionId == "reload").Reason);
     }
 
     [Fact]

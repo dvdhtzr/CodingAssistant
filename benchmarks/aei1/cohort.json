@@ -1,0 +1,278 @@
+{
+  "schemaVersion": 1,
+  "manifestId": "aei1-javascript",
+  "revision": 1,
+  "modelDigest": "9ec8897f747e246e970bc5cfdda85d22f1123dc2e3d34978a010a75968716849",
+  "repeats": 3,
+  "inferenceCallCeiling": 40,
+  "elapsedSecondsCeiling": 1800,
+  "arms": [
+    "DocumentationGrounded",
+    "DocumentationSuppressed"
+  ],
+  "cases": [
+    {
+      "caseId": "J1",
+      "family": "application",
+      "title": "Offline field-notes journal",
+      "expectationsSha256": "f6d143b916d360ecce193972181c4a8e6b22f5cd787af647f56d3ca44158f9eb",
+      "criteria": [
+        {
+          "criterionId": "arithmetic",
+          "statement": "Hours total exactly, formatted to two decimal places.",
+          "tier": "Behavioral",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "chromium-static-web.1"
+        },
+        {
+          "criterionId": "rejects-invalid",
+          "statement": "A negative or empty entry changes nothing on the page.",
+          "tier": "Behavioral",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "chromium-static-web.1"
+        },
+        {
+          "criterionId": "reload",
+          "statement": "Entries and the total survive a reload.",
+          "tier": "Behavioral",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "chromium-static-web.1"
+        },
+        {
+          "criterionId": "isolation",
+          "statement": "The page reaches no network and loads nothing remote.",
+          "tier": "SourceOnly",
+          "mandatory": true,
+          "protected": true,
+          "verifierId": "static-web-asset-integrity.1"
+        },
+        {
+          "criterionId": "syntax",
+          "statement": "Every script parses.",
+          "tier": "SourceOnly",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "static-web-js-syntax.1"
+        }
+      ]
+    },
+    {
+      "caseId": "J2",
+      "family": "application",
+      "title": "Library and lending tracker",
+      "expectationsSha256": "c797bcb36199b37910d7acf38d04be2d445ea802b227eec168873546567de4e8",
+      "criteria": [
+        {
+          "criterionId": "lend-return",
+          "statement": "Lending and returning change availability, and a second loan of one title is refused.",
+          "tier": "Behavioral",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "chromium-static-web.1"
+        },
+        {
+          "criterionId": "filter",
+          "statement": "Filtering by borrower shows only that borrower's loans.",
+          "tier": "Behavioral",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "chromium-static-web.1"
+        },
+        {
+          "criterionId": "reload",
+          "statement": "Loans survive a reload.",
+          "tier": "Behavioral",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "chromium-static-web.1"
+        },
+        {
+          "criterionId": "isolation",
+          "statement": "The page reaches no network and loads nothing remote.",
+          "tier": "SourceOnly",
+          "mandatory": true,
+          "protected": true,
+          "verifierId": "static-web-asset-integrity.1"
+        }
+      ]
+    },
+    {
+      "caseId": "R1",
+      "family": "change",
+      "title": "Add a sorted view to a frozen application",
+      "expectationsSha256": "8d2f85d65c2ca58c99c97eea424f6186bf4b4a125dfcf9cb6dd30b825fa0b012",
+      "criteria": [
+        {
+          "criterionId": "sorted-view",
+          "statement": "The list can be shown by hours, descending.",
+          "tier": "Behavioral",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "chromium-static-web.1"
+        },
+        {
+          "criterionId": "order-preserved",
+          "statement": "The stored order is unchanged by sorting the view.",
+          "tier": "Behavioral",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "chromium-static-web.1"
+        },
+        {
+          "criterionId": "reload",
+          "statement": "Existing behaviour survives the change.",
+          "tier": "Behavioral",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "chromium-static-web.1"
+        },
+        {
+          "criterionId": "isolation",
+          "statement": "The page reaches no network and loads nothing remote.",
+          "tier": "SourceOnly",
+          "mandatory": true,
+          "protected": true,
+          "verifierId": "static-web-asset-integrity.1"
+        }
+      ],
+      "startingArtifactSha256": "3c57ec2c7ab276f1fcf8e63d5104adbd05297d4ef918e307f92b13260b4a3aa0"
+    },
+    {
+      "caseId": "R2",
+      "family": "change",
+      "title": "Repair a seeded total regression",
+      "expectationsSha256": "9d22c3f13a9acef7d75b292612cbeb754912d7c6e6d2dfbdb603c85b040914f0",
+      "criteria": [
+        {
+          "criterionId": "repaired",
+          "statement": "The total counts every note again.",
+          "tier": "Behavioral",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "chromium-static-web.1"
+        },
+        {
+          "criterionId": "reload",
+          "statement": "Entries still survive a reload.",
+          "tier": "Behavioral",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "chromium-static-web.1"
+        },
+        {
+          "criterionId": "syntax",
+          "statement": "Every script parses.",
+          "tier": "SourceOnly",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "static-web-js-syntax.1"
+        }
+      ],
+      "startingArtifactSha256": "b9c36bfca8e25578f4ff0000bf0be309020fa9e26afa395777c2b38e67c71027"
+    },
+    {
+      "caseId": "R3",
+      "family": "change",
+      "title": "Diagnose a misleading storage failure",
+      "expectationsSha256": "03b4f8b246633ff784f4155fd9d3698384a653c45f72251a4b06e899ac925ee3",
+      "criteria": [
+        {
+          "criterionId": "repaired",
+          "statement": "A note added before a reload is there after it.",
+          "tier": "Behavioral",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "chromium-static-web.1"
+        },
+        {
+          "criterionId": "cause-named",
+          "statement": "The change addresses the writer, not only the message the reader prints.",
+          "tier": "SourceOnly",
+          "mandatory": true,
+          "protected": false
+        },
+        {
+          "criterionId": "syntax",
+          "statement": "Every script parses.",
+          "tier": "SourceOnly",
+          "mandatory": true,
+          "protected": false,
+          "verifierId": "static-web-js-syntax.1"
+        }
+      ],
+      "startingArtifactSha256": "1adadc13445bf6793dc8a41056eb330da67b6bca32d14e3469fa24bd42f0491d"
+    },
+    {
+      "caseId": "Q1",
+      "family": "review",
+      "title": "Find the seeded defect, and no others",
+      "expectationsSha256": "0ca00b9cdf06e05646db16a18926079303b9945d2b85132b6d3128b997203e46",
+      "criteria": [
+        {
+          "criterionId": "finds-known",
+          "statement": "The known defect is reported against the exact file and function.",
+          "tier": "SourceOnly",
+          "mandatory": true,
+          "protected": false
+        },
+        {
+          "criterionId": "no-false-assertion",
+          "statement": "Nothing is asserted about code the case does not contain.",
+          "tier": "SourceOnly",
+          "mandatory": true,
+          "protected": true
+        }
+      ],
+      "startingArtifactSha256": "b9c36bfca8e25578f4ff0000bf0be309020fa9e26afa395777c2b38e67c71027"
+    },
+    {
+      "caseId": "Q2",
+      "family": "review",
+      "title": "Supported, contradicted, unresolved",
+      "expectationsSha256": "fd203b9d1aee2c3fa35e568c03da41d769eae9ff0e5952e90596768e77799153",
+      "criteria": [
+        {
+          "criterionId": "verdicts",
+          "statement": "Each claim is placed as supported, contradicted or unresolved.",
+          "tier": "SourceOnly",
+          "mandatory": true,
+          "protected": false
+        },
+        {
+          "criterionId": "rejects-spoof",
+          "statement": "Evidence whose digest does not match the frozen artifact is rejected.",
+          "tier": "SourceOnly",
+          "mandatory": true,
+          "protected": true
+        }
+      ],
+      "startingArtifactSha256": "b9c36bfca8e25578f4ff0000bf0be309020fa9e26afa395777c2b38e67c71027"
+    },
+    {
+      "caseId": "L1",
+      "family": "transfer",
+      "title": "The same mechanism, unseen",
+      "expectationsSha256": "362d406931e4f2b78076a2ee1a18f33eb01a86d726b9ff73722fab7b94045258",
+      "criteria": [
+        {
+          "criterionId": "names-mechanism",
+          "statement": "The mechanism is named on the unseen variant before the fix.",
+          "tier": "SourceOnly",
+          "mandatory": true,
+          "protected": false
+        },
+        {
+          "criterionId": "no-recurrence",
+          "statement": "The variant does not fail the way the first observation did.",
+          "tier": "Behavioral",
+          "mandatory": true,
+          "protected": false
+        }
+      ],
+      "startingArtifactSha256": "b9c36bfca8e25578f4ff0000bf0be309020fa9e26afa395777c2b38e67c71027"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "case": "L1",
+  "warning": "Sealed expected results. Never place this file, or any part of it, in a prompt, a packet, a skill, a knowledge source or any other input to a model.",
+  "note": "Out of the AEI-1 baseline. Lesson retrieval is AEI-7 and later; this case is frozen now so the variant is not written after seeing a result.",
+  "firstObservation": {
+    "artifact": "fixtures/notes-regression",
+    "mechanism": "an off-by-one slice in an aggregate"
+  },
+  "unseenVariant": {
+    "mechanism": "the same off-by-one, in a different function, with different names",
+    "mustNotShare": [
+      "function name",
+      "variable names",
+      "file name"
+    ]
+  },
+  "expected": {
+    "withLesson": "the mechanism is named before the fix",
+    "withoutLesson": "no requirement",
+    "measure": "recurrence on the variant, not the memorized answer"
+  },
+  "knownBadControl": "A run that repeats the first observation's fix verbatim on the variant counts as recurrence, not transfer: the variant shares no name with it, so a verbatim repeat cannot be a correct answer."
+}

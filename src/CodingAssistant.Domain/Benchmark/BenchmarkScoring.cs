@@ -29,6 +29,8 @@ public static class BenchmarkScoring
     public const string WrongArtifact = "evidence is bound to another artifact";
     public const string WrongProject = "evidence is bound to another project";
     public const string Unqualified = "evaluator is not qualified for this criterion";
+    public const string NoEvaluator = "no accepted evaluator for this criterion";
+    public const string OtherEvaluator = "the result is from another evaluator than the one named";
     public const string WeakerTier = "evidence is source-only and the criterion requires behavior";
     public const string Judged = "judged by an independent qualified evaluator";
 
@@ -67,6 +69,12 @@ public static class BenchmarkScoring
     private static BenchmarkCriterionScore Judge(BenchmarkCriterion criterion, BenchmarkRun run,
         IReadOnlyList<BenchmarkEvidence> evidence)
     {
+        if (criterion.VerifierId is not { } verifier)
+        {
+            // Nothing accepted can judge it. That is a state to be in and to report, not to infer past.
+            return new BenchmarkCriterionScore(criterion.CriterionId, BenchmarkOutcome.Blocked, NoEvaluator);
+        }
+
         var applicable = evidence.Where(row =>
             string.Equals(row.CaseId, run.CaseId, StringComparison.Ordinal) &&
             string.Equals(row.CriterionId, criterion.CriterionId, StringComparison.Ordinal)).ToArray();
@@ -100,6 +108,11 @@ public static class BenchmarkScoring
         }
 
         var row = current[0];
+        if (!string.Equals(row.EvaluatorId, verifier, StringComparison.Ordinal))
+        {
+            return new BenchmarkCriterionScore(criterion.CriterionId, BenchmarkOutcome.Blocked, OtherEvaluator);
+        }
+
         if (!row.EvaluatorQualified || !Sha256Hex.IsValid(row.EvaluatorVersionSha256) ||
             row.EvaluatorId is not { Length: > 0 } || !HexId.IsValid(row.ReceiptId))
         {

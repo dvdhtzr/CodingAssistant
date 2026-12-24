@@ -33,13 +33,22 @@ public enum BenchmarkArm
 /// the expected outputs, seeded defect answers and evaluator implementation are sealed elsewhere and
 /// reach this manifest only as <see cref="BenchmarkCase.ExpectationsSha256"/>. An agent may be shown a
 /// criterion; there is no field here that could leak an answer, which is a property the tests assert.
+///
+/// <paramref name="VerifierId"/> names the one independent evaluator whose result counts for it. Left
+/// unset, the criterion has no accepted evaluator and is blocked by design: that is the state to be in
+/// when a verifier does not exist yet, and it is never read as a pass.
 /// </summary>
 public sealed record BenchmarkCriterion(string CriterionId, string Statement, BenchmarkTier Tier,
-    bool Mandatory = true, bool Protected = false);
+    bool Mandatory = true, bool Protected = false, string? VerifierId = null);
 
-/// <summary>One case of the cohort, with its criteria and the digest of its sealed expectations.</summary>
+/// <summary>
+/// One case of the cohort: its criteria, the digest of its sealed expectations, and, when the case
+/// starts from an existing application rather than from nothing, the digest of that frozen starting
+/// artifact. The starting artifact is given to the agent, so its digest is public; the expectations
+/// are not, so only their digest is here.
+/// </summary>
 public sealed record BenchmarkCase(string CaseId, string Family, string Title, string ExpectationsSha256,
-    IReadOnlyList<BenchmarkCriterion> Criteria);
+    IReadOnlyList<BenchmarkCriterion> Criteria, string? StartingArtifactSha256 = null);
 
 /// <summary>
 /// The frozen cohort: which cases are in it, in which arms, how many paired repeats, and the ceilings
@@ -94,6 +103,11 @@ public sealed record BenchmarkCohort(string ManifestId, int Revision, string Mod
         return this;
     }
 
+    /// <summary>An evaluator identity: lowercase, hyphenated, as the trusted store records it.</summary>
+    private static bool Slug(string value) =>
+        value.Length is > 0 and <= 60 && !value.StartsWith('-') && !value.EndsWith('-') &&
+        value.All(character => character is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-' or '.');
+
     private static void RequireCase(BenchmarkCase entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -105,10 +119,16 @@ public sealed record BenchmarkCohort(string ManifestId, int Revision, string Mod
         }
 
         _ = Sha256Hex.Parse(entry.ExpectationsSha256);
+        if (entry.StartingArtifactSha256 is { } artifact)
+        {
+            _ = Sha256Hex.Parse(artifact);
+        }
+
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var criterion in entry.Criteria)
         {
-            if (!Identifier.IsMatch(criterion.CriterionId ?? "") || !Enum.IsDefined(criterion.Tier) ||
+            if ((criterion.VerifierId is { } verifier && !Slug(verifier)) ||
+                !Identifier.IsMatch(criterion.CriterionId ?? "") || !Enum.IsDefined(criterion.Tier) ||
                 criterion.Statement is not { Length: > 0 } || criterion.Statement.Length > MaximumStatement ||
                 !ids.Add(criterion.CriterionId!))
             {
@@ -144,6 +164,7 @@ public sealed record BenchmarkCohort(string ManifestId, int Revision, string Mod
             entry.Family,
             entry.Title,
             entry.ExpectationsSha256,
+            entry.StartingArtifactSha256,
             criteria = entry.Criteria.OrderBy(criterion => criterion.CriterionId, StringComparer.Ordinal)
                 .Select(criterion => new
                 {
@@ -152,6 +173,7 @@ public sealed record BenchmarkCohort(string ManifestId, int Revision, string Mod
                     tier = criterion.Tier.ToString(),
                     criterion.Mandatory,
                     criterion.Protected,
+                    criterion.VerifierId,
                 }),
         }),
     }).Value;
