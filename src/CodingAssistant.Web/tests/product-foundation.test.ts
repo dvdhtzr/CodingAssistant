@@ -75,9 +75,18 @@ test('workspace navigation keeps primary page ownership separate from resources'
 test('mission control shell exposes a keyboard skip target and named evidence region', () => {
   const source = readFileSync(new URL('../src/product/ProductApp.tsx', import.meta.url), 'utf8');
   assert.match(source, /className="skip-link" href="#mission-content"/);
-  assert.match(source, /id="mission-content"\s+className="main-workspace"/);
+  // The three regions live in one shared shell, so every route renders the same layout.
+  const shell = readFileSync(
+    new URL('../src/product/WorkstationShell.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(shell, /id="mission-content" className="main-workspace"/);
+  assert.match(shell, /aria-label="Projects and navigation"/);
+  assert.match(shell, /className="dx-region"/);
   const floor = readFileSync(new URL('../src/product/FloorWorkspace.tsx', import.meta.url), 'utf8');
   assert.match(floor, /aria-label="Contextual inspector"/);
+  const dx = readFileSync(new URL('../src/product/DiagnosticConsole.tsx', import.meta.url), 'utf8');
+  assert.match(dx, /aria-label="Diagnostic console"/);
 });
 test('project shell owns the guarded reset workflow control', () => {
   const source = readFileSync(new URL('../src/product/ProjectForms.tsx', import.meta.url), 'utf8');
