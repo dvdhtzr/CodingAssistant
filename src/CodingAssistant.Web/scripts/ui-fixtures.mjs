@@ -822,6 +822,7 @@ export async function install(page, state, write = null) {
       });
     if (path === '/api/features')
       return json({
+        documentationFetchEnabled: false,
         knowledgeEnabled: false,
         mcpFixtureEnabled: false,
         observatoryEnabled: false,

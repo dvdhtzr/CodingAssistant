@@ -33,6 +33,7 @@ public static class KnowledgeEndpoints
         MapArchitecture(group);
         MapPlanning(group);
         group.MapKnowledgeJobEndpoints();
+        group.MapDocumentationEndpoints();
         return api;
     }
 

@@ -37,6 +37,7 @@ function fixture(enabled = false) {
     }),
     Status: model({ product: string, generation: string, localOnly: bool, executionEnabled: bool }),
     Features: model({
+      documentationFetchEnabled: bool,
       knowledgeEnabled: bool,
       mcpFixtureEnabled: bool,
       observatoryEnabled: bool,

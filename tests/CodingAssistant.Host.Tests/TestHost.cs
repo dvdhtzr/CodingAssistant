@@ -54,11 +54,12 @@ public sealed class TestHost : WebApplicationFactory<Program>
     /// <summary>Starts a host that can be reopened on the same data directory after the first one is disposed.</summary>
     public static TestHost Open(string? dataDirectory = null, bool retainDataDirectory = false,
         Action<IServiceCollection>? qualificationServices = null, bool knowledgeEnabled = false, int mcpFixturePort = 0,
-        bool roleObservationEnabled = false) =>
+        bool roleObservationEnabled = false, bool documentationFixture = false) =>
         new(dataDirectory, retainDataDirectory)
         {
             QualificationServices = qualificationServices,
             KnowledgeEnabled = knowledgeEnabled,
+            DocumentationFixtureEnabled = documentationFixture,
             McpFixturePort = mcpFixturePort,
             ObservatoryEnabled = roleObservationEnabled,
             RoleObservationEnabled = roleObservationEnabled,
@@ -95,6 +96,14 @@ public sealed class TestHost : WebApplicationFactory<Program>
     internal Action<IServiceCollection>? QualificationServices { get; init; }
 
     public FixtureArchiveDownloader Archives { get; } = new();
+
+    /// <summary>
+    /// Stands in for an enabled reader. It is only registered when a test asks for it, so that a host
+    /// left alone keeps the real one, which refuses because the owner has not enabled fetching.
+    /// </summary>
+    public FixtureDocumentationFetcher Documentation { get; } = new();
+
+    public bool DocumentationFixtureEnabled { get; init; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -149,6 +158,11 @@ public sealed class TestHost : WebApplicationFactory<Program>
             services.AddSingleton<IModelCatalog>(new FixedCatalog(InstalledModels));
             services.AddSingleton<IChatClientFactory>(provider =>
                 QualificationChatFactory?.Invoke(Chat, provider.GetRequiredService<ILoggerFactory>()) ?? Chat);
+            if (DocumentationFixtureEnabled)
+            {
+                services.AddSingleton<Application.Knowledge.IDocumentationFetcher>(Documentation);
+            }
+
             services.AddSingleton<Application.Atlas.IGitHubArchiveDownloader>(Archives);
             services.AddSingleton<Application.Atlas.IGitHubNewestCommit>(Archives);
             // No test may start a container because the owner's own safety check happened to pass.
@@ -692,6 +706,46 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
 /// Serves one fixture archive for any commit and records what was asked for (the v1 smoke test's
 /// <c>AtlasFixtureDownloader</c>). No network is used.
 /// </summary>
+/// <summary>
+/// Answers with checked-in pages instead of opening an address. It still refuses an address the profile
+/// does not cover, because the canonical check is the fetcher's first act and this keeps it.
+/// </summary>
+public sealed class FixtureDocumentationFetcher : Application.Knowledge.IDocumentationFetcher
+{
+    /// <summary>What a page at an address contains. An address with no entry here is reported missing.</summary>
+    public ConcurrentDictionary<string, string> Pages { get; } = new(StringComparer.Ordinal);
+
+    public DateTimeOffset RetrievedUtc { get; set; } = new(2026, 12, 24, 10, 0, 0, TimeSpan.Zero);
+
+    public List<string> Requested { get; } = [];
+
+    public Task<IReadOnlyList<Application.Knowledge.DocumentationFetch>> FetchAsync(
+        Domain.Knowledge.DocumentationProfile profile, string version, IReadOnlyList<string> urls,
+        CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(urls);
+        if (urls.Count == 0 || urls.Count > profile.MaximumPagesPerFetch)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        var pages = new List<Application.Knowledge.DocumentationFetch>();
+        foreach (var url in urls)
+        {
+            var canonical = Domain.Knowledge.DocumentationPath.Canonical(profile, version, url);
+            Requested.Add(canonical);
+            pages.Add(new Application.Knowledge.DocumentationFetch(canonical,
+                Pages.TryGetValue(canonical, out var html)
+                    ? html
+                    : throw new DomainException(ErrorCode.DocumentationFetchFailed),
+                RetrievedUtc));
+        }
+
+        return Task.FromResult<IReadOnlyList<Application.Knowledge.DocumentationFetch>>(pages);
+    }
+}
+
 public sealed class FixtureArchiveDownloader : Application.Atlas.IGitHubArchiveDownloader, Application.Atlas.IGitHubNewestCommit
 {
     private int _downloads;

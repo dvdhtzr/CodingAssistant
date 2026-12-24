@@ -136,6 +136,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<Domain.Changes.ProjectChange> ProjectChanges => Set<Domain.Changes.ProjectChange>();
 
+    internal DbSet<Domain.Knowledge.StagedDocumentation> DocumentationStaging =>
+        Set<Domain.Knowledge.StagedDocumentation>();
+
     public DbSet<EngineeringSourceWrite> EngineeringSourceWrites => Set<EngineeringSourceWrite>();
 
     public DbSet<EngineeringSourceProvenance> EngineeringSourceProvenance => Set<EngineeringSourceProvenance>();

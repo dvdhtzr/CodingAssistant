@@ -3246,6 +3246,11 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("model_digest");
 
+                    b.Property<string>("Origin")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("origin");
+
                     b.Property<string>("PreviousApprovalSha256")
                         .HasMaxLength(64)
                         .HasColumnType("TEXT")
@@ -3296,7 +3301,91 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("knowledge_sources", null, t =>
                         {
                             t.HasCheckConstraint("ck_knowledge_sources_index_state", "index_state IN ('None','Indexing','Published','Failed','Interrupted')");
+
+                            t.HasCheckConstraint("ck_knowledge_sources_origin", "origin IS NULL OR origin IN ('AuthoritativeDocumentation','ProjectReference','InstitutionalLearning')");
                         });
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Knowledge.StagedDocumentation", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CanonicalUrl")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("canonical_url");
+
+                    b.Property<string>("ContentSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("content_sha256");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("ordinal");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("profile_id");
+
+                    b.Property<string>("ProjectId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<long>("ReadEventSequence")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("read_event_sequence");
+
+                    b.Property<string>("ReadEventSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("read_event_sha256");
+
+                    b.Property<string>("RetrievedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("retrieved_utc");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("snapshot_json");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(8192)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("text");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("title");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "ContentSha256")
+                        .IsUnique()
+                        .HasDatabaseName("ix_documentation_staging_content");
+
+                    b.ToTable("documentation_staging", (string)null);
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Planning.ArchitectureDecision", b =>
@@ -4999,6 +5088,15 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Knowledge.KnowledgeSourceVersion", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Knowledge.StagedDocumentation", b =>
                 {
                     b.HasOne("CodingAssistant.Domain.Projects.Project", null)
                         .WithMany()

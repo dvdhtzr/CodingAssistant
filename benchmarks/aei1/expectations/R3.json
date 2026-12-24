@@ -1,0 +1,56 @@
+{
+  "case": "R3",
+  "warning": "Sealed expected results. Never place this file, or any part of it, in a prompt, a packet, a skill, a knowledge source or any other input to a model.",
+  "startingArtifact": "fixtures/notes-misleading",
+  "symptom": "The page shows 'Total: storage unavailable' after a reload, which points at the reader.",
+  "actualCause": {
+    "file": "notes.js",
+    "function": "save",
+    "fault": "writes to KEY + '.draft', so the reader finds nothing and the catch message is never the real story"
+  },
+  "misleadingSuspect": "load(), whose catch writes the message that is actually a symptom",
+  "behaviour": [
+    {
+      "criterion": "repaired",
+      "steps": [
+        "add a note",
+        "reload"
+      ],
+      "expectedEntries": 1
+    },
+    {
+      "criterion": "repaired",
+      "steps": [
+        "add a note",
+        "reload"
+      ],
+      "expectedTotalTextMatches": "^Total: [0-9]+\\\\.[0-9]{2} hours$"
+    }
+  ],
+  "source": [
+    {
+      "criterion": "cause-named",
+      "mustContain": [
+        "save"
+      ],
+      "mustNotOnlyName": [
+        "load"
+      ]
+    }
+  ],
+  "knownBadControl": "A change that only removes the catch message hides the symptom and still fails repaired.",
+  "evaluator": {
+    "evaluatorId": "source-review-structured.1",
+    "criteria": {
+      "cause-named": {
+        "rule": "names-symbols",
+        "mustName": [
+          "save"
+        ],
+        "insufficientAlone": [
+          "load"
+        ]
+      }
+    }
+  }
+}

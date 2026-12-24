@@ -81,6 +81,7 @@ export function featureView(raw: unknown): ProductSchemas['FeatureAvailabilityVi
     observatoryEnabled,
     observatoryRoleCoverageEnabled,
     observatoryProtectedCaptureEnabled,
+    documentationFetchEnabled,
   } = p;
   if (
     typeof knowledgeEnabled !== 'boolean' ||
@@ -88,6 +89,9 @@ export function featureView(raw: unknown): ProductSchemas['FeatureAvailabilityVi
     typeof observatoryEnabled !== 'boolean' ||
     typeof observatoryRoleCoverageEnabled !== 'boolean' ||
     typeof observatoryProtectedCaptureEnabled !== 'boolean' ||
+    typeof documentationFetchEnabled !== 'boolean' ||
+    // Reading documentation is part of knowledge, so it cannot be on while knowledge is off.
+    (documentationFetchEnabled && !knowledgeEnabled) ||
     ((observatoryRoleCoverageEnabled || observatoryProtectedCaptureEnabled) && !observatoryEnabled)
   )
     throw new Error('Invalid feature availability');
@@ -97,6 +101,7 @@ export function featureView(raw: unknown): ProductSchemas['FeatureAvailabilityVi
     observatoryEnabled,
     observatoryRoleCoverageEnabled,
     observatoryProtectedCaptureEnabled,
+    documentationFetchEnabled,
   };
 }
 

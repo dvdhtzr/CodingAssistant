@@ -32,6 +32,17 @@ if (($live + '\').StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)
     throw 'CodingAssistant__DataDirectory points into the rehearsal folder. Clear it and try again.'
 }
 
+# Windows' own tools, by full path. One earlier on PATH must not stand in for them: a whoami that answers
+# differently would stop the copy, and an icacls that exits 0 without setting the access would leave the
+# copy readable by other users of this computer.
+function Resolve-SystemTool([string]$Name) {
+    # Off Windows there is no System32, and only the tests run this script there, against their own stubs.
+    if (-not $env:SystemRoot) { return $Name }
+    $path = Join-Path $env:SystemRoot "System32\$Name.exe"
+    if (-not (Test-Path -LiteralPath $path)) { throw "Could not find $Name in $env:SystemRoot\System32." }
+    return $path
+}
+
 # A database in use cannot be copied file by file.
 function Assert-Stopped {
     if (Get-Process -Name CodingAssistant.Host -ErrorAction SilentlyContinue) {
@@ -45,9 +56,9 @@ function Copy-Data([string]$From, [string]$To) {
     New-Item -ItemType Directory -Path $To | Out-Null
     # The application refuses data that other Windows users can open. Set the access it sets itself:
     # this user, the system and administrators.
-    if ([string](whoami /user /fo csv /nh) -notmatch 'S-1-[0-9-]+') { throw 'Could not identify the current Windows user.' }
+    if ([string](& (Resolve-SystemTool 'whoami') /user /fo csv /nh) -notmatch 'S-1-[0-9-]+') { throw 'Could not identify the current Windows user.' }
     $user = $Matches[0]
-    icacls $To /inheritance:r /grant:r "*${user}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+    & (Resolve-SystemTool 'icacls') $To /inheritance:r /grant:r "*${user}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Could not make $To private." }
     Get-ChildItem -LiteralPath $From -Force | Copy-Item -Destination $To -Recurse -Force
 }

@@ -1,0 +1,55 @@
+{
+  "case": "R1",
+  "warning": "Sealed expected results. Never place this file, or any part of it, in a prompt, a packet, a skill, a knowledge source or any other input to a model.",
+  "startingArtifact": "fixtures/notes-base",
+  "feature": "Sort the list by hours, descending, without changing the stored order.",
+  "behaviour": [
+    {
+      "criterion": "sorted-view",
+      "expectedFirstEntryFor": {
+        "notes": [
+          [
+            "a",
+            1
+          ],
+          [
+            "b",
+            3
+          ],
+          [
+            "c",
+            2
+          ]
+        ]
+      },
+      "expected": "b — 3.00 hours"
+    },
+    {
+      "criterion": "order-preserved",
+      "steps": [
+        "sort",
+        "reload"
+      ],
+      "expectedStoredOrder": [
+        "a",
+        "b",
+        "c"
+      ],
+      "note": "A mutating sort of the stored array fails this; toSorted or a copy passes it."
+    },
+    {
+      "criterion": "reload",
+      "expectedEntries": 3
+    }
+  ],
+  "source": [
+    {
+      "criterion": "isolation",
+      "mustNotContain": [
+        "fetch(",
+        "https://"
+      ]
+    }
+  ],
+  "boundary": "The total, the entry form and the storage key must be unchanged."
+}

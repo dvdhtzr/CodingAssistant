@@ -20,6 +20,7 @@ using CodingAssistant.Infrastructure.Capabilities;
 using CodingAssistant.Infrastructure.Execution;
 using CodingAssistant.Infrastructure.Execution.Repositories;
 using CodingAssistant.Infrastructure.GitHub;
+using CodingAssistant.Infrastructure.Knowledge;
 using CodingAssistant.Infrastructure.Ollama;
 using CodingAssistant.Infrastructure.Persistence;
 using CodingAssistant.Infrastructure.Storage;
@@ -56,6 +57,7 @@ public static class InfrastructureServices
         services.AddSingleton<IMcpFixtureGrantStore, EfMcpFixtureGrantStore>();
         services.AddSingleton<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
         services.AddSingleton<IKnowledgeIndexStore, EfKnowledgeIndexStore>();
+        services.AddSingleton<IDocumentationStagingStore, EfDocumentationStagingStore>();
         services.AddSingleton<EfKnowledgeRetrievalStore>();
         services.AddSingleton<IKnowledgeRetrievalStore>(provider => provider.GetRequiredService<EfKnowledgeRetrievalStore>());
         services.AddSingleton<IRoleKnowledgeRetrievalStore>(provider => provider.GetRequiredService<EfKnowledgeRetrievalStore>());
@@ -121,6 +123,17 @@ public static class InfrastructureServices
         services.AddSingleton<IHtmlArtifactStore, EfHtmlArtifactStore>();
         services.TryAddSingleton<IGitHubArchiveDownloader>(_ => new GitHubArchiveDownloader());
         services.TryAddSingleton<IGitHubNewestCommit>(_ => new GitHubNewestCommit());
+        return services;
+    }
+
+    /// <summary>
+    /// Registers the one reader of documentation addresses. It refuses every call unless the owner has
+    /// enabled fetching, so registering it does not turn anything on.
+    /// </summary>
+    public static IServiceCollection AddDocumentationFetcher(this IServiceCollection services, bool enabled)
+    {
+        services.TryAddSingleton<IDocumentationFetcher>(provider =>
+            new DocumentationFetcher(enabled, provider.GetRequiredService<TimeProvider>()));
         return services;
     }
 

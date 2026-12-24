@@ -38,6 +38,50 @@ The owner authorized GitHub development pushes, PRs and merges in the current Ch
 - The model that writes the guide has no tools. Its answer is a list of sentences, each with a file and lines. A sentence is kept only if that place exists in the commit and was shown to the model. This proves the place, not that the sentence is right.
 - The Markdown download escapes imported names and model text, so it cannot carry a link, an image or HTML.
 
+## Documentation opened from the web
+
+- Nothing is fetched unless the owner has set `DocumentationFetchEnabled` **and** the fetch stage is
+  qualified. The setting alone is refused: off is the state the program starts in and returns to.
+- Fetching is a curation act on the owner's click. No assignment, plan, run or agent can cause a
+  fetch. An agent has no browsing, no HTTP, no address of its own and no network capability.
+- Two hosts are allowed today, and nothing else. `https://docs.python.org`, port 443, under the paths
+  the pinned profiles declare — `/howto/`, `/library/`, `/reference/`, `/tutorial/`, `/installing/`,
+  `/using/` and `/whatsnew/`, each below a two-part version segment. And `https://developer.mozilla.org`,
+  port 443, under `/en-US/docs/Web/JavaScript/` and `/en-US/docs/Web/API/`, which carry no version
+  segment. Every other host, scheme, port, path, query and fragment is refused before a connection is
+  opened. One locale is allowed on MDN, so a translation of unknown currency is refused by the path
+  rules rather than by a judgement about its quality.
+- MDN is pinned as an approved third party, not as a specification. The normative reference for the
+  language is ECMA-262 and Mozilla is not the standards body, so every JavaScript profile ranks below
+  a normative Python reference, and a packet shows that rank beside the citation. It is pinned because
+  it is what the generated static-web source is actually written against.
+- A host that puts no version in its path weakens version fencing, and the weakening is stated rather
+  than hidden. For MDN the edition is what the owner recorded for the project, not something the page
+  proves: it bounds which projects may use the profile at all, not which edition a page describes. A
+  passage from MDN never claims an edition, and what it says about availability is in the passage the
+  owner read and approved.
+- The request is a GET with no cookies, no credentials, no proxy and no redirect. The response must
+  be `text/html` or `text/plain`, at most 524,288 bytes, and at most 8 pages are read for one click.
+  One attempt a page, 30 seconds for each, no retry: a failure is reported to the owner, who may
+  click again. The deadline bounds a page and not the click, so a click on eight pages may take eight
+  times as long; the owner is waiting on it either way, and no page is abandoned half read to meet a
+  clock.
+- Fetched text is data. It cannot change what a model is asked, what is accepted, or what tool or
+  permission anything holds. No code example is run. No link in a page is followed, and no address
+  is produced from a page.
+- A page becomes passages the owner approves exactly, one at a time, as for any other knowledge
+  source. An assignment binds an immutable snapshot, so a page that changes later cannot change what
+  an existing assignment meant.
+- There is no fallback host and no substitute source. A fetch that cannot be made under these rules
+  fails at the owner's click, with nothing approved and nothing cached in its place. A project with
+  no approved documentation runs as it does today: the context is empty and the evidence says so.
+- A run may be grounded by naming the language version the project targets instead of listing
+  sources. The Host then selects from what the owner has already approved for that role's purpose,
+  and the owner still approves those exact sources in the same phrase. When nothing approved grounds
+  that version, the preview is refused with `DOCUMENTATION_SELECTION_EMPTY` and the selection record
+  says so; the owner may then start the run with no knowledge, which is the line above. Documentation
+  of another version is never substituted silently to avoid the refusal.
+
 ## M1.8 — owner Dell ACP initialize verification (GREEN, November 19, 2026)
 
 The Dell ran `python3 tools/m1/acpx_initialize_probe.py` against the

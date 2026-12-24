@@ -53,6 +53,8 @@ public static class ApplicationServices
         services.AddSingleton<KnowledgePlanningService>();
         services.AddSingleton<KnowledgeJobPreparation>();
         services.AddSingleton<KnowledgeJobService>();
+        services.AddSingleton<DocumentationCurationService>();
+        services.AddSingleton<DocumentationSelectionService>();
         services.AddSingleton<RoleModelService>();
 
         services.AddSingleton<SkillService>();

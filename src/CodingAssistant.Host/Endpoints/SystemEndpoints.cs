@@ -9,7 +9,8 @@ public static class SystemEndpoints
     public sealed record StatusView(string Product, string Generation, bool LocalOnly, bool ExecutionEnabled);
 
     public sealed record FeatureAvailabilityView(bool KnowledgeEnabled, bool McpFixtureEnabled,
-        bool ObservatoryEnabled, bool ObservatoryRoleCoverageEnabled, bool ObservatoryProtectedCaptureEnabled);
+        bool ObservatoryEnabled, bool ObservatoryRoleCoverageEnabled, bool ObservatoryProtectedCaptureEnabled,
+        bool DocumentationFetchEnabled);
 
     public sealed record LocalSessionView(string SessionToken, int LifetimeSeconds);
 
@@ -24,7 +25,8 @@ public static class SystemEndpoints
         // Availability is validated Host configuration, not consent, admission, or key readiness.
         api.MapGet("/features", (CodingAssistantOptions options) => Results.Ok(new FeatureAvailabilityView(
             options.KnowledgeEnabled, options.McpFixtureEnabled, options.ObservatoryEnabled,
-            options.ObservatoryRoleCoverageEnabled, options.ObservatoryProtectedCaptureEnabled)))
+            options.ObservatoryRoleCoverageEnabled, options.ObservatoryProtectedCaptureEnabled,
+            options.DocumentationFetchEnabled)))
             .WithName("V9Features").Produces<FeatureAvailabilityView>().Produces(StatusCodes.Status401Unauthorized);
 
         api.MapPost("/local-session", (HttpContext context, BrowserSessions sessions) =>

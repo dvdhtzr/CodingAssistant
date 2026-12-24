@@ -15,7 +15,10 @@ public sealed class KnowledgeCurationTests
     private static KnowledgeProvenance Reference() => new(KnowledgeOrigin.AuthoritativeDocumentation,
         KnowledgeClaim.Reference, "https://learn.microsoft.com/dotnet/", ".NET 10", "Owner-reviewed license",
         new DateOnly(2026, 12, 10), new DateOnly(2027, 1, 10), "Owner-attested excerpt; not execution authority.",
-        [KnowledgePurpose.Requirements, KnowledgePurpose.Architecture], []);
+        // One pointer, to the host read that produced the passage: the curation record requires exactly
+        // one for this origin, so documentation with none, or with two, is not a provenance at all.
+        [KnowledgePurpose.Requirements, KnowledgePurpose.Architecture],
+        [new(1, Sha256Hex.Of("read event").Value)]);
 
     [Fact]
     public void Legacy_approval_is_unchanged_and_does_not_grant_new_roles()
@@ -78,7 +81,9 @@ public sealed class KnowledgeCurationTests
             source with { Claim = KnowledgeClaim.AcceptedDecision },
             source with { Purposes = [KnowledgePurpose.Requirements, KnowledgePurpose.Requirements] },
             source with { ReviewBy = source.ReviewedOn.AddYears(2) },
-            source with { Origin = KnowledgeOrigin.ProjectReference, Revision = "unversioned" },
+            source with { Evidence = [] },
+            source with { Evidence = [new(1, Sha256Hex.Of("read event").Value), new(2, Sha256Hex.Of("another").Value)] },
+            source with { Origin = KnowledgeOrigin.ProjectReference, Revision = "unversioned", Evidence = [] },
             source with { Origin = KnowledgeOrigin.InstitutionalLearning, Claim = KnowledgeClaim.Observation,
                 Revision = Sha256Hex.Of("revision").Value, Evidence = [] },
             source with { Origin = KnowledgeOrigin.InstitutionalLearning, Claim = KnowledgeClaim.Observation,
