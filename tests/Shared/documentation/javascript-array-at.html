@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <title>Array.prototype.at() - JavaScript | MDN</title>
+  <script>window.mdnAnalytics = { page: "Array.prototype.at" };</script>
+  <style>.sidebar { display: none; }</style>
+</head>
+<body>
+  <nav aria-label="Breadcrumb">
+    <ol><li><a href="/en-US/docs/Web">References</a></li><li><a href="/en-US/docs/Web/JavaScript">JavaScript</a></li></ol>
+  </nav>
+  <aside class="sidebar">
+    <h4>In this article</h4>
+    <ul><li><a href="#syntax">Syntax</a></li><li><a href="#examples">Examples</a></li></ul>
+  </aside>
+  <main>
+    <article>
+      <h1>Array.prototype.at()</h1>
+      <div class="baseline-indicator">Baseline Widely available. This feature works across the latest devices
+        and browser versions.</div>
+      <p>The <strong>at()</strong> method of Array instances takes an integer value and returns the item at
+         that index, allowing for positive and negative integers. Negative integers count back from the last
+         item in the array.</p>
+      <h2 id="syntax">Syntax</h2>
+      <pre><code>at(index)</code></pre>
+      <h3>Parameters</h3>
+      <p><code>index</code>: Zero-based index of the array element to be returned, converted to an integer.
+         Negative index counts back from the end of the array.</p>
+      <h3>Return value</h3>
+      <p>The element in the array matching the given index. Always returns undefined if index &lt; -array.length
+         or index &gt;= array.length without attempting to access the corresponding property.</p>
+      <h2 id="examples">Examples</h2>
+      <h3>Return the last value of an array</h3>
+      <pre><code>const cart = ["apple", "banana", "pear"];
+const last = cart.at(-1);
+console.log(last); // 'pear'</code></pre>
+      <h2 id="browser_compatibility">Browser compatibility</h2>
+      <table>
+        <tr><th>Chrome</th><th>Edge</th><th>Firefox</th><th>Safari</th></tr>
+        <tr><td>92</td><td>92</td><td>90</td><td>15.4</td></tr>
+      </table>
+      <h2 id="see_also">See also</h2>
+      <ul>
+        <li><a href="/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/indexOf">Array.prototype.indexOf()</a></li>
+        <li><a href="/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/at">String.prototype.at()</a></li>
+      </ul>
+    </article>
+  </main>
+  <footer><p>This page was last modified on 24 December 2026 by MDN contributors.</p></footer>
+</body>
+</html>

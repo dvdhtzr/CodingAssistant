@@ -531,6 +531,40 @@ at a later target version and for a purpose the passage was not approved for, th
 decisions back out of the project's activity and checks no passage text reached it. Full validation
 passed.
 
+#### A second host: MDN for JavaScript, 2026-12-24
+
+The owner chose this on 2026-12-24, to give AEI-1 a documentation variable that can actually move a
+frozen case: `static-web` is the only qualified runtime profile, so HTML, CSS and JavaScript is the
+only lane where generated source is verified by a browser at all.
+
+Two profiles were added to the registry, `mdn-javascript-reference` for `/en-US/docs/Web/JavaScript/`
+and `mdn-web-api` for `/en-US/docs/Web/API/`, both on `developer.mozilla.org`, both at the same byte,
+page and deadline limits as the Python profiles. No retrieval code changed: a profile is data.
+
+Three things about MDN differ from docs.python.org, and each is written down rather than smoothed over.
+
+**Its rank is approved third party, not normative.** ECMA-262 is the specification and Mozilla is not
+the standards body. So every JavaScript profile ranks below a normative Python reference, a packet
+shows that rank beside the citation, and the architecture test now asserts both the rank and the
+sentence in `docs/SECURITY.md` that states it, because raising that claim quietly is the easiest
+mistake to make here.
+
+**It puts no version in its path.** The contracts already allowed for that, so nothing had to bend:
+`VersionInPath` is false and the canonical address is the page itself. But the consequence is a real
+weakening of version fencing, and it is now stated in `docs/SECURITY.md`: for MDN the edition is what
+the owner recorded for the project, not something the page proves. It bounds which projects may use
+the profile at all, not which edition a page describes. A passage from MDN never claims an edition,
+and what it says about availability is in the passage the owner read.
+
+**One locale only.** `/en-US/` is in both prefixes, so a translation of unknown currency is refused by
+the path rules, not by a judgement about its quality.
+
+An MDN-shaped fixture page was added — breadcrumbs, a sidebar, a baseline note, a code sample and a
+compatibility table — and a test reads it to passages under the page's own headings, finds the code
+sample as text, and finds neither the page's script nor its style anywhere in them. The registry test
+also proves a language's versions are its own: `3.13` is not a JavaScript version and `ES2024` is not
+a Python one, and neither is served across.
+
 #### The order-giving page, followed to the model, 2026-12-24
 
 The brief asked for instruction-bearing fixture pages to be tested. Stage B tested what the reader

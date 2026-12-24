@@ -52,10 +52,21 @@ public sealed class DocumentationHostTests
     [Fact]
     public void Only_the_hosts_the_document_names_are_pinned_at_all()
     {
-        // A second host added to the registry has to be argued for in the document, in the same change.
-        Assert.Equal(["docs.python.org"],
+        var section = Security[Security.IndexOf(Section, StringComparison.Ordinal)..];
+        // A third host added to the registry has to be argued for in the document, in the same change.
+        Assert.Equal(["developer.mozilla.org", "docs.python.org"],
             DocumentationSourceRegistry.All.Select(profile => profile.Host).Distinct(StringComparer.Ordinal).Order());
         Assert.All(DocumentationSourceRegistry.All, profile =>
-            Assert.Equal(DocumentationLanguage.Python, profile.Language));
+            Assert.Contains(profile.Language, new[] { DocumentationLanguage.Python, DocumentationLanguage.JavaScript }));
+
+        // Each host serves one language, so a citation's host and its language can never disagree.
+        Assert.All(DocumentationSourceRegistry.All.GroupBy(profile => profile.Host, StringComparer.Ordinal),
+            host => Assert.Single(host.Select(profile => profile.Language).Distinct()));
+
+        // And the document says in which rank MDN is pinned, because that is the claim that would be
+        // easiest to quietly raise.
+        Assert.Contains("approved third party, not as a specification", section, StringComparison.Ordinal);
+        Assert.All(DocumentationSourceRegistry.For(DocumentationLanguage.JavaScript, "ES2024"), profile =>
+            Assert.Equal(DocumentationAuthority.ApprovedThirdParty, profile.Authority));
     }
 }

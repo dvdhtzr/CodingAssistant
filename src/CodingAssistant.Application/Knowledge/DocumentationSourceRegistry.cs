@@ -41,10 +41,12 @@ public static class DocumentationSourceRegistry
 
     private static IReadOnlyList<DocumentationProfile> Build()
     {
-        // Python only. C#, JavaScript and Rust are added as entries, with no new retrieval code,
-        // once the Python path has been measured; see docs/DOCUMENTATION_KNOWLEDGE_PLAN.md.
+        // Python and JavaScript. C# and Rust are added as entries, with no new retrieval code; see
+        // docs/DOCUMENTATION_KNOWLEDGE_PLAN.md.
         DocumentationProfile[] profiles =
         [
+            Mdn("mdn-javascript-reference", ["/en-US/docs/Web/JavaScript/"]),
+            Mdn("mdn-web-api", ["/en-US/docs/Web/API/"]),
             Python("python-howto", DocumentationAuthority.OfficialGuide, ["/howto/"]),
             Python("python-library-reference", DocumentationAuthority.NormativeReference, ["/library/"]),
             Python("python-language-reference", DocumentationAuthority.NormativeReference, ["/reference/"]),
@@ -85,4 +87,41 @@ public static class DocumentationSourceRegistry
             ChunkerVersion,
             MaximumFetchBytes: 524_288,
             MaximumPagesPerFetch: 8);
+
+    /// <summary>
+    /// One family of pages on <c>developer.mozilla.org</c>, the reference the generated static-web
+    /// source is actually written against. Three things about it differ from the Python profiles and
+    /// are deliberate.
+    ///
+    /// Its authority is <see cref="DocumentationAuthority.ApprovedThirdParty"/>, not normative. The
+    /// normative reference for the language is ECMA-262, and Mozilla is not the standards body; MDN is
+    /// a third-party source the owner approved by name, and a packet shows that rank beside the
+    /// citation rather than letting it pass for a specification.
+    ///
+    /// It puts no version in its path, because MDN documents the web platform as it stands rather than
+    /// one edition. So the version fencing here bounds which projects may use the profile at all, and
+    /// not which edition a page describes: a passage from MDN never claims an edition, and an agent
+    /// that needs that has to read what the passage itself says about availability.
+    ///
+    /// Only <c>/en-US/</c> pages are allowed, so a translation of unknown currency is refused by the
+    /// path rules rather than by a judgement about its quality.
+    /// </summary>
+    private static DocumentationProfile Mdn(string profileId, IReadOnlyList<string> pathPrefixes) => new(
+        profileId,
+        ProfileVersion: 1,
+        DocumentationLanguage.JavaScript,
+        MinimumVersion: "ES2015",
+        MaximumVersion: null,
+        DocumentationAuthority.ApprovedThirdParty,
+        DocumentationStability.Stable,
+        Host: "developer.mozilla.org",
+        VersionInPath: false,
+        VersionPathComponents: 0,
+        pathPrefixes,
+        ContentType: "text/html",
+        License: "CC-BY-SA 2.5 for text, CC0 1.0 for code samples",
+        ParserVersion,
+        ChunkerVersion,
+        MaximumFetchBytes: 524_288,
+        MaximumPagesPerFetch: 8);
 }
