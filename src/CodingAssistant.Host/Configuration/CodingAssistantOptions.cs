@@ -115,8 +115,11 @@ public sealed class CodingAssistantOptions
 
         if (DocumentationFetchEnabled)
         {
-            // The boundary is written and the fetcher exists, but nothing calls it: there is no curation
-            // path and no qualification evidence yet. Until both exist, this setting is refused.
+            // The boundary is written, the fetcher exists, and the owner's curation path now calls it,
+            // but nothing here has ever contacted a real documentation host: every test reads a
+            // fixture, so redirect behaviour and the handler's own flags have never been shown together
+            // over a socket. Until that qualification evidence exists, this setting is refused, and
+            // lifting it is the owner's act on that evidence rather than a line in a stage.
             problems.Add("Documentation fetching is not yet qualified for production.");
         }
 

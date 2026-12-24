@@ -76,22 +76,27 @@ public sealed class DocumentationSelectionService(IKnowledgeSourceStore sources,
             return null;
         }
 
-        var provenance = KnowledgeCuration.Read(json);
-        if (provenance.Origin != KnowledgeOrigin.AuthoritativeDocumentation)
-        {
-            return null;
-        }
-
-        if (source.IndexState != KnowledgeIndexState.Published.ToString())
-        {
-            refused.Add(new DocumentationSkip(source.SourceId, NotPublished));
-            return null;
-        }
-
+        KnowledgeProvenance provenance;
         DocumentationReference reference;
         DocumentationProfile profile;
         try
         {
+            // Reading the provenance is inside the guard on purpose. A stored record that no longer
+            // satisfies the curation rules it was written under — because the owner has since narrowed
+            // them — makes exactly this call throw, and one such row must not stop every other source
+            // in the project from grounding anything. It is skipped, and the skip is recorded.
+            provenance = KnowledgeCuration.Read(json);
+            if (provenance.Origin != KnowledgeOrigin.AuthoritativeDocumentation)
+            {
+                return null;
+            }
+
+            if (source.IndexState != KnowledgeIndexState.Published.ToString())
+            {
+                refused.Add(new DocumentationSkip(source.SourceId, NotPublished));
+                return null;
+            }
+
             reference = DocumentationApproval.Reference(provenance);
             profile = DocumentationSourceRegistry.Find(reference.ProfileId);
 
