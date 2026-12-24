@@ -124,6 +124,24 @@ public sealed class BenchmarkCohortTests
     }
 
     [Fact]
+    public void The_marker_for_this_milestone_is_unearned_and_says_exactly_why()
+    {
+        var state = BenchmarkMarker.Evaluate(Cohort(), report: null, reproduction: null, preregistration: null);
+
+        // This is the honest state of AEI-1 as the repository stands: the cohort and the plan are
+        // frozen, nothing has been run, and seven criteria have no accepted evaluator. The marker says
+        // both, and no part of the milestone can be claimed from the packages that are built.
+        Assert.Equal("AEI1_BENCHMARK_BASELINE_PASS", state.Marker);
+        Assert.False(state.Earned);
+        Assert.Equal([BenchmarkMarker.NoTrials, BenchmarkMarker.Unjudgeable], state.Unmet);
+
+        // And the document says the same thing, so the tracker cannot drift from the rule.
+        var progress = File.ReadAllText(Path.Combine(Repository.Root, "docs", "AEI_PROGRESS.md"));
+        Assert.Contains("**Marker:** not earned", progress, StringComparison.Ordinal);
+        Assert.Contains("no trial has", progress, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_reader_refuses_a_manifest_that_is_not_the_one_reviewed()
     {
         var json = Text("cohort.json");

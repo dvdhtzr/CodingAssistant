@@ -1,12 +1,13 @@
 # CodingAssistant — AEI living progress tracker
 
 **Roadmap:** [AEI_ROADMAP.md](AEI_ROADMAP.md), v1.0, owner-approved direction, 2026-12-15.  
-**Status:** AEI-0 is closed. AEI-1 has started: packages AEI-1.1 to AEI-1.3 are built, and no trial has
+**Status:** AEI-0 is closed. AEI-1 has started: every package but AEI-1.4 is built, and no trial has
 been run. Production execution remains disabled.
 
 ## AEI-1 — started on 2026-12-24
 
-**Marker:** not earned. `AEI1_BENCHMARK_BASELINE_PASS` needs every package, and 1.1 to 1.3 exist.
+**Marker:** not earned. `AEI1_BENCHMARK_BASELINE_PASS` is now a rule in code, and it refuses: no trial
+has been run, and seven criteria have no accepted evaluator. A test asserts that refusal, by name.
 
 | Package | State |
 |---|---|
@@ -14,7 +15,7 @@ been run. Production execution remains disabled.
 | AEI-1.2 — versioned fixtures and sealed expectations | Built on 2026-12-24, in JavaScript |
 | AEI-1.3 — paired cohort plan and effort accounting | Built on 2026-12-24 |
 | AEI-1.4 — owner-host preflight and actual baseline trials | Not started; needs the owner's separate authorization |
-| AEI-1.5 — baseline report and preregistration | Not started |
+| AEI-1.5 — baseline report and preregistration | Shape built on 2026-12-24; the report needs 1.4's trials |
 
 ### What AEI-1.1 is
 
@@ -129,6 +130,42 @@ runtime or model change invalidates the pairing, and the host's runtime is not r
 preflight. The order does not depend on it, so the order is frozen now and tested against the rules;
 the digest is the preflight's to record.
 
+### What AEI-1.5's shape is
+
+The report, the lock and the marker, all model-free, so the only thing AEI-1.5 waits on is trials.
+
+`BenchmarkReport.Compose` recomputes every outcome through the trusted scorer rather than taking one
+from a caller, so a report cannot state a result the scorer would not. Beneath the paired readback it
+puts the failure categories, in the scorer's own words with counts of criteria and of trials, and each
+arm's medians — medians, not averages, each saying how many trials it was taken over. Inference calls,
+not tokens: this harness counts calls, and a median labelled tokens would be a figure nobody measured.
+
+What it cannot measure is in the report rather than missing from it. `UnavailableFigures` names tokens
+and repair attempts, which the gate asks for and this harness does not produce.
+
+A reproduction is a second composition of the same trials that agrees on the readback's digest. The same
+trials called model-free is not a reproduction of a model run; one trial's evidence turned round is not
+the same result. Both are tested as refusals.
+
+A target is locked against one baseline report's digest and no other, at or above the charter's floor —
+twenty percentage points, or thirty percent relative — with the holdout untouched and a moment attached.
+Once locked, the figure cannot change and the threshold cannot be lowered. Raising it later is allowed,
+because that makes the target harder rather than the result easier.
+
+### What the marker refuses today
+
+`AEI1_BENCHMARK_BASELINE_PASS` is a rule in code now, and it is a list of refusals: a baseline that is
+not from the pinned model on the owner's host, a pair that never completed, a run the readback refused,
+a criterion with no accepted evaluator, a figure the harness does not measure, a result nobody
+recomputed, or a target not locked against that very report. Each keeps the marker unearned and each is
+named in the answer.
+
+Evaluated against the repository as it stands, it returns two: no trial has been run, and a criterion in
+the cohort has no accepted evaluator. A test asserts exactly those two, so this tracker cannot say the
+milestone is nearer than the rule does. A clean paired baseline on the pinned model would still not earn
+it, because tokens and repair attempts are unmeasured — that is deliberate, and it is where AEI-1.4 and
+the review evaluator have to arrive.
+
 ### The controls that are in force
 
 Eighteen model-free controls pass, and each is a way the scorer could have been talked into a pass:
@@ -206,7 +243,7 @@ owner says to start. Running models or generated code for the benchmark needs it
 | ID | Name | Status |
 |---|---|---|
 | AEI-0 | Baseline and architectural audit | CLOSED on 2026-12-23 — `AEI0_BASELINE_AND_MAPPING_PASS` for `9bccfa59` |
-| AEI-1 | Benchmark framework | STARTED — 1.1 to 1.3 built 2026-12-24; 1.4 needs the owner's authorization |
+| AEI-1 | Benchmark framework | STARTED — 1.1, 1.2, 1.3 and 1.5's shape built 2026-12-24; 1.4 needs the owner's authorization |
 | AEI-2 | Extensible Agent Skills | PLANNED |
 | AEI-3 | Intelligent context management | PLANNED |
 | AEI-4 | Governed commands, workflows and hooks | PLANNED |

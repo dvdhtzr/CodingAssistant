@@ -33,6 +33,7 @@ public static class BenchmarkScoring
     public const string OtherEvaluator = "the result is from another evaluator than the one named";
     public const string WeakerTier = "evidence is source-only and the criterion requires behavior";
     public const string Judged = "judged by an independent qualified evaluator";
+    public const string NotPassed = "the independent evaluator did not pass it";
 
     /// <summary>
     /// Scores one trial. A run that already ended in a timeout or a protocol error keeps that outcome:
@@ -126,7 +127,7 @@ public static class BenchmarkScoring
         }
 
         return new BenchmarkCriterionScore(criterion.CriterionId, row.Outcome,
-            row.Outcome == BenchmarkOutcome.Pass ? Judged : "the independent evaluator did not pass it");
+            row.Outcome == BenchmarkOutcome.Pass ? Judged : NotPassed);
     }
 
     /// <summary>
