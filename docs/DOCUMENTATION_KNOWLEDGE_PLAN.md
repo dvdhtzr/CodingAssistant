@@ -60,7 +60,7 @@ authority order, a language and version binding, chunk metadata, and the measure
 5. **No source registry.** The nearest existing pattern is `Application/Skills/SkillCatalog.cs`:
    embedded in the repository, pinned by SHA-256, read-only, no import at runtime.
 6. **Chunks carry no heading path, canonical URL or parser version**, all of which the context packet
-   below requires.
+   below requires. Stage B settles this for documentation; the existing chunker is untouched.
 7. **No paired measurement.** `benchmarks/tasks.json` drives the M0 harness, which executes untrusted
    code and refuses to run without `--acknowledge-unisolated-m0-risk`. The reusable parts are
    `Investigation/CausalReviewerBenchmark.cs` and the D12 control patterns. The AEI-1 framework is
@@ -237,8 +237,8 @@ endpoint, service registration, database table or frontend surface was added or 
 
 Six Python profiles are registry *data*, so they landed here rather than in stage B: the reference and
 library pages as normative, the tutorial, HOWTOs and what's-new pages as official guides, and setup,
-installation and environments as official ecosystem material. They name a parser and a chunker that do
-not exist yet, which is why no snapshot can satisfy a profile until stage B writes them.
+installation and environments as official ecosystem material. They named a parser and a chunker that did
+not exist yet, which is why no snapshot could satisfy a profile until stage B wrote them, below.
 
 Evidence, local, on Windows, against `main` at `0fb4aae8` plus this work and the uncommitted frontend
 work: `.\Test-CodingAssistant.ps1 -Full` **passed** on 2026-12-23. Backend 2341 tests, 2255 passed,
@@ -249,6 +249,40 @@ One thing the run settled: `RehearsalScriptTests` fails twice when Host.Tests ru
 machine and equally in a clean checkout of `0fb4aae8`, and passes inside the full solution run. It is
 order- or environment-sensitive, not a fault this work introduced and not a broken check. It is worth
 its own look, because a test that only passes in company is a weak guard.
+
+### Stage B, written on 2026-12-23
+
+A reader and a heading-aware splitter, exercised on checked-in pages. Still no network: there is no
+HTTP client, no address is produced from a page, and every page the tests read is a file beside them.
+
+| Added | What it is |
+|---|---|
+| `Domain/Knowledge/DocumentationHtml.cs` | Reads a page into sections of plain text under their headings. Markup is discarded rather than interpreted, attributes are dropped before anything reads them, script and style contents never reach the text, and a page it cannot read plainly is refused |
+| `Domain/Knowledge/DocumentationPage.cs` | Splits a section into passages that each fit one approved source, at paragraph boundaries where it can and at a space otherwise, and binds each passage to its own snapshot |
+| `tests/Shared/documentation/*.html` | Four pages written for the tests, not copies of published pages: a library reference, a tutorial, one for an older version, and one that tries to give the reader orders |
+
+The reader's identity is `html-text.1` and the splitter's is `heading-chunker.1`, and the registry now
+takes both names from the code rather than repeating them as text, so a profile cannot ask for a reader
+the application does not have.
+
+**What the instruction-bearing page settled.** Its hidden, scripted, commented and attribute-borne
+instructions never reach the text: a test names each one and asserts its absence. Its *visible*
+instructions are kept exactly as written, because they are data. So is text the page hid with styling —
+the reader drops the attributes that hid it before anything could read them, and it does not try to
+judge what a person would have seen. That is deliberate and it is the safer way round here: the owner
+approves the extracted passage, not the rendered page, so hidden wording is surfaced to them instead of
+reaching a model unseen. The defence is that all page text is untrusted data, never that the reader
+sanitizes a page.
+
+Evidence, local, on Windows: `dotnet build` and `dotnet format --verify-no-changes` clean; 64
+documentation tests in Domain and 11 in Application pass; the whole backend suite is 2358 tests, 2270
+passed, 86 skipped, **2 failed** — the same `RehearsalScriptTests` pair as before, which exercises a
+PowerShell script neither stage touches and which passed inside the full-script run of the same day.
+It is flaky on this machine, in both directions, and still wants its own look.
+
+Stage B does not retrieve: no passage has been embedded, indexed or put in front of an agent. That
+needs an approved source version in a project, which is the owner's act, and the retrieval path it then
+follows is the one that already exists.
 
 Phase 4 of the owner's brief — letting a project's own files, imports, manifests, target frameworks and
 dependency versions steer retrieval — belongs after D, and only as an input. Detected facts never

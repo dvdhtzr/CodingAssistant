@@ -13,12 +13,12 @@ namespace CodingAssistant.Application.Knowledge;
 public static class DocumentationSourceRegistry
 {
     /// <summary>
-    /// The parser and chunker these profiles require. Both are named here and implemented in stage B;
-    /// until they exist no snapshot can satisfy a profile, which is the intended state.
+    /// The reader and chunker these profiles require, taken from the ones that exist rather than
+    /// repeated as text, so that a profile can never ask for a reader the application does not have.
     /// </summary>
-    public const string ParserVersion = "html-text.1";
+    public const string ParserVersion = DocumentationHtml.ParserVersion;
 
-    public const string ChunkerVersion = "heading-chunker.1";
+    public const string ChunkerVersion = DocumentationPage.ChunkerVersion;
 
     private static readonly Lazy<IReadOnlyList<DocumentationProfile>> Profiles = new(Build);
 
