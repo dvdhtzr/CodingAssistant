@@ -128,6 +128,14 @@ public sealed class DocumentationCurationTests
             entry => entry.GetProperty("title").GetString() == passage.GetProperty("title").GetString());
         Assert.Equal(1, source.GetProperty("version").GetInt32());
 
+        // It names the host read that produced it, and that pointer was checked against the activity
+        // row as it came back from the database, not against the event object that was staged. The
+        // sequence is the first read's, not the second's, so the pointer binds the read it came from.
+        var provenance = JsonDocument.Parse(source.GetProperty("provenanceJson").GetString()!).RootElement;
+        var pointer = Assert.Single(provenance.GetProperty("evidence").EnumerateArray());
+        Assert.Equal(read.GetProperty("readEventSequence").GetInt64(), pointer.GetProperty("sequence").GetInt64());
+        Assert.NotEqual(again.GetProperty("readEventSequence").GetInt64(), pointer.GetProperty("sequence").GetInt64());
+
         // And the documentation allowance has moved by one, while the owner's own sixteen has not.
         var after = (await client.GetFromJsonAsync<JsonElement>(path + "/staged", Token))
             .GetProperty("allowance");

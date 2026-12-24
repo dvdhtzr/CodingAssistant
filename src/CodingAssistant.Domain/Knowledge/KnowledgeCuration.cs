@@ -35,8 +35,11 @@ public enum KnowledgePurpose
 
 public sealed record KnowledgeEvidencePointer(long Sequence, string EventSha256);
 
-/// <summary>Owner-attested import metadata. Locator is inert; never fetched. Evidence is checked
-/// against durable project activity by persistence, not merely asserted by the importer.</summary>
+/// <summary>Owner-attested import metadata. The locator is inert for every origin but
+/// <see cref="KnowledgeOrigin.AuthoritativeDocumentation"/>, where the Host read it once on the owner's
+/// own act and the evidence names that read; it is never read again, never given to an agent, and an
+/// approved passage is text and not an address to follow. Evidence is checked against durable project
+/// activity by persistence, not merely asserted by the importer.</summary>
 public sealed record KnowledgeProvenance(KnowledgeOrigin Origin, KnowledgeClaim Claim, string Locator,
     string Revision, string License, DateOnly ReviewedOn, DateOnly ReviewBy, string Limitations,
     IReadOnlyList<KnowledgePurpose> Purposes, IReadOnlyList<KnowledgeEvidencePointer> Evidence);
@@ -81,7 +84,9 @@ public static class KnowledgeCuration
         switch (value.Origin)
         {
             case KnowledgeOrigin.AuthoritativeDocumentation:
-                if (value.Claim != KnowledgeClaim.Reference || value.Evidence.Count != 0 ||
+                // Exactly one pointer: the host read that produced this passage. A passage cannot claim
+                // a documentation origin without it, so hand-written text belongs to another origin.
+                if (value.Claim != KnowledgeClaim.Reference || value.Evidence.Count != 1 ||
                     !Uri.TryCreate(value.Locator, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
                     !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) ||
                     uri.IsLoopback || uri.HostNameType != UriHostNameType.Dns)
@@ -196,6 +201,19 @@ public static class KnowledgeCuration
                 e.Sequence == row.Sequence && e.EventSha256 == EvidenceDigest(row))))
         {
             throw new DomainException(ErrorCode.SourceChanged);
+        }
+
+        if (value.Origin == KnowledgeOrigin.AuthoritativeDocumentation)
+        {
+            // The one row it names must be the owner's own documentation read. The check above has
+            // already bound it to this project, to a host observation, and to its exact digest.
+            if (rows.Count != 1 ||
+                !rows.All(row => row.Kind == "DocumentationPagesRead" && row.Actor == ActivityActor.HumanOwner))
+            {
+                throw new DomainException(ErrorCode.InvalidState);
+            }
+
+            return;
         }
 
         if (value.Origin != KnowledgeOrigin.InstitutionalLearning)

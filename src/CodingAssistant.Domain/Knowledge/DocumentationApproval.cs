@@ -31,12 +31,10 @@ public static class DocumentationApproval
             DateOnly.FromDateTime(now.UtcDateTime.AddDays(ReviewDays)),
             Limitations(snapshot),
             purposes,
-            // No evidence pointer: the curation record refuses one for this origin, because until now
-            // a documentation locator was inert and nothing was ever opened. The host read that
-            // produced this passage IS an observation, and the staged row and the activity event both
-            // carry its sequence and digest, but attaching it here would change an authoritative rule.
-            // That change is the owner's to make; without it the trail stays in the activity log.
-            []);
+            // The host read that produced this passage, by the sequence and digest the staging row was
+            // built from. The curation record requires exactly one such pointer for this origin, so a
+            // passage cannot be approved as documentation unless the read that produced it is recorded.
+            [new KnowledgeEvidencePointer(staged.ReadEventSequence, staged.ReadEventSha256)]);
 
         // Serializing it here means an invalid provenance is refused before anything is stored.
         _ = KnowledgeCuration.Serialize(provenance);

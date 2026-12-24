@@ -81,12 +81,13 @@ public sealed class KnowledgeCurationPersistenceTests(TestDatabase db) : IClassF
         await Assert.ThrowsAsync<DomainException>(() => Sources.RequireCurrentAsync(draft.ProjectId, draft.SourceId,
             approved.Version, approved.ApprovalSha256, Token));
     }
-    private static KnowledgeProvenance Documentation(string url)
+    private static KnowledgeProvenance Documentation(string url, ActivityEvent read)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         return new(KnowledgeOrigin.AuthoritativeDocumentation, KnowledgeClaim.Reference, url,
             "3.13 @ " + Sha256Hex.Of(url).Value[..16], "PSF-2.0", today, today.AddDays(180),
-            "Reference material for one version only.", [KnowledgePurpose.Implementation], []);
+            "Reference material for one version only.", [KnowledgePurpose.Implementation],
+            [new(read.Sequence, KnowledgeCuration.EvidenceDigest(read))]);
     }
 
     [Fact]
@@ -94,6 +95,8 @@ public sealed class KnowledgeCurationPersistenceTests(TestDatabase db) : IClassF
     {
         var seed = await SeedAsync();
         var project = seed.ProjectId;
+        var read = await EvidenceAsync(project, Sha256Hex.Of("read").Value, ActivityActor.HumanOwner,
+            "DocumentationPagesRead");
 
         // Fill the allowance for sources the owner writes by hand, exactly as before this split.
         for (var i = 0; i < EfKnowledgeSourceStore.MaximumAuthorizedSources; i++)
@@ -114,7 +117,7 @@ public sealed class KnowledgeCurationPersistenceTests(TestDatabase db) : IClassF
                 SourceId = HexId.New(),
                 Title = "Passage " + i,
                 Text = "Passage " + i + " of a documentation page.",
-                Provenance = Documentation("https://docs.python.org/3.13/library/csv.html"),
+                Provenance = Documentation("https://docs.python.org/3.13/library/csv.html", read),
             }));
         }
 
@@ -138,5 +141,17 @@ public sealed class KnowledgeCurationPersistenceTests(TestDatabase db) : IClassF
         Assert.Equal(19, (await Sources.AllowanceAsync(project, KnowledgeOrigin.AuthoritativeDocumentation, Token))
             .Authorized);
         Assert.Equal(16, (await Sources.AllowanceAsync(project, KnowledgeOrigin.ProjectReference, Token)).Authorized);
+
+        // A passage may only name the owner's own documentation read. Any other host observation, and
+        // any event of another project, is refused before a row is written.
+        var other = await EvidenceAsync(project, Sha256Hex.Of("read").Value, ActivityActor.LeadSoftwareEngineer,
+            "LeadReviewCompleted");
+        await Assert.ThrowsAsync<DomainException>(() => ApproveAsync(seed with
+        {
+            SourceId = HexId.New(),
+            Title = "Cited the wrong event",
+            Text = "A passage that names a review instead of a read.",
+            Provenance = Documentation("https://docs.python.org/3.13/library/csv.html", other),
+        }));
     }
 }

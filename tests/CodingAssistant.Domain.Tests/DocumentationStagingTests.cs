@@ -54,9 +54,11 @@ public sealed class DocumentationStagingTests
         Assert.Equal(profile.License, provenance.License);
         Assert.Contains("3.13", provenance.Revision, StringComparison.Ordinal);
         Assert.Contains(Url, provenance.Limitations, StringComparison.Ordinal);
-        // The curation record allows a documentation source no evidence pointer, so the draft carries
-        // none. The read event that produced it is on the staged row and in the activity log instead.
-        Assert.Empty(provenance.Evidence);
+        // The draft names the host read that produced the passage, and names only that: the curation
+        // record requires exactly one pointer for this origin, and it is the staged row's own read.
+        var pointer = Assert.Single(provenance.Evidence);
+        Assert.Equal(staged.ReadEventSequence, pointer.Sequence);
+        Assert.Equal(staged.ReadEventSha256, pointer.EventSha256);
         Assert.Equal(7, staged.ReadEventSequence);
 
         // And the existing approval path accepts it as it stands.

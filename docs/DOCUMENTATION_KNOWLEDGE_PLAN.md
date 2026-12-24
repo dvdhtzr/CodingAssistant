@@ -429,12 +429,12 @@ by `Validate()`. Stage D needs that refusal lifted, and lifting it is the owner'
 qualification evidence, not a line in a stage. Until then the read endpoint can only answer
 `DOCUMENTATION_FETCH_DISABLED`, which is a reasonable thing to build and test against.
 
-**One existing comment will have to change, and it should be changed deliberately.**
-`KnowledgeProvenance` is documented as "Locator is inert; never fetched." After stage D a documentation
-locator *is* what was fetched, at the owner's act, with the event recorded. The sentence is load-bearing
-for every other origin, so the amendment should narrow it rather than delete it: inert for every origin
-but `AuthoritativeDocumentation`, where the Host fetched it on the owner's act and the evidence names
-the event.
+**One existing comment had to change, and it was changed deliberately.** `KnowledgeProvenance` was
+documented as "Locator is inert; never fetched." After stage D a documentation locator *is* what was
+fetched, at the owner's act, with the event recorded. The sentence is load-bearing for every other
+origin, so the amendment narrowed it rather than deleting it: inert for every origin but
+`AuthoritativeDocumentation`, where the Host read it on the owner's act and the evidence names the
+event.
 
 **What was built, and where it departs from the design above.**
 
@@ -451,13 +451,12 @@ the event.
   endpoints take a caller-supplied provenance, so reusing them would have meant either trusting the
   caller or special-casing them. The approval itself is unchanged: the same `KnowledgeSourceApproval`
   preview, the same `APPROVE KNOWLEDGE <hash>` phrase, the same version row.
-- **The evidence pointer is not attached, and that is the pending amendment, not an oversight.**
-  `KnowledgeCuration.Serialize` does not merely document that a documentation locator is inert — it
-  enforces it, refusing any `AuthoritativeDocumentation` provenance that carries evidence. So the draft
-  carries none, and the trail to the host read lives on the staging row and in the
-  `DocumentationPagesRead` activity event instead. Attaching it would change an authoritative curation
-  rule, which is the owner's act; the comment named in the last paragraph of this stage turns out to be
-  a rule, so the owner's decision now has something to enforce it.
+- **The evidence pointer was not attached when the stage was built, and the owner's amendment of
+  2026-12-24 attached it.** `KnowledgeCuration.Serialize` did not merely document that a documentation
+  locator is inert — it enforced it, refusing any `AuthoritativeDocumentation` provenance that carried
+  evidence, so the stage shipped with the trail on the staging row and in the `DocumentationPagesRead`
+  event alone. Changing that was the owner's act, not a line in a stage; see
+  [the evidence amendment](#the-evidence-amendment-approved-by-the-owner-on-2026-12-24-and-in-force).
 - **Purposes cross the API by name**, not as enum ordinals, on these endpoints only: an unknown name is
   refused rather than ignored. `GET /api/features` now reports `documentationFetchEnabled`, so the page
   tells the owner that reading is off rather than hiding the control.
@@ -474,6 +473,93 @@ the event.
 Phase 4 of the owner's brief — letting a project's own files, imports, manifests, target frameworks and
 dependency versions steer retrieval — belongs after D, and only as an input. Detected facts never
 override owner policy or the authority order.
+
+### The evidence amendment, approved by the owner on 2026-12-24 and in force
+
+The owner approved this amendment on 2026-12-24 and it is applied. A documentation source now names the
+host read that produced it, and will not serialize without it. The wording below is the amendment itself;
+what follows it records what the change touched.
+
+#### The rule it replaced
+
+`KnowledgeProvenance` was documented as "Locator is inert; never fetched", and `KnowledgeCuration.Serialize`
+enforced that for `AuthoritativeDocumentation` by refusing any provenance whose `Evidence` was not empty:
+
+```csharp
+case KnowledgeOrigin.AuthoritativeDocumentation:
+    if (value.Claim != KnowledgeClaim.Reference || value.Evidence.Count != 0 ||
+```
+
+The rule was right while a documentation locator was only ever a string an owner typed. After stage D the
+Host has read that address itself, at the owner's act, and written a `DocumentationPagesRead` event whose
+sequence and digest are on the staging row. The passage can name the read that produced it, and today the
+rule forbids it to.
+
+#### What the amendment says
+
+> A documentation source names the host read that produced it. `AuthoritativeDocumentation` provenance
+> carries exactly one evidence pointer: the `DocumentationPagesRead` activity event, written by the Host
+> on the owner's own act, in the same project, whose digest the staged passage was built from. The
+> locator stays inert for every other origin, and inert in the sense that still matters for this one:
+> nothing reads it again, no agent is given it, and an approved passage is text, not an address to
+> follow. What changes is that a passage can no longer claim a documentation origin without the recorded
+> read that produced it.
+
+#### The change it made
+
+Three places, and nothing else:
+
+1. `KnowledgeCuration.Serialize`, the documentation case: `value.Evidence.Count != 0` becomes
+   `value.Evidence.Count != 1`.
+2. `KnowledgeCuration.RequireEvidence`, a clause beside the one that already guards institutional
+   learning: for `AuthoritativeDocumentation`, the single named row must be `DocumentationPagesRead`
+   by `ActivityActor.HumanOwner`. The generic check above it already requires the row to be in the same
+   project, to be a `HostObservation`, and to match the pointer's digest exactly.
+3. `DocumentationApproval.Draft`: the comment where the pointer is refused becomes the pointer itself,
+   `[new KnowledgeEvidencePointer(staged.ReadEventSequence, staged.ReadEventSha256)]`. No new plumbing is
+   needed: `EfDocumentationStagingStore` already stages each row with `KnowledgeCuration.EvidenceDigest`
+   of the read event, so the passage can only ever cite its own read.
+
+#### What it moves, and what it does not
+
+- **No stored approval changes.** The pointer is inside the provenance and so inside the approval hash,
+  but no documentation source has ever been approved, on any machine, because reading a host has never
+  been enabled. Nothing has a hash to invalidate.
+- **It closes the hand-typed documentation path.** `POST /knowledge/sources/approve` takes a
+  caller-supplied provenance, so today an owner can mint an `AuthoritativeDocumentation` source by hand
+  with no read behind it. Under the amendment they cannot: hand-written text is `ProjectReference` or
+  `InstitutionalLearning`, and documentation origin means a page the Host actually read. That is a
+  tightening, and it is the main thing the owner is being asked to agree to.
+- **Two existing tests built a documentation provenance with no evidence** and now seed a read event:
+  `KnowledgeCurationTests.Reference()` and `KnowledgeCurationPersistenceTests.Documentation`.
+- **It needed one test more**: approval of a staged passage whose read event is read back from the
+  database, not from memory, since `EvidenceDigest` covers the event's timestamp and payload and the
+  digest is computed at staging time. The host curation test now asserts it.
+- **It does not touch** the owner's phrase, immutability, the 8,192-byte cap, the separate documentation
+  allowance, the purposes, or the refusal that keeps reading off until the owner enables it.
+
+#### What it bought
+
+The trail existed either way: the read is in the activity log and on the staging row. What the amendment
+buys is that the trail cannot be missing, and cannot be fabricated by a caller, because the source will
+not serialize without it and the pointer is checked against the project's own activity row as it comes
+back from the database.
+
+#### As applied, 2026-12-24
+
+- `KnowledgeProvenance`'s summary now says the locator is inert for every origin but
+  `AuthoritativeDocumentation`, where the Host read it once on the owner's act and the evidence names
+  that read; it is never read again, never given to an agent, and an approved passage is text.
+- `Serialize` requires exactly one pointer for that origin; `RequireEvidence` requires the one row it
+  names to be a `DocumentationPagesRead` event by `ActivityActor.HumanOwner`, on top of the project,
+  host-observation and digest checks it already made. `DocumentationApproval.Draft` fills the pointer
+  from the staged row's own read.
+- Tests: `KnowledgeCurationTests` refuses documentation with no pointer and with two;
+  `KnowledgeCurationPersistenceTests` refuses a passage that names a review instead of a read;
+  `DocumentationStagingTests` pins the pointer to the staged row; and the host approval test asserts
+  that the approved source names the first read's sequence and not the second's, which is the read-back
+  the digest needed, since the evidence is checked against the activity row from the database while the
+  digest was computed when the passage was staged.
 
 ## 7. Decisions the owner made
 
