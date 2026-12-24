@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Capabilities;
@@ -284,6 +285,7 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 context.McpCapabilityGrants.Add(McpCapabilityGrant.Approve(mcp, mcp.Confirmation(), now));
                 context.KnowledgeSources.Add(KnowledgeSourceVersion.Approve(knowledgeDraft,
                     KnowledgeSourceApproval.Preview(knowledgeDraft).Confirmation, now));
+                context.DocumentationStaging.Add(StagedPage(project.Id, now));
                 context.AgentRoleModels.Add(AgentRoleModel.Choose(project.Id, AgentRole.TechnicalLead, "qwen2.5-coder:14b", now));
                 context.InferenceLeases.Add(InferenceLease.Start(project.Id, AgentRole.TechnicalLead, "ref", null,
                     "qwen2.5-coder:14b", now));
@@ -456,6 +458,19 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
             Assert.True(orphans == 0, $"{table} kept rows of a deleted project");
             Assert.True(survivors > 0, $"{table} lost rows of another project (or the test did not fill it)");
         }
+    }
+
+    /// <summary>A schema-only staged passage. Nothing is fetched: the page is a file beside the tests.</summary>
+    private static StagedDocumentation StagedPage(ProjectId projectId, DateTimeOffset now)
+    {
+        var profile = DocumentationSourceRegistry.Find("python-library-reference");
+        var excerpt = DocumentationPage.Excerpts(DocumentationFixtures.Page(DocumentationFixtures.CsvLibrary))[0];
+        var whole = new DateTimeOffset(now.UtcDateTime.AddTicks(-(now.UtcDateTime.Ticks % TimeSpan.TicksPerSecond)),
+            TimeSpan.Zero);
+        var snapshot = DocumentationPage.Snapshots(profile, "3.13", "https://docs.python.org/3.13/library/csv.html",
+            "3.13", [excerpt], whole, DocumentationCacheStatus.Fetched, now)[0];
+        return StagedDocumentation.Stage(HexId.New(), projectId, profile, snapshot, excerpt, 1,
+            Sha256Hex.Of("schema-only read event").Value, now);
     }
 
     private static void SeedCoordinationEpoch(AppDbContext context, EngineeringRunState run, CollaborationSession session,

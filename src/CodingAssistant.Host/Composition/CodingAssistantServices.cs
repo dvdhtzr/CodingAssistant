@@ -72,6 +72,10 @@ public static partial class CodingAssistantServices
             WaitTimeout = options.InferenceQueueTimeout,
         }, new JobRunnerOptions());
         services.AddAgents(new OllamaTransportOptions { RequestTimeout = TimeSpan.FromMinutes(options.ModelTimeoutMinutes) });
+
+        // Always registered, and refusing every call until the owner enables fetching, so the endpoints
+        // answer with that refusal instead of failing to resolve a service.
+        services.AddDocumentationFetcher(options.DocumentationFetchEnabled);
         if (options.McpFixtureEnabled)
         {
             services.AddSingleton(new McpFixtureOptions(options.McpFixturePort));

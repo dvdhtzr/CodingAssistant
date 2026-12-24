@@ -52,3 +52,26 @@
 .knowledge-confirmation {
   border-color: #f1cd8b !important;
 }
+
+/* Documentation curation: the owner reads a pinned page, then approves what it yielded. */
+.documentation-curation pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.documentation-bounds {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.documentation-read {
+  font-weight: 600;
+}
+
+.documentation-staged {
+  border: 1px solid currentColor;
+  margin-block: 0.75rem;
+  padding: 0.75rem;
+}

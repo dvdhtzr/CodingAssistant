@@ -90,7 +90,11 @@ public sealed class ActivityCatalogTests
     [Fact]
     public void Catalog_carries_the_v1_kinds_and_the_job_kinds()
     {
-        Assert.Equal(144, ActivityCatalog.All.Count);
+        Assert.Equal(146, ActivityCatalog.All.Count);
+        Assert.Equal(ActivityCategory.System, ActivityCatalog.CategoryOf("DocumentationPagesRead"));
+        Assert.Equal("Owner read documentation pages from a pinned profile; no page text is in this event",
+            ActivityCatalog.LabelOf("DocumentationPagesRead"));
+        Assert.Equal(ActivityCategory.System, ActivityCatalog.CategoryOf("DocumentationStagingDiscarded"));
         Assert.Equal(ActivityCategory.Diagnostics, ActivityCatalog.CategoryOf("JobNextStepStopped"));
         Assert.Equal(ActivityCategory.Team, ActivityCatalog.CategoryOf("RoleKnowledgeJobAdmitted"));
         Assert.Equal("Owner admitted exact role knowledge for one job", ActivityCatalog.LabelOf("RoleKnowledgeJobAdmitted"));

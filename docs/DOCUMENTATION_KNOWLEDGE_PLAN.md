@@ -372,10 +372,10 @@ callback to redirect. Reaching a local listener would mean adding exactly the se
 to close. The four flags are therefore proved by reading the one construction the fetcher uses, not by
 a request over a socket, and nothing in this stage has made a real request at all.
 
-### Stage D, designed on 2026-12-24 and not built
+### Stage D, designed and built on 2026-12-24
 
-Where the owner's click lives, and how a fetched page becomes an approved source. Nothing below is
-written yet, and one thing it needs is not the designer's to decide (the last paragraph).
+Where the owner's click lives, and how a fetched page becomes an approved source. The design below was
+written first; what was built follows it, with the three differences recorded at the end of the stage.
 
 **It reuses the approval path rather than adding one.** A documentation passage is already shaped like
 an approved source: `KnowledgeOrigin.AuthoritativeDocumentation` exists, and `KnowledgeProvenance`
@@ -435,6 +435,41 @@ locator *is* what was fetched, at the owner's act, with the event recorded. The 
 for every other origin, so the amendment should narrow it rather than delete it: inert for every origin
 but `AuthoritativeDocumentation`, where the Host fetched it on the owner's act and the evidence names
 the event.
+
+**What was built, and where it departs from the design above.**
+
+- `StagedDocumentation` (Domain) is the staging row: project, profile, canonical address, document
+  version, heading path, title, text, content hash, retrieval time, and the read event's sequence and
+  digest. `DocumentationApproval` turns one row into a `KnowledgeSourceDraft` with host-filled
+  provenance. `DocumentationCurationService` (Application) reads, lists, previews, approves and
+  discards. `EfDocumentationStagingStore` writes the read event and the rows in one transaction, with a
+  unique index on (project, content hash) so an unchanged page read twice stages nothing new. Migration
+  `20261224121533_DocumentationStaging`.
+- **Approval has its own two endpoints, not the existing ones.** `POST /knowledge/documentation/staged/{id}/preview`
+  and `.../approve` were added instead of routing through `POST /knowledge/sources/approve`. The design
+  required that the Host fill the provenance and the caller never assert it; the existing source
+  endpoints take a caller-supplied provenance, so reusing them would have meant either trusting the
+  caller or special-casing them. The approval itself is unchanged: the same `KnowledgeSourceApproval`
+  preview, the same `APPROVE KNOWLEDGE <hash>` phrase, the same version row.
+- **The evidence pointer is not attached, and that is the pending amendment, not an oversight.**
+  `KnowledgeCuration.Serialize` does not merely document that a documentation locator is inert — it
+  enforces it, refusing any `AuthoritativeDocumentation` provenance that carries evidence. So the draft
+  carries none, and the trail to the host read lives on the staging row and in the
+  `DocumentationPagesRead` activity event instead. Attaching it would change an authoritative curation
+  rule, which is the owner's act; the comment named in the last paragraph of this stage turns out to be
+  a rule, so the owner's decision now has something to enforce it.
+- **Purposes cross the API by name**, not as enum ordinals, on these endpoints only: an unknown name is
+  refused rather than ignored. `GET /api/features` now reports `documentationFetchEnabled`, so the page
+  tells the owner that reading is off rather than hiding the control.
+- The page is `DocumentationCuration.tsx` with `documentationApi.ts` and `documentationModel.ts`
+  beside the knowledge page, mounted at its foot. Every address it may call is one of four fixed
+  routes built from a checked passage id; the panel itself opens no request.
+- Tests: 2 Domain (`DocumentationStagingTests`), 5 Host over the real endpoints
+  (`DocumentationCurationTests`, the first of them proving the read is refused while the owner has
+  enabled nothing), 8 frontend (`documentation-model.test.ts`), and the cascade test
+  (`Deleting_a_project_leaves_no_rows_behind_and_keeps_other_projects`) now seeds the new table, as it
+  does every table with a foreign key to projects.
+- Nothing has yet opened a real address. The reader is a fixture in every test but the refusal one.
 
 Phase 4 of the owner's brief — letting a project's own files, imports, manifests, target frameworks and
 dependency versions steer retrieval — belongs after D, and only as an input. Detected facts never

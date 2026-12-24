@@ -58,6 +58,32 @@ test(
       const base = '/api/projects/' + project;
       const knowledge = base + '/knowledge';
       const specimen = 'SQLite WAL <img src=x onerror=alert(1)> literal text';
+      const documentationProfile = {
+        profileId: 'python-library-reference',
+        language: 'Python',
+        host: 'docs.python.org',
+        title: 'Python Standard Library',
+        authority: 'NormativeReference',
+        stability: 'Stable',
+        license: 'PSF-2.0',
+        versions: ['3.12', '3.13'],
+        pathPrefixes: ['/library/'],
+        maximumPagesPerFetch: 8,
+      };
+      const stagedPassage = {
+        id: 'd'.repeat(32),
+        profileId: 'python-library-reference',
+        canonicalUrl: 'https://docs.python.org/3.13/library/csv.html',
+        documentVersion: '3.13',
+        authority: 'NormativeReference',
+        headingPath: ['csv', 'Reader objects'],
+        title: 'csv - Reader objects',
+        text: 'Staged documentation text <img src=x onerror=alert(1)> stays literal.',
+        ordinal: 0,
+        bytes: 68,
+        contentSha256: 'e'.repeat(64),
+        retrievedUtc: '2026-12-24T10:00:00+00:00',
+      };
       await page.route('**/api/**', async (route) => {
         const req = route.request(),
           p = new URL(req.url()).pathname;
@@ -247,6 +273,11 @@ test(
             ],
             nextAfter: 1,
           });
+        // The documentation panel reads its pinned profiles and whatever is staged, nothing else.
+        if (p.endsWith('/knowledge/documentation/profiles'))
+          return json(p.startsWith(knowledge) ? [documentationProfile] : []);
+        if (p.endsWith('/knowledge/documentation/staged'))
+          return json(p.startsWith(knowledge) ? [stagedPassage] : []);
         unexpected.push([req.method(), p]);
         return route.fulfill({ status: 404 });
       });
@@ -310,6 +341,11 @@ test(
           .getAttribute('href'),
         new RegExp('project=' + project),
       );
+      // The documentation panel shows what is staged, as text, under the profile's own bounds.
+      await page.getByText('csv - Reader objects', { exact: true }).waitFor();
+      await page.getByText('docs.python.org', { exact: false }).first().waitFor();
+      assert.equal(await page.locator('img[src=x]').count(), 0);
+
       await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(other);
       await page.getByText('No approved sources.').waitFor();
       assert.equal(await page.getByText('Storage policy · v1', { exact: true }).count(), 0);
@@ -318,6 +354,10 @@ test(
         await page.getByText('QaEngineer · RoleKnowledgeCitation', { exact: true }).count(),
         0,
       );
+      await page.getByText('No documentation profiles are pinned.').waitFor();
+      assert.equal(await page.getByText('csv - Reader objects', { exact: true }).count(), 0);
+      assert.equal(await page.getByText('Staged documentation text', { exact: false }).count(), 0);
+
       assert.deepEqual(writes, [
         'approve',
         'index',

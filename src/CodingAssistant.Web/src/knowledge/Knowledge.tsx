@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getJson as standaloneRead, projectPath } from '../shared/api';
 import type { WorkspaceBoundary } from '../shared/workspaceBoundary';
+import { DocumentationCuration } from './DocumentationCuration';
 import { CurationFields, emptyProvenance, type Provenance } from './CurationFields';
 import {
   knowledgePath,
@@ -1010,6 +1011,12 @@ export function ProjectKnowledge({
           </article>
         )}
       </section>
+      <DocumentationCuration
+        project={project}
+        model={model}
+        disabled={mutationBlocked}
+        onApproved={() => setRefresh((n) => n + 1)}
+      />
     </div>
   );
 }
