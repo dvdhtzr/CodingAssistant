@@ -2,7 +2,12 @@
 
 CodingAssistant can read a public GitHub commit today. It cannot change one, and this page does not
 open that door. It says what a change would have to look like, so the next person does not have to
-work it out from scratch. **Nothing here is approved.** Each step still needs the owner's decision.
+work it out from scratch.
+
+**Update, 2026-12-23:** the owner approved local patches for GitHub projects, never a push, and building
+one allowed version in Docker with packages from two sites. That part is built, see
+[repository runs](qualification/REPOSITORY_RUNS.md). It replaces the two sections on Docker and package
+downloads below for that version only. Generated changes are still not written or run.
 
 ## The shape of a change
 
