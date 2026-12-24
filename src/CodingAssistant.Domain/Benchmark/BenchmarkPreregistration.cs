@@ -99,6 +99,7 @@ public static class BenchmarkMarker
     public const string Unmeasured = "a required figure was not recorded for every trial";
     public const string NotReproduced = "no independent recomputation agrees with this report";
     public const string NotPreregistered = "no target was locked against this baseline";
+    public const string NotPreflighted = "the trials were not run under a preflight that allowed them";
     public const string NoTrials = "no trial has been run";
 
     /// <summary>
@@ -106,7 +107,8 @@ public static class BenchmarkMarker
     /// absence of a failure: every requirement is checked for, and an unmet one is stated.
     /// </summary>
     public static BenchmarkMarkerState Evaluate(BenchmarkCohort cohort, BenchmarkReport? report,
-        BenchmarkReport? reproduction, BenchmarkPreregistration? preregistration)
+        BenchmarkReport? reproduction, BenchmarkPreregistration? preregistration,
+        BenchmarkReadiness? readiness = null)
     {
         ArgumentNullException.ThrowIfNull(cohort);
         var unmet = new List<string>();
@@ -149,6 +151,13 @@ public static class BenchmarkMarker
             if (preregistration is null || preregistration.BaselineReportSha256 != report.Digest())
             {
                 unmet.Add(NotPreregistered);
+            }
+
+            if (report.Kind == BenchmarkEvidenceKind.ActualModel && readiness is not { MayBegin: true })
+            {
+                // Trials on the model are the owner's to allow. A baseline from trials no preflight
+                // allowed is a result nobody authorized, however clean the result looks.
+                unmet.Add(NotPreflighted);
             }
         }
 
