@@ -372,6 +372,70 @@ callback to redirect. Reaching a local listener would mean adding exactly the se
 to close. The four flags are therefore proved by reading the one construction the fetcher uses, not by
 a request over a socket, and nothing in this stage has made a real request at all.
 
+### Stage D, designed on 2026-12-24 and not built
+
+Where the owner's click lives, and how a fetched page becomes an approved source. Nothing below is
+written yet, and one thing it needs is not the designer's to decide (the last paragraph).
+
+**It reuses the approval path rather than adding one.** A documentation passage is already shaped like
+an approved source: `KnowledgeOrigin.AuthoritativeDocumentation` exists, and `KnowledgeProvenance`
+already carries a locator, a revision, a licence, review dates, purposes and evidence pointers that
+persistence checks against durable activity. So stage D adds the act of reading pages and holding what
+was read. Approval itself stays `POST /sources/preview` and `POST /sources/approve`, unchanged, one
+passage at a time, with the owner's exact `APPROVE KNOWLEDGE <hash>` phrase.
+
+**The path, end to end.**
+
+1. The owner opens a project's knowledge page and chooses a language and a version. The profiles that
+   serve that version are offered, strongest authority first, from the pinned registry.
+2. The owner gives up to eight addresses. They are not links the program found: nothing crawls, and no
+   address is produced from a page. Each is made canonical for the chosen profile and version, and one
+   that is not canonical is refused with the reason, before anything is opened.
+3. `POST /knowledge/documentation/read` is the only call that reaches a host. It fetches, reads each
+   page into sections, splits each section into passages that fit one approved source, builds one
+   immutable snapshot per passage, and writes them to a staging table with the fetch's activity event.
+   Nothing is approved, nothing is indexed, and no agent can see any of it.
+4. `GET /knowledge/documentation/staged` lists what is waiting: for each passage its heading path, its
+   canonical address, its document version, its authority, its size and its content hash, with the text
+   itself so the owner reads what they are approving rather than a summary of it.
+5. The owner approves passages one at a time through the existing endpoints. **The Host fills in the
+   provenance from the staged snapshot; the caller cannot assert it.** Locator is the canonical address,
+   revision is the document version with the snapshot digest, licence is the profile's, and the evidence
+   pointer is the fetch event. A request that supplies its own provenance for a documentation source is
+   refused.
+6. Approved passages reach an agent exactly as any other source does: index, search, role budgets,
+   citation ids, the existing activity events. Stage D adds no retrieval code.
+
+**What the staging table holds and how it behaves.** One row per snapshot, keyed by project and
+snapshot digest. Reading the same unchanged page twice produces the same digest and therefore no second
+row: the answer says it is already staged, or already approved, and nothing is duplicated. A row can be
+discarded by the owner, and that is recorded. A row is never silently removed, and an approved passage
+never depends on its row surviving: the approved source stands on its own, as every other does.
+
+**Two activity kinds**, both bounded and both free of page text: one for the read, naming the profile,
+the version, the addresses and the number of passages; one for a discard. The approval events are the
+ones that already exist.
+
+**Where the click lives.** The knowledge page is 1,015 lines today, so this is a sibling component
+rather than more of it, project-scoped, with the staged passages as the centre of the page. The read
+button is the one control in the product that causes a request to leave the computer, and it says so.
+
+**What stage D must not do.** It must not fetch anything during an assignment, offer an address the
+owner did not give, follow a link, keep a page that was not approved beyond its staging row, or let a
+passage be approved without the owner's exact phrase.
+
+**The precondition that is not the designer's to decide.** `DocumentationFetchEnabled` is still refused
+by `Validate()`. Stage D needs that refusal lifted, and lifting it is the owner's act on their own
+qualification evidence, not a line in a stage. Until then the read endpoint can only answer
+`DOCUMENTATION_FETCH_DISABLED`, which is a reasonable thing to build and test against.
+
+**One existing comment will have to change, and it should be changed deliberately.**
+`KnowledgeProvenance` is documented as "Locator is inert; never fetched." After stage D a documentation
+locator *is* what was fetched, at the owner's act, with the event recorded. The sentence is load-bearing
+for every other origin, so the amendment should narrow it rather than delete it: inert for every origin
+but `AuthoritativeDocumentation`, where the Host fetched it on the owner's act and the evidence names
+the event.
+
 Phase 4 of the owner's brief — letting a project's own files, imports, manifests, target frameworks and
 dependency versions steer retrieval — belongs after D, and only as an input. Detected facts never
 override owner policy or the authority order.
