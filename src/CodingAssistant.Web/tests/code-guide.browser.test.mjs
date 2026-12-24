@@ -156,6 +156,19 @@ const runStep = (kind, status, more = {}) => ({
   failedTests: [],
   ...more,
 });
+const change = (status, more = {}) => ({
+  id: '5'.repeat(32),
+  sourceRevision: saved.sourceRevision,
+  request: 'Show how long each recipe takes.',
+  status,
+  errorCode: null,
+  model: 'local:9b',
+  summary: null,
+  patch: null,
+  patchSha256: null,
+  createdUtc: time,
+  ...more,
+});
 const shot = async (page, name) => {
   if (process.env.CA_SHOTS)
     await page.screenshot({ path: `${process.env.CA_SHOTS}/${name}.png`, fullPage: true });
@@ -170,7 +183,14 @@ async function withPage(run) {
       deviceScaleFactor: process.env.CA_SHOTS ? 2 : 1,
     });
     page.setDefaultTimeout(8000);
-    const state = { imported: false, guide: null, posts: [], runs: [], allowed: false };
+    const state = {
+      imported: false,
+      guide: null,
+      posts: [],
+      runs: [],
+      allowed: false,
+      changes: [],
+    };
     await install(page, () => ({ run: null }));
     const project = {
       id: A,
@@ -192,6 +212,13 @@ async function withPage(run) {
         sectionCount: 4,
         guide: state.guide,
       });
+      if (path.includes('/changes')) {
+        if (request.method() === 'POST') {
+          state.posts.push({ path, body: request.postDataJSON() });
+          state.changes = [change('Running')];
+        }
+        return route.fulfill({ json: { importId, changes: state.changes } });
+      }
       if (path.includes('/runs')) {
         if (request.method() === 'POST') {
           state.posts.push({ path, body: request.postDataJSON() });
@@ -424,6 +451,53 @@ test('one approval builds and tests an allowed version, and the result says what
     await runs.getByRole('button', { name: 'Stop' }).click();
     await runs.getByRole('heading', { name: 'The run was stopped' }).waitFor();
     assert.match(state.posts.at(-1).path, /\/cancel$/);
+  });
+});
+
+test('the owner describes a change, reads the edits and downloads the patch', async () => {
+  await withPage(async (page, url, state) => {
+    state.imported = true;
+    await page.goto(url + '#project=' + A + '&view=guide');
+    const changes = page.getByRole('region', { name: 'Change the code' });
+    const propose = changes.getByRole('button', { name: 'Propose the change' });
+    await propose.waitFor();
+    assert.equal(await propose.isDisabled(), true);
+    await changes.getByLabel('What should be different?').fill('Show how long each recipe takes.');
+    await propose.click();
+    await changes.getByRole('heading', { name: 'The change is being prepared' }).waitFor();
+    assert.deepEqual(state.posts.at(-1), {
+      path: '/' + importId + '/changes',
+      body: {
+        sourceRevision: saved.sourceRevision,
+        request: 'Show how long each recipe takes.',
+      },
+    });
+
+    const patch = [
+      'diff --git a/app.py b/app.py',
+      '--- a/app.py',
+      '+++ b/app.py',
+      '@@ -1,2 +1,3 @@',
+      ' steps = []',
+      '-minutes = 0',
+      '+minutes = 5',
+      '+note = "<img src=x onerror=alert(1)>"',
+      '',
+    ].join('\n');
+    state.changes = [change('Proposed', { summary: 'Each recipe shows its minutes.', patch })];
+    await changes.getByRole('heading', { name: 'Proposed change' }).waitFor();
+    await changes.getByText('Not built or tested yet.').waitFor();
+    await changes.getByText('− minutes = 0').waitFor();
+    await changes.getByText('+ minutes = 5').waitFor();
+    assert.equal(await changes.locator('img').count(), 0);
+    assert.equal(await changes.locator('button.primary').count(), 1);
+    await shot(page, '8-change');
+
+    const waiting = page.waitForEvent('download');
+    await changes.getByRole('button', { name: 'Download the patch' }).click();
+    const file = await waiting;
+    assert.equal(file.suggestedFilename(), 'recipe-box-3f9c1e7a5b2d-555555.patch');
+    assert.equal(await readFile(await file.path(), 'utf8'), patch);
   });
 });
 

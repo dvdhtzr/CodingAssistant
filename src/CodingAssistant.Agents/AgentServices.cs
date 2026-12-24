@@ -56,6 +56,7 @@ public static class AgentServices
         services.AddSingleton<IQaSourceReviewer, QaSourceReviewer>();
         services.AddSingleton<IProjectDrafter, ProjectDraftAgent>();
         services.AddSingleton<IProjectGuideWriter, ProjectGuideAgent>();
+        services.AddSingleton<Application.Changes.IProjectChangeWriter, Changes.ProjectChangeAgent>();
         services.AddSingleton<IWebTestListWriter, WebTestListAgent>();
         services.AddSingleton<IHtmlPreviewer, HtmlPreviewAgent>();
         return services;

@@ -40,6 +40,9 @@ public enum AgentPurpose
 
     /// <summary>Proposed test steps for a simple web project. Plain data that the owner approves; never source-producing.</summary>
     WebTestList,
+
+    /// <summary>Exact edits to an imported commit, kept as a patch for the owner. Nothing applies or runs them.</summary>
+    ProjectChange,
 }
 
 /// <summary>Host-only diagnostic operation identity; never a capability or authority.</summary>

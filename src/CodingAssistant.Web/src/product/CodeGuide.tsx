@@ -6,6 +6,7 @@ import { text } from './planningModel';
 import { importedPath, type ImportedRepository } from './importModel';
 import { LeftOut, readImports } from './PublicAtlasImports';
 import { RepositoryRuns } from './RepositoryRuns';
+import { ProjectChanges } from './ProjectChanges';
 import {
   guidePage,
   guideSteps,
@@ -197,6 +198,16 @@ function Guide({
         onDownload={(id) => void download(id)}
       />
       <RepositoryRuns importId={importId} onBusy={onBusy} />
+      {page.facts.files > 0 && (
+        <ProjectChanges
+          importId={importId}
+          sourceRevision={page.import.sourceRevision}
+          fileName={
+            page.import.repositoryUrl.split('/').at(-1) + '-' + page.import.commitSha.slice(0, 12)
+          }
+          onBusy={onBusy}
+        />
+      )}
       {guide && guide.sections.length > 0 && (
         <section className="guide-text" aria-label="Guide">
           {guide.sections.map((s) => (

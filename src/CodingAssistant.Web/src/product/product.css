@@ -2441,6 +2441,23 @@ summary:focus-visible,
 }
 
 /* Building and testing a GitHub project in Docker. */
+.patch-file {
+  margin-block: 10px;
+}
+.patch-file .source-code > span {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.patch-file [data-kind='added'] {
+  background: color-mix(in srgb, #2e9e5b 20%, transparent);
+}
+.patch-file [data-kind='removed'] {
+  background: color-mix(in srgb, #d64545 20%, transparent);
+}
+.patch-file [data-kind='place'] {
+  color: var(--muted);
+}
 .run-page {
   margin: 1rem 0;
 }
