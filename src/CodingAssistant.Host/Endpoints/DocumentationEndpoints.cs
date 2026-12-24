@@ -38,7 +38,7 @@ internal static class DocumentationEndpoints
         documentation.MapGet("/staged", async (string projectId, DocumentationCurationService curation,
             CancellationToken cancellation) =>
             Results.Ok(await curation.ListAsync(ProjectId.Parse(projectId), cancellation)))
-            .WithName("V9DocumentationStaged").Produces<IReadOnlyList<StagedDocumentationView>>();
+            .WithName("V9DocumentationStaged").Produces<StagedDocumentationList>();
 
         // The one call in the product that reaches a host. It answers DOCUMENTATION_FETCH_DISABLED
         // until the owner has enabled fetching, which is their act and not this endpoint's.

@@ -16,6 +16,15 @@ internal sealed class EfKnowledgeSourceStore(IDbContextFactory<AppDbContext> con
     internal const int MaximumVersionsPerProject = 64;
     internal const int MaximumAuthorizedSources = 16;
 
+    // Documentation is counted apart from sources the owner wrote. One documentation page becomes one
+    // passage per heading section, so a single page can be a dozen sources or more; holding it to the
+    // sixteen meant for hand-written sources would mean one page fills a project. These two allowances
+    // are separate, so filling one can never consume the other. The ceiling above them is retrieval's:
+    // KnowledgeRanking.MaximumCandidates bounds what one query can see, which at roughly seven chunks
+    // to a passage lands near ninety, and 48 stays clear of it.
+    internal const int MaximumDocumentationVersionsPerProject = 256;
+    internal const int MaximumAuthorizedDocumentationSources = 48;
+
     public async Task<KnowledgeSourceSummary> ApproveAsync(KnowledgeSourceDraft draft, string? confirmation,
         CancellationToken cancellation)
     {
@@ -46,15 +55,18 @@ internal sealed class EfKnowledgeSourceStore(IDbContextFactory<AppDbContext> con
             throw new DomainException(ErrorCode.StaleRevision);
         }
 
-        if (await context.KnowledgeSources.CountAsync(s => s.ProjectId == draft.ProjectId, cancellation) >=
-            MaximumVersionsPerProject)
+        // Which allowance this draft draws on is decided by the provenance it was approved under, not by
+        // the caller, and the counts below see only rows of that same origin.
+        var documentation = draft.Provenance?.Origin == KnowledgeOrigin.AuthoritativeDocumentation;
+        if (await CountAsync(context, draft.ProjectId, documentation, authorizedOnly: false, cancellation) >=
+            Versions(documentation))
         {
             throw new DomainException(ErrorCode.ProjectSizeLimit);
         }
 
-        if (current?.IsAuthorized != true && await context.KnowledgeSources.CountAsync(s =>
-            s.ProjectId == draft.ProjectId && s.SupersededUtc == null && s.RevokedUtc == null, cancellation) >=
-            MaximumAuthorizedSources)
+        if (current?.IsAuthorized != true &&
+            await CountAsync(context, draft.ProjectId, documentation, authorizedOnly: true, cancellation) >=
+            Sources(documentation))
         {
             throw new DomainException(ErrorCode.ProjectSizeLimit);
         }
@@ -70,6 +82,23 @@ internal sealed class EfKnowledgeSourceStore(IDbContextFactory<AppDbContext> con
         await SaveAsync(context, cancellation);
         await transaction.CommitAsync(cancellation);
         return Summary(source);
+    }
+
+    public async Task<KnowledgeSourceAllowance> AllowanceAsync(ProjectId projectId, KnowledgeOrigin origin,
+        CancellationToken cancellation)
+    {
+        var documentation = origin == KnowledgeOrigin.AuthoritativeDocumentation;
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        if (!await context.Projects.AnyAsync(p => p.Id == projectId, cancellation))
+        {
+            throw new DomainException(ErrorCode.NotFound);
+        }
+
+        return new KnowledgeSourceAllowance(origin.ToString(),
+            await CountAsync(context, projectId, documentation, authorizedOnly: true, cancellation),
+            Sources(documentation),
+            await CountAsync(context, projectId, documentation, authorizedOnly: false, cancellation),
+            Versions(documentation));
     }
 
     public async Task<IReadOnlyList<KnowledgeSourceSummary>> ListAsync(ProjectId projectId,
@@ -122,6 +151,31 @@ internal sealed class EfKnowledgeSourceStore(IDbContextFactory<AppDbContext> con
 
         source.RequireCurrent(approvalSha256);
         return source;
+    }
+
+    private static int Versions(bool documentation) =>
+        documentation ? MaximumDocumentationVersionsPerProject : MaximumVersionsPerProject;
+
+    private static int Sources(bool documentation) =>
+        documentation ? MaximumAuthorizedDocumentationSources : MaximumAuthorizedSources;
+
+    /// <summary>
+    /// Rows of one allowance. A row with no provenance at all is an owner-written source, so it counts
+    /// against the sixteen and never against documentation.
+    /// </summary>
+    private static Task<int> CountAsync(AppDbContext context, ProjectId projectId, bool documentation,
+        bool authorizedOnly, CancellationToken cancellation)
+    {
+        var rows = context.KnowledgeSources.Where(s => s.ProjectId == projectId);
+        rows = documentation
+            ? rows.Where(s => s.Origin == KnowledgeOrigin.AuthoritativeDocumentation)
+            : rows.Where(s => s.Origin == null || s.Origin != KnowledgeOrigin.AuthoritativeDocumentation);
+        if (authorizedOnly)
+        {
+            rows = rows.Where(s => s.SupersededUtc == null && s.RevokedUtc == null);
+        }
+
+        return rows.CountAsync(cancellation);
     }
 
     private static Task<KnowledgeSourceVersion?> LatestAsync(AppDbContext context, ProjectId projectId,
@@ -192,6 +246,7 @@ internal sealed class KnowledgeSourceConfiguration : IEntityTypeConfiguration<Kn
         entity.Property(s => s.IndexJson).HasColumnName("index_json");
         entity.Property(s => s.IndexSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("index_sha256");
         entity.Property(s => s.ProvenanceJson).HasMaxLength(KnowledgeCuration.MaximumMetadataBytes).HasColumnName("provenance_json");
+        entity.Property(s => s.Origin).AsCheckedText(entity, "knowledge_sources", "origin");
         entity.Ignore(s => s.IsAuthorized);
         entity.HasIndex(s => new { s.ProjectId, s.SourceId }).IsUnique().HasFilter("superseded_utc IS NULL");
         entity.HasOne<Project>().WithMany().HasForeignKey(s => s.ProjectId).OnDelete(DeleteBehavior.Cascade);

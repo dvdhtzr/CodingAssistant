@@ -80,8 +80,17 @@ public sealed class DocumentationCurationTests
         Assert.Equal(0, again.GetProperty("passagesStaged").GetInt32());
         Assert.Equal(read.GetProperty("passagesStaged").GetInt32(), again.GetProperty("alreadyStaged").GetInt32());
 
-        var staged = await client.GetFromJsonAsync<JsonElement>(path + "/staged", Token);
+        var list = await client.GetFromJsonAsync<JsonElement>(path + "/staged", Token);
+        var staged = list.GetProperty("staged");
         Assert.Equal(read.GetProperty("passagesStaged").GetInt32(), staged.GetArrayLength());
+        Assert.Equal(staged.GetArrayLength(), list.GetProperty("held").GetInt32());
+
+        // Documentation draws on its own allowance, which the owner sees before they approve anything.
+        var allowance = list.GetProperty("allowance");
+        Assert.Equal("AuthoritativeDocumentation", allowance.GetProperty("origin").GetString());
+        Assert.Equal(0, allowance.GetProperty("authorized").GetInt32());
+        Assert.Equal(48, allowance.GetProperty("maximumAuthorized").GetInt32());
+        Assert.Equal(256, allowance.GetProperty("maximumVersions").GetInt32());
         var passage = staged.EnumerateArray().First();
         Assert.Equal(Csv, passage.GetProperty("canonicalUrl").GetString());
         Assert.Equal("NormativeReference", passage.GetProperty("authority").GetString());
@@ -118,6 +127,12 @@ public sealed class DocumentationCurationTests
         var source = Assert.Single(sources.EnumerateArray(),
             entry => entry.GetProperty("title").GetString() == passage.GetProperty("title").GetString());
         Assert.Equal(1, source.GetProperty("version").GetInt32());
+
+        // And the documentation allowance has moved by one, while the owner's own sixteen has not.
+        var after = (await client.GetFromJsonAsync<JsonElement>(path + "/staged", Token))
+            .GetProperty("allowance");
+        Assert.Equal(1, after.GetProperty("authorized").GetInt32());
+        Assert.Equal(48, after.GetProperty("maximumAuthorized").GetInt32());
     }
 
     [Fact]
@@ -144,7 +159,7 @@ public sealed class DocumentationCurationTests
         Assert.DoesNotContain(host.Documentation.Requested,
             requested => !requested.Contains("/library/", StringComparison.Ordinal));
         var staged = await client.GetFromJsonAsync<JsonElement>(path + "/staged", Token);
-        Assert.Equal(0, staged.GetArrayLength());
+        Assert.Equal(0, staged.GetProperty("staged").GetArrayLength());
     }
 
     [Fact]
@@ -157,13 +172,13 @@ public sealed class DocumentationCurationTests
         var path = $"/api/projects/{project.Id}/knowledge/documentation";
 
         await Read(client, path, Csv);
-        var staged = await client.GetFromJsonAsync<JsonElement>(path + "/staged", Token);
+        var staged = (await client.GetFromJsonAsync<JsonElement>(path + "/staged", Token)).GetProperty("staged");
         var id = staged.EnumerateArray().First().GetProperty("id").GetString();
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{path}/staged/{id}", Token)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"{path}/staged/{id}", Token)).StatusCode);
 
-        var left = await client.GetFromJsonAsync<JsonElement>(path + "/staged", Token);
+        var left = (await client.GetFromJsonAsync<JsonElement>(path + "/staged", Token)).GetProperty("staged");
         Assert.Equal(staged.GetArrayLength() - 1, left.GetArrayLength());
 
         // What was discarded can be read again, because nothing pretends it is still held.

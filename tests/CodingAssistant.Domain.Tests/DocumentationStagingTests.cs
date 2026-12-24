@@ -64,4 +64,24 @@ public sealed class DocumentationStagingTests
         Assert.StartsWith("APPROVE KNOWLEDGE ", preview.Confirmation, StringComparison.Ordinal);
         Assert.Equal(staged.Text, KnowledgeSourceVersion.Approve(draft, preview.Confirmation, Now).Text);
     }
+    [Fact]
+    public void The_origin_a_version_records_is_the_one_its_provenance_states()
+    {
+        var profile = Profile;
+        var staged = Staged(profile);
+        var draft = DocumentationApproval.Draft(staged, profile, [KnowledgePurpose.Implementation],
+            "nomic-embed-text:v1.5", Sha256Hex.Of("model").Value, Now);
+
+        // The column the documentation allowance is counted by is filled from the provenance, never by
+        // a caller, so a passage cannot be stored as documentation while its curation record says other.
+        var approved = KnowledgeSourceVersion.Approve(draft, KnowledgeSourceApproval.Preview(draft).Confirmation, Now);
+        Assert.Equal(KnowledgeOrigin.AuthoritativeDocumentation, approved.Origin);
+        Assert.Equal(approved.Origin, KnowledgeCuration.Read(approved.ProvenanceJson!).Origin);
+
+        // A source the owner wrote has no provenance at all, and so counts against their own allowance.
+        var written = new KnowledgeSourceDraft(staged.ProjectId, HexId.New(), 0, null, "Storage policy",
+            "Use SQLite WAL.", "nomic-embed-text:v1.5", Sha256Hex.Of("model").Value);
+        Assert.Null(KnowledgeSourceVersion
+            .Approve(written, KnowledgeSourceApproval.Preview(written).Confirmation, Now).Origin);
+    }
 }

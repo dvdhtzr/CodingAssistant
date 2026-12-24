@@ -12,6 +12,13 @@ public sealed record StagedDocumentationView(string Id, string ProfileId, string
     string Authority, IReadOnlyList<string> HeadingPath, string Title, string Text, int Ordinal,
     int Bytes, string ContentSha256, DateTimeOffset RetrievedUtc);
 
+/// <summary>
+/// What the owner is holding, and what room is left: how many passages may still be staged, and how
+/// much of the documentation source allowance the project has used.
+/// </summary>
+public sealed record StagedDocumentationList(IReadOnlyList<StagedDocumentationView> Staged, int Held,
+    int MaximumStaged, KnowledgeSourceAllowance Allowance);
+
 /// <summary>What one read did. No page text is in it: the passages are read back from staging.</summary>
 public sealed record DocumentationReadResult(string ProfileId, string LanguageVersion, int PagesRead,
     int PassagesStaged, int AlreadyStaged, long ReadEventSequence);

@@ -140,6 +140,14 @@ public sealed class KnowledgeSourceVersion
     public string? IndexJson { get; private set; }
     public string? IndexSha256 { get; private set; }
     public string? ProvenanceJson { get; private set; }
+
+    /// <summary>
+    /// The origin its provenance states, kept as its own column so that an allowance can be counted
+    /// per origin without reading JSON. It is derived from <see cref="ProvenanceJson"/> and never from a
+    /// caller, so it cannot say one thing while the curation record says another.
+    /// </summary>
+    public KnowledgeOrigin? Origin { get; private set; }
+
     public bool IsAuthorized => SupersededUtc is null && RevokedUtc is null;
 
     public static KnowledgeSourceVersion Approve(KnowledgeSourceDraft draft, string? confirmation,
@@ -160,6 +168,7 @@ public sealed class KnowledgeSourceVersion
             ModelDigest = draft.ModelDigest,
             ApprovedUtc = now,
             ProvenanceJson = draft.Provenance is null ? null : KnowledgeCuration.Serialize(draft.Provenance),
+            Origin = draft.Provenance?.Origin,
         };
     }
 

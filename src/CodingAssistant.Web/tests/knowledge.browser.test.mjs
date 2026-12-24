@@ -277,7 +277,33 @@ test(
         if (p.endsWith('/knowledge/documentation/profiles'))
           return json(p.startsWith(knowledge) ? [documentationProfile] : []);
         if (p.endsWith('/knowledge/documentation/staged'))
-          return json(p.startsWith(knowledge) ? [stagedPassage] : []);
+          return json(
+            p.startsWith(knowledge)
+              ? {
+                  staged: [stagedPassage],
+                  held: 1,
+                  maximumStaged: 64,
+                  allowance: {
+                    origin: 'AuthoritativeDocumentation',
+                    authorized: 3,
+                    maximumAuthorized: 48,
+                    versions: 3,
+                    maximumVersions: 256,
+                  },
+                }
+              : {
+                  staged: [],
+                  held: 0,
+                  maximumStaged: 64,
+                  allowance: {
+                    origin: 'AuthoritativeDocumentation',
+                    authorized: 0,
+                    maximumAuthorized: 48,
+                    versions: 0,
+                    maximumVersions: 256,
+                  },
+                },
+          );
         unexpected.push([req.method(), p]);
         return route.fulfill({ status: 404 });
       });
@@ -344,6 +370,10 @@ test(
       // The documentation panel shows what is staged, as text, under the profile's own bounds.
       await page.getByText('csv - Reader objects', { exact: true }).waitFor();
       await page.getByText('docs.python.org', { exact: false }).first().waitFor();
+      // The allowance documentation draws on is its own, and the page says so before a read.
+      await page
+        .getByText('3 of 48 documentation sources approved, 45 left.', { exact: false })
+        .waitFor();
       assert.equal(await page.locator('img[src=x]').count(), 0);
 
       await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(other);

@@ -3246,6 +3246,11 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("model_digest");
 
+                    b.Property<string>("Origin")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("origin");
+
                     b.Property<string>("PreviousApprovalSha256")
                         .HasMaxLength(64)
                         .HasColumnType("TEXT")
@@ -3296,6 +3301,8 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("knowledge_sources", null, t =>
                         {
                             t.HasCheckConstraint("ck_knowledge_sources_index_state", "index_state IN ('None','Indexing','Published','Failed','Interrupted')");
+
+                            t.HasCheckConstraint("ck_knowledge_sources_origin", "origin IS NULL OR origin IN ('AuthoritativeDocumentation','ProjectReference','InstitutionalLearning')");
                         });
                 });
 

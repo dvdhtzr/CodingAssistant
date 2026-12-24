@@ -489,6 +489,26 @@ implementation step.
 | 4 | One benchmark, or a second beside AEI-1? | **One.** Python documentation becomes AEI-1's first corpus. The measurement framework is built once, to [AEI1_IMPLEMENTATION_SPEC.md](AEI1_IMPLEMENTATION_SPEC.md), and no second benchmark is created |
 | 5 | The uncommitted diagnostics work: commit, set aside, or discard? | **Commit it on a branch and review it.** [Current status](CURRENT_HANDOFF.md) describes it as working, so it must not exist only on one machine. Stage F waits for that review |
 | 6 | Rust: facts only, or a CodeAtlas indexer? | **Facts only.** Registry entries, version and stability distinctions, no indexer. Phase 4 reaches Rust at manifest level and no deeper |
+| 7 | What does the 16-authorized-source cap mean for split pages? | **A separate allowance, decided 2026-12-24.** Documentation is counted apart from sources the owner wrote: 48 authorized documentation sources and 256 documentation version rows per project, while the sixteen and the sixty-four for hand-written sources are untouched. Filling one allowance can never consume the other |
+
+### What decision 7 settles, and why 48
+
+Decision 3 splits a long page into one passage per heading section. `DocumentationPage.Excerpts` makes
+one passage per section and splits further only past 8,192 bytes, so a real library page is a dozen
+passages or more. Against one shared allowance of sixteen, a single page would fill a project and leave
+the owner's own sources no room. Counting the two apart is what decision 7 does.
+
+The figures are not arbitrary. What bounds an answer is not this cap but retrieval:
+`KnowledgeRanking.MaximumResults` is 8 and `MaximumContextCharacters` is 4,800, whatever the corpus holds.
+What the cap bounds is the index, the embedding work and the owner's review surface. The ceiling above it
+is `KnowledgeRanking.MaximumCandidates`, 512 chunks, which at roughly seven chunks to an 8 KB passage lands
+near ninety passages; 48 stays clear of it with room for a project's own sources. The pipeline's other
+limits are unchanged: 128 sections to a page, 64 passages to a page, 64 staged passages to a project.
+
+Which allowance an approval draws on is decided by the provenance it is approved under, never by a caller:
+`KnowledgeSourceVersion` keeps the origin as its own column, filled from the provenance, and the counts see
+only rows of that origin. A source with no provenance at all is an owner-written source and counts against
+the sixteen, as before. The owner's page shows both numbers before a read rather than after a refusal.
 
 ### What the answers leave open
 

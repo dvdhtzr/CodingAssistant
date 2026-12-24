@@ -61,12 +61,16 @@ public sealed class DocumentationCurationService(IDocumentationFetcher fetcher, 
             passages.Count - staged.Count, read.Sequence);
     }
 
-    public async Task<IReadOnlyList<StagedDocumentationView>> ListAsync(ProjectId projectId,
-        CancellationToken cancellation)
+    public async Task<StagedDocumentationList> ListAsync(ProjectId projectId, CancellationToken cancellation)
     {
         var now = clock.GetUtcNow();
         var held = await staging.ListAsync(projectId, cancellation);
-        return
+
+        // The allowance is read with the list, so the owner sees what is left before they read a page
+        // rather than after a refusal.
+        var allowance = await sources.AllowanceAsync(projectId, KnowledgeOrigin.AuthoritativeDocumentation,
+            cancellation);
+        return new StagedDocumentationList(
         [
             .. held.Select(row =>
             {
@@ -75,7 +79,7 @@ public sealed class DocumentationCurationService(IDocumentationFetcher fetcher, 
                     snapshot.Authority.ToString(), snapshot.HeadingPath, row.Title, row.Text, row.Ordinal,
                     Encoding.UTF8.GetByteCount(row.Text), row.ContentSha256, row.RetrievedUtc);
             }),
-        ];
+        ], held.Count, MaximumStaged, allowance);
     }
 
     public async Task<bool> DiscardAsync(ProjectId projectId, string id, CancellationToken cancellation)

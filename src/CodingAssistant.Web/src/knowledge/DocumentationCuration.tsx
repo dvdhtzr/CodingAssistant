@@ -7,6 +7,7 @@ import {
   send,
   type DocumentationProfileView,
   type ReadResult,
+  type StagedList,
   type StagedPassage,
 } from './documentationApi';
 
@@ -41,6 +42,7 @@ export function DocumentationCuration({
 }) {
   const [profiles, setProfiles] = useState<DocumentationProfileView[]>([]);
   const [staged, setStaged] = useState<StagedPassage[]>([]);
+  const [list, setList] = useState<StagedList | null>(null);
   const [profileId, setProfileId] = useState('');
   const [version, setVersion] = useState('');
   const [addresses, setAddresses] = useState('');
@@ -64,7 +66,8 @@ export function DocumentationCuration({
           readStaged(project, controller.signal),
         ]);
         setProfiles(all);
-        setStaged(held);
+        setStaged(held.staged);
+        setList(held);
         if (all.length > 0) {
           setProfileId(all[0].profileId);
           setVersion(all[0].versions[all[0].versions.length - 1] ?? '');
@@ -78,7 +81,9 @@ export function DocumentationCuration({
 
   const refresh = useCallback(async () => {
     const controller = new AbortController();
-    setStaged(await readStaged(project, controller.signal));
+    const held = await readStaged(project, controller.signal);
+    setStaged(held.staged);
+    setList(held);
   }, [project]);
 
   const act = async (work: () => Promise<void>) => {
@@ -222,6 +227,14 @@ export function DocumentationCuration({
               onChange={(e) => setAddresses(e.target.value)}
             />
           </label>
+          {list && (
+            <p className="documentation-bounds">
+              {list.allowance.authorized} of {list.allowance.maximumAuthorized} documentation
+              sources approved, {list.allowance.maximumAuthorized - list.allowance.authorized} left.{' '}
+              {list.held} of {list.maximumStaged} passages staged. Sources you wrote yourself have
+              their own allowance, which this does not touch.
+            </p>
+          )}
           <button
             disabled={
               blocked ||

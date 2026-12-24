@@ -27,6 +27,19 @@ export type StagedPassage = {
   contentSha256: string;
   retrievedUtc: string;
 };
+export type SourceAllowance = {
+  origin: string;
+  authorized: number;
+  maximumAuthorized: number;
+  versions: number;
+  maximumVersions: number;
+};
+export type StagedList = {
+  staged: StagedPassage[];
+  held: number;
+  maximumStaged: number;
+  allowance: SourceAllowance;
+};
 export type ReadResult = {
   pagesRead: number;
   passagesStaged: number;
@@ -71,7 +84,7 @@ export const readProfiles = (project: string, signal: AbortSignal) =>
   getJson<DocumentationProfileView[]>(documentationPath(project) + '/profiles', signal);
 
 export const readStaged = (project: string, signal: AbortSignal) =>
-  getJson<StagedPassage[]>(documentationPath(project) + '/staged', signal);
+  getJson<StagedList>(documentationPath(project) + '/staged', signal);
 
 export { addressesOf, requireApproval } from './documentationModel';
 export type { Call } from './documentationModel';
