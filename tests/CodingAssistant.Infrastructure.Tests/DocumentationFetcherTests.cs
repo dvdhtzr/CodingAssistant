@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Authentication;
 using System.Text;
 using CodingAssistant.Application.Knowledge;
 using CodingAssistant.Domain;
@@ -209,6 +210,29 @@ public sealed class DocumentationFetcherTests
 
         // The third page is never asked for.
         Assert.Equal(2, handler.Requested.Count);
+    }
+
+    [Fact]
+    public void The_request_the_fetcher_makes_itself_carries_nothing_of_this_computer()
+    {
+        using var handler = DocumentationFetcher.Handler();
+
+        // A redirect is not followed, no cookie is kept or sent, no credential of this computer is
+        // offered, and no proxy stands between the request and the host.
+        Assert.False(handler.AllowAutoRedirect);
+        Assert.False(handler.UseCookies);
+        Assert.False(handler.UseDefaultCredentials);
+        Assert.False(handler.UseProxy);
+        Assert.Null(handler.Credentials);
+        Assert.Null(handler.Proxy);
+        Assert.Null(handler.DefaultProxyCredentials);
+        Assert.False(handler.PreAuthenticate);
+        Assert.Empty(handler.ClientCertificates);
+
+        // The certificate of a documentation host is checked as the platform checks any other: nothing
+        // here accepts one the platform would not, and nothing here pins an older protocol.
+        Assert.Null(handler.ServerCertificateCustomValidationCallback);
+        Assert.Equal(SslProtocols.None, handler.SslProtocols);
     }
 
     private sealed class FixedClock : TimeProvider

@@ -26,6 +26,21 @@ internal sealed class DocumentationFetcher(bool enabled, TimeProvider clock, Htt
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
+    /// <summary>
+    /// How the one request is made when no handler is given, which is every case but a test. A redirect is
+    /// not followed, no cookie is kept or sent, no credential of this computer is offered, and no proxy
+    /// stands between the request and the host. Named so that a test can read these four and fail if they
+    /// change: the fetcher cannot be pointed at a loopback server, because a profile's host must be a DNS
+    /// name and the address is always that host on the default port.
+    /// </summary>
+    internal static HttpClientHandler Handler() => new()
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        UseDefaultCredentials = false,
+        UseProxy = false,
+    };
+
     public async Task<IReadOnlyList<DocumentationFetch>> FetchAsync(DocumentationProfile profile, string version,
         IReadOnlyList<string> urls, CancellationToken cancellation)
     {
@@ -52,13 +67,7 @@ internal sealed class DocumentationFetcher(bool enabled, TimeProvider clock, Htt
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        using var client = new HttpClient(handler ?? new HttpClientHandler
-        {
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            UseDefaultCredentials = false,
-            UseProxy = false,
-        }, disposeHandler: handler is null)
+        using var client = new HttpClient(handler ?? Handler(), disposeHandler: handler is null)
         {
             Timeout = Deadline,
             MaxResponseContentBufferSize = profile.MaximumFetchBytes,

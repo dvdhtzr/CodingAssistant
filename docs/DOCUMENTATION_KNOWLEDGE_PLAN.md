@@ -358,10 +358,19 @@ Evidence, local, on Windows: `dotnet build` and `dotnet format --verify-no-chang
 tests and 3 coupling tests pass; the whole backend suite is 2376 tests, 2290 passed, 86 skipped, 0
 failed. The coupling test was checked by deleting `/whatsnew/` from the document, where it fails.
 
-**What the tests do not cover.** The fetcher's tests inject their own message handler, so they prove
-which request is made and which answer is refused, but not that the default handler is built with
-redirects, cookies, credentials and proxies off. Those four lines are read by eye today. Proving them
-needs a loopback server, which is the first thing stage C's qualification should add.
+**What the tests cover, and how.** The fetcher's tests inject their own message handler, so they prove
+which request is made and which answer is refused. The handler the fetcher builds for itself is now a
+named method that both the fetcher and a test read, and the test fails if any of redirects, cookies,
+default credentials or proxy use is turned on, if a credential, proxy or client certificate appears, or
+if certificate validation is overridden or an older protocol pinned. It was checked by allowing
+redirects, where it fails.
+
+A loopback server was asked for and is not possible here without weakening the boundary. A profile's
+host must be a DNS name with a dot, so neither `127.0.0.1` nor `localhost` can be a profile, and the
+address is always that host on the default port: there is no port, no base address and no connect
+callback to redirect. Reaching a local listener would mean adding exactly the seam the host pin exists
+to close. The four flags are therefore proved by reading the one construction the fetcher uses, not by
+a request over a socket, and nothing in this stage has made a real request at all.
 
 Phase 4 of the owner's brief — letting a project's own files, imports, manifests, target frameworks and
 dependency versions steer retrieval — belongs after D, and only as an input. Detected facts never
