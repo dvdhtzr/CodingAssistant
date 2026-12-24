@@ -13,19 +13,17 @@ import { readTeam } from './TeamPanel';
 import { readAssignments, readRun } from './Engineering';
 import { roleAssignments, currentMessages, floorRoles, type FloorRole } from './floorModel';
 import { useFloor } from './FloorWorkspace';
+import { useConsoleStream } from './consoleStream';
 import { stageTitle, statusTitle } from './journeyPresentation';
 import type { JourneyState } from './journeyModel';
 import type { ActivityState } from './activity';
-import type { Activity, Destination } from './model';
+import type { Destination } from './model';
 import {
   diagnosticReport,
   roleDisplayName,
   stationReading,
   stationsReadable,
-  streamFilters,
-  streamMatches,
   type StationReading,
-  type StreamFilter,
 } from './diagnosticsModel';
 import type { ProductSchemas } from './generated/product.generated';
 
@@ -121,6 +119,9 @@ function selectionLabel(selection: Selection): string | null {
   return 'Plan item · ' + selection.taskId;
 }
 
+/** The inspector at the right of the shell: what is selected, and the saved state behind
+ * it. The event stream itself lives in the session log at the foot of the shell; both read
+ * one shared display state, so they can never disagree about what is on screen. */
 export function DiagnosticConsole({
   activity,
   route,
@@ -135,34 +136,12 @@ export function DiagnosticConsole({
   const { journey } = useConsoleFacts();
   const project = useProjectRecord();
   const { readings, model, run } = useRoleReadings(activity, journey);
+  const stream = useConsoleStream();
   const [collapsed, setCollapsed] = useState(false);
-  const [filter, setFilter] = useState<StreamFilter>('All');
-  const [paused, setPaused] = useState(false);
-  const [frozen, setFrozen] = useState<ActivityState | null>(null);
-  const [held, setHeld] = useState<ActivityState | null>(null);
-  const [follow, setFollow] = useState(true);
   const [copied, setCopied] = useState('');
-  const log = useRef<HTMLDivElement>(null);
 
-  // Pause holds the display at the events already shown; the Host keeps working and the
-  // readback keeps running, so resuming reveals everything that arrived meanwhile.
-  useEffect(() => {
-    if (paused) setHeld((old) => old ?? activity);
-    else setHeld(null);
-  }, [paused, activity]);
-  const displayed = frozen ?? (paused ? (held ?? activity) : activity);
-  const scoped = displayed.projectId === projectId;
-  const rows = scoped ? displayed.feed.events.filter((e) => streamMatches(e, filter)) : [];
-  const behind = paused && held ? Math.max(0, activity.feed.cursor - held.feed.cursor) : 0;
-
-  useEffect(() => {
-    if (follow && !frozen && !paused && !collapsed && log.current)
-      log.current.scrollTop = log.current.scrollHeight;
-  }, [displayed.feed.cursor, filter, follow, frozen, paused, collapsed]);
-  const onScroll = useCallback(() => {
-    const el = log.current;
-    if (el) setFollow(el.scrollHeight - el.clientHeight - el.scrollTop < 20);
-  }, []);
+  const displayed = stream?.displayed ?? activity;
+  const connection = stream?.connection ?? activity.status.toUpperCase();
 
   const copy = async () => {
     const report = diagnosticReport({
@@ -185,9 +164,9 @@ export function DiagnosticConsole({
       connection: displayed === activity ? activity.status : 'Held display · ' + activity.status,
       checkedUtc: displayed.checkedUtc,
       omitted: displayed.feed.omitted,
-      frozen: !!frozen,
-      paused,
-      filter,
+      frozen: !!stream?.frozen,
+      paused: !!stream?.paused,
+      filter: stream?.filter ?? 'All',
       selection: selectionLabel(selection),
       roles: floorRoles.map((role) => ({
         role: roleDisplayName[role],
@@ -195,7 +174,7 @@ export function DiagnosticConsole({
         detail: readings.get(role)?.detail ?? '',
         model: model(role),
       })),
-      events: rows,
+      events: stream?.rows ?? [],
     });
     try {
       await navigator.clipboard.writeText(report);
@@ -204,18 +183,6 @@ export function DiagnosticConsole({
       setCopied('The browser refused clipboard access. Nothing was copied.');
     }
   };
-
-  const connection = frozen
-    ? 'FROZEN'
-    : paused
-      ? 'PAUSED'
-      : activity.status === 'Live'
-        ? 'LIVE'
-        : activity.status === 'Degraded'
-          ? 'DEGRADED'
-          : activity.status === 'Stale'
-            ? 'STALE'
-            : activity.status.toUpperCase();
 
   return (
     <section
@@ -231,7 +198,7 @@ export function DiagnosticConsole({
             aria-expanded={!collapsed}
             onClick={() => setCollapsed((v) => !v)}
           >
-            <span aria-hidden="true">{collapsed ? '▸' : '▾'}</span> Diagnostics
+            <span aria-hidden="true">{collapsed ? '▸' : '▾'}</span> Inspector
           </button>
         </h2>
         <span className="dx-link" role="status">
@@ -295,95 +262,11 @@ export function DiagnosticConsole({
             })}
           </ul>
         </section>
-        <section className="dx-block dx-stream-block" aria-label="Event stream">
-          <div className="dx-stream-head">
-            <h3>Events</h3>
-            <div className="dx-filters" aria-label="Event filters">
-              {/* The labels name the filter, so a short visible word cannot collide with a
-                  navigation destination of the same name. */}
-              {streamFilters.map((f) => (
-                <button
-                  key={f}
-                  aria-label={'Show ' + f.toLowerCase() + ' events'}
-                  aria-pressed={f === filter}
-                  onClick={() => setFilter(f)}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
-            <div className="dx-controls">
-              <button
-                aria-label={paused ? 'Resume the event stream' : 'Pause the event stream'}
-                aria-pressed={paused}
-                disabled={!!frozen}
-                onClick={() => setPaused((v) => !v)}
-              >
-                {paused ? 'Resume' : 'Pause'}
-              </button>
-              <button
-                aria-label={frozen ? 'Release the frozen snapshot' : 'Freeze a snapshot'}
-                aria-pressed={!!frozen}
-                onClick={() => setFrozen((old) => (old ? null : displayed))}
-              >
-                {frozen ? 'Unfreeze' : 'Freeze'}
-              </button>
-              <button
-                aria-label="Scroll to the newest event"
-                disabled={!!frozen || paused}
-                onClick={() => {
-                  setFollow(true);
-                  if (log.current) log.current.scrollTop = log.current.scrollHeight;
-                }}
-              >
-                Latest
-              </button>
-            </div>
-          </div>
-          {behind > 0 && (
-            <p className="dx-note" role="status">
-              {behind} newer event{behind === 1 ? '' : 's'} held. The Host kept working.
-            </p>
-          )}
-          {frozen && <p className="dx-note">Frozen snapshot. Readback and Host work continue.</p>}
-          <div
-            className="dx-log"
-            ref={log}
-            onScroll={onScroll}
-            role="region"
-            aria-label="Saved activity events"
-            tabIndex={0}
-          >
-            {displayed.feed.omitted > 0 && (
-              <p className="dx-note">
-                {displayed.feed.omitted} earlier event
-                {displayed.feed.omitted === 1 ? '' : 's'} retained in Host history.
-              </p>
-            )}
-            {!rows.length && (
-              <p className="dx-note">
-                {!projectId
-                  ? 'Select a project.'
-                  : displayed.checkedUtc
-                    ? 'No matching saved events.'
-                    : 'Waiting for saved activity.'}
-              </p>
-            )}
-            {rows.map((event) => (
-              <StreamRow
-                key={event.sequence}
-                event={event}
-                onSelect={select}
-                selected={selection}
-              />
-            ))}
-          </div>
-        </section>
         <section className="dx-block" aria-label="Console context">
           <h3>Selection</h3>
           <p className="dx-note">
             {selectionLabel(selection) ??
-              'Nothing selected. Selecting a role, task or event here or on the page sets this context.'}
+              'Nothing selected. Selecting a role, task or event here, on the page or in the session log sets this context.'}
           </p>
           <div className="dx-actions">
             <button className="dx-copy" onClick={() => void copy()}>
@@ -400,29 +283,5 @@ export function DiagnosticConsole({
         </section>
       </div>
     </section>
-  );
-}
-
-function StreamRow({
-  event,
-  onSelect,
-  selected,
-}: {
-  event: Activity;
-  onSelect: ReturnType<typeof useFloor>['select'];
-  selected: ReturnType<typeof useFloor>['selection'];
-}) {
-  return (
-    <button
-      className="dx-event"
-      data-category={event.category}
-      aria-pressed={selected?.kind === 'event' && selected.event.sequence === event.sequence}
-      onClick={() => onSelect({ kind: 'event', event })}
-    >
-      <time dateTime={event.createdUtc}>{new Date(event.createdUtc).toLocaleTimeString()}</time>
-      <b>{event.actor}</b>
-      <span>{event.label}</span>
-      <small>#{event.sequence}</small>
-    </button>
   );
 }

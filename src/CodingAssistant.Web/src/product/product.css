@@ -3034,3 +3034,67 @@ summary:focus-visible,
 .ef-workspace details.project-details {
   border-radius: 3px;
 }
+
+/* --- Session log region -------------------------------------------------
+   The fourth region of the shell: full width across the foot, stable on every
+   route. The grid keeps the three columns above it and gives the log its own
+   row, so a route change never moves the rail, the inspector or the log. */
+.dx-workspace[data-log='on'] {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.dx-session-region {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.dx-session {
+  font-size: 12px;
+}
+.dx-session-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 5px 10px;
+  background:
+    linear-gradient(var(--dx-scan) 50%, transparent 50%) 0 0 / 100% 3px,
+    var(--surface);
+  border-bottom: 1px solid var(--dx-rule);
+}
+.dx-session-head h2 {
+  margin: 0;
+  font-size: 12px;
+}
+.dx-session-head .dx-filters {
+  margin-left: auto;
+}
+.dx-session-head .dx-controls {
+  width: auto;
+  margin-top: 0;
+}
+.dx-session-body {
+  padding: 0 10px 8px;
+}
+.dx-session .dx-log {
+  height: clamp(120px, 22vh, 300px);
+}
+/* A collapsed log keeps its head, its connection state and its controls visible:
+   no state text may disappear when the owner folds the region away. */
+.dx-session[data-collapsed='true'] .dx-session-body {
+  display: none;
+}
+@media (max-width: 1050px) {
+  .dx-workspace[data-log='on'] {
+    grid-template-rows: minmax(0, 1fr) auto auto;
+  }
+  .dx-session-region {
+    grid-row: auto;
+  }
+}
+@media (max-width: 700px) {
+  .dx-session .dx-log {
+    height: clamp(110px, 30vh, 240px);
+  }
+}

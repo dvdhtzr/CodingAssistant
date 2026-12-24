@@ -38,6 +38,8 @@ import {
 } from './FloorWorkspace';
 import { WorkstationShell } from './WorkstationShell';
 import { ConsoleScope, DiagnosticConsole, usePublishConsoleJourney } from './DiagnosticConsole';
+import { StreamScope } from './consoleStream';
+import { SessionLog } from './SessionLog';
 import { OverviewMap } from './OverviewMap';
 import { collaborationLanding } from './collaborationPresentation';
 import { Engineering } from './Engineering';
@@ -420,93 +422,78 @@ function Studio({
       >
         <FloorScope key={nav.projectId}>
           <ConsoleScope>
-            <WorkstationShell
-              console={
-                nav.projectId && !creating ? (
-                  <>
-                    {['floor', 'activity'].includes(nav.destination) && (
-                      <FloorSide
+            <StreamScope activity={activity}>
+              <WorkstationShell
+                log={nav.projectId && !creating ? <SessionLog /> : null}
+                console={
+                  nav.projectId && !creating ? (
+                    <>
+                      {['floor', 'activity'].includes(nav.destination) && (
+                        <FloorSide
+                          activity={activity}
+                          observatoryEnabled={features.observatoryEnabled}
+                          panels={nav.destination === 'floor'}
+                        />
+                      )}
+                      <DiagnosticConsole
                         activity={activity}
-                        observatoryEnabled={features.observatoryEnabled}
-                        panels={nav.destination === 'floor'}
+                        route={nav.destination}
+                        status={hostStatus}
                       />
-                    )}
-                    <DiagnosticConsole
-                      activity={activity}
-                      route={nav.destination}
-                      status={hostStatus}
+                    </>
+                  ) : null
+                }
+                nav={
+                  <nav aria-label="Project workspace" className="destinations">
+                    <GuideRail
+                      current={!creating && nav.destination === 'guide'}
+                      disabled={busy}
+                      onOpen={() => open(nav.projectId, 'guide')}
                     />
-                  </>
-                ) : null
-              }
-              nav={
-                <nav aria-label="Project workspace" className="destinations">
-                  <GuideRail
-                    current={!creating && nav.destination === 'guide'}
-                    disabled={busy}
-                    onOpen={() => open(nav.projectId, 'guide')}
-                  />
-                  {primaryDestinations.map((dest) => (
-                    <button
-                      className="ef-rail-action"
-                      key={dest.id}
-                      aria-label={dest.name}
-                      disabled={busy || !nav.projectId}
-                      aria-current={
-                        !creating &&
-                        nav.projectId &&
-                        (nav.destination === dest.id ||
-                          (dest.id === 'conversation' &&
-                            ['collaborate', 'planning'].includes(nav.destination)))
-                          ? 'page'
-                          : undefined
-                      }
-                      onClick={() => open(nav.projectId, dest.id)}
-                    >
-                      <span aria-hidden="true">{dest.glyph}</span>
-                      {dest.label}
-                    </button>
-                  ))}
-                  <button
-                    ref={resourceTrigger}
-                    className="ef-rail-action"
-                    aria-expanded={resources}
-                    aria-controls="ef-resources-menu"
-                    onClick={() => {
-                      setResources((v) => !v);
-                      setProjectMenu(false);
-                    }}
-                  >
-                    <span aria-hidden="true">⚙</span>Resources
-                  </button>
-                  <div
-                    ref={resourcePopup}
-                    className="ef-menu ef-resources"
-                    id="ef-resources-menu"
-                    hidden={!resources}
-                  >
-                    <h2>Project workrooms</h2>
-                    {resourceDestinations.map((dest) => (
+                    {primaryDestinations.map((dest) => (
                       <button
+                        className="ef-rail-action"
                         key={dest.id}
-                        disabled={busy || !nav.projectId || !available(dest.id, features)}
+                        aria-label={dest.name}
+                        disabled={busy || !nav.projectId}
                         aria-current={
-                          !creating && nav.destination === dest.id && nav.projectId
+                          !creating &&
+                          nav.projectId &&
+                          (nav.destination === dest.id ||
+                            (dest.id === 'conversation' &&
+                              ['collaborate', 'planning'].includes(nav.destination)))
                             ? 'page'
                             : undefined
                         }
                         onClick={() => open(nav.projectId, dest.id)}
                       >
-                        {dest.name}
-                        {!available(dest.id, features) && <small>Disabled</small>}
+                        <span aria-hidden="true">{dest.glyph}</span>
+                        {dest.label}
                       </button>
                     ))}
-                    <h2>Observe</h2>
-                    {features.observatoryEnabled ? (
-                      observeDestinations.map((dest) => (
+                    <button
+                      ref={resourceTrigger}
+                      className="ef-rail-action"
+                      aria-expanded={resources}
+                      aria-controls="ef-resources-menu"
+                      onClick={() => {
+                        setResources((v) => !v);
+                        setProjectMenu(false);
+                      }}
+                    >
+                      <span aria-hidden="true">⚙</span>Resources
+                    </button>
+                    <div
+                      ref={resourcePopup}
+                      className="ef-menu ef-resources"
+                      id="ef-resources-menu"
+                      hidden={!resources}
+                    >
+                      <h2>Project workrooms</h2>
+                      {resourceDestinations.map((dest) => (
                         <button
                           key={dest.id}
-                          disabled={busy || !nav.projectId}
+                          disabled={busy || !nav.projectId || !available(dest.id, features)}
                           aria-current={
                             !creating && nav.destination === dest.id && nav.projectId
                               ? 'page'
@@ -515,65 +502,83 @@ function Studio({
                           onClick={() => open(nav.projectId, dest.id)}
                         >
                           {dest.name}
+                          {!available(dest.id, features) && <small>Disabled</small>}
                         </button>
-                      ))
-                    ) : (
-                      <p className="muted">Observatory not enabled</p>
-                    )}
-                    <p className="muted">
-                      Knowledge: {features.knowledgeEnabled ? 'Available on Host' : 'Not enabled'}
-                    </p>
-                    <p className="muted">
-                      MCP: {features.mcpFixtureEnabled ? 'Fixture available' : 'Not enabled'}
-                    </p>
-                  </div>
-                </nav>
-              }
-            >
-              {creating === 'github' ? (
-                <OpenGitHubProject
-                  client={client}
-                  onOpened={(id) => {
-                    open(id, 'guide');
-                    void refreshProjects().catch(() => undefined);
-                  }}
-                  onCancel={() => setCreating(false)}
-                  onBusy={setBusy}
-                />
-              ) : creating ? (
-                <CreateProject
-                  client={client}
-                  onCreated={created}
-                  onCancel={() => setCreating(false)}
-                  onBusy={setBusy}
-                  refreshProjects={refreshProjects}
-                />
-              ) : !nav.projectId ? (
-                <section className="panel welcome">
-                  <p className="eyebrow">Your engineering workspace</p>
-                  <h1>Build software with your team.</h1>
-                  <p>Start with an objective or return to a saved project.</p>
-                  <div className="button-row">
-                    <button className="primary" onClick={() => setCreating('new')}>
-                      Create a project
-                    </button>
-                    <button onClick={() => setCreating('github')}>Open a GitHub project</button>
-                  </div>
-                </section>
-              ) : (
-                <ProjectWorkroom
-                  key={nav.projectId}
-                  destination={nav.destination}
-                  activity={activity}
-                  client={client}
-                  onBusy={setBusy}
-                  onDeleted={deleted}
-                  refreshProjects={refreshProjects}
-                  features={features}
-                  navigate={(dest) => open(nav.projectId, dest)}
-                />
-              )}
-            </WorkstationShell>
+                      ))}
+                      <h2>Observe</h2>
+                      {features.observatoryEnabled ? (
+                        observeDestinations.map((dest) => (
+                          <button
+                            key={dest.id}
+                            disabled={busy || !nav.projectId}
+                            aria-current={
+                              !creating && nav.destination === dest.id && nav.projectId
+                                ? 'page'
+                                : undefined
+                            }
+                            onClick={() => open(nav.projectId, dest.id)}
+                          >
+                            {dest.name}
+                          </button>
+                        ))
+                      ) : (
+                        <p className="muted">Observatory not enabled</p>
+                      )}
+                      <p className="muted">
+                        Knowledge: {features.knowledgeEnabled ? 'Available on Host' : 'Not enabled'}
+                      </p>
+                      <p className="muted">
+                        MCP: {features.mcpFixtureEnabled ? 'Fixture available' : 'Not enabled'}
+                      </p>
+                    </div>
+                  </nav>
+                }
+              >
+                {creating === 'github' ? (
+                  <OpenGitHubProject
+                    client={client}
+                    onOpened={(id) => {
+                      open(id, 'guide');
+                      void refreshProjects().catch(() => undefined);
+                    }}
+                    onCancel={() => setCreating(false)}
+                    onBusy={setBusy}
+                  />
+                ) : creating ? (
+                  <CreateProject
+                    client={client}
+                    onCreated={created}
+                    onCancel={() => setCreating(false)}
+                    onBusy={setBusy}
+                    refreshProjects={refreshProjects}
+                  />
+                ) : !nav.projectId ? (
+                  <section className="panel welcome">
+                    <p className="eyebrow">Your engineering workspace</p>
+                    <h1>Build software with your team.</h1>
+                    <p>Start with an objective or return to a saved project.</p>
+                    <div className="button-row">
+                      <button className="primary" onClick={() => setCreating('new')}>
+                        Create a project
+                      </button>
+                      <button onClick={() => setCreating('github')}>Open a GitHub project</button>
+                    </div>
+                  </section>
+                ) : (
+                  <ProjectWorkroom
+                    key={nav.projectId}
+                    destination={nav.destination}
+                    activity={activity}
+                    client={client}
+                    onBusy={setBusy}
+                    onDeleted={deleted}
+                    refreshProjects={refreshProjects}
+                    features={features}
+                    navigate={(dest) => open(nav.projectId, dest)}
+                  />
+                )}
+              </WorkstationShell>
+            </StreamScope>
           </ConsoleScope>
         </FloorScope>
       </ProjectScope>

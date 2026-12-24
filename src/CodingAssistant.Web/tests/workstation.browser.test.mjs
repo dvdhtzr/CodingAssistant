@@ -77,7 +77,7 @@ const routes = [
   'floor',
 ];
 
-test('every route renders the same three regions, and the console never moves', async () => {
+test('every route renders the same four regions, and none of them moves', async () => {
   await withPage(async (page, url, writes) => {
     const boxes = [];
     for (const view of routes) {
@@ -85,26 +85,46 @@ test('every route renders the same three regions, and the console never moves', 
       const rail = page.getByRole('navigation', { name: 'Project workspace' });
       const main = page.getByRole('main', { name: 'Project workroom' });
       const dxConsole = page.getByRole('region', { name: 'Diagnostic console' });
+      const session = page.getByRole('region', { name: 'Session log' });
       await dxConsole.waitFor();
+      await session.waitFor();
       await page.waitForLoadState('networkidle');
       assert.equal(await rail.isVisible(), true, view + ': navigation rail');
       assert.equal(await main.isVisible(), true, view + ': centre pane');
-      assert.equal(await dxConsole.isVisible(), true, view + ': diagnostic console');
-      // Left to right: rail, centre, console.
-      const [railBox, mainBox, consoleBox] = await Promise.all([
+      assert.equal(await dxConsole.isVisible(), true, view + ': inspector');
+      assert.equal(await session.isVisible(), true, view + ': session log');
+      // Left to right: rail, centre, inspector. The session log runs across the foot.
+      const [railBox, mainBox, consoleBox, sessionBox] = await Promise.all([
         rail.boundingBox(),
         main.boundingBox(),
         dxConsole.boundingBox(),
+        session.boundingBox(),
       ]);
       assert.ok(railBox.x < mainBox.x, view + ': rail is left of the centre');
-      assert.ok(mainBox.x + mainBox.width <= consoleBox.x + 1, view + ': console is on the right');
-      boxes.push({ view, x: Math.round(consoleBox.x), width: Math.round(consoleBox.width) });
+      assert.ok(mainBox.x + mainBox.width <= consoleBox.x + 1, view + ': inspector is on the right');
+      assert.ok(
+        sessionBox.y >= mainBox.y + mainBox.height - 1,
+        view + ': the session log sits below the centre pane',
+      );
+      assert.ok(
+        sessionBox.width >= railBox.width + mainBox.width,
+        view + ': the session log spans the shell',
+      );
+      boxes.push({
+        view,
+        x: Math.round(consoleBox.x),
+        width: Math.round(consoleBox.width),
+        logX: Math.round(sessionBox.x),
+        logWidth: Math.round(sessionBox.width),
+      });
     }
-    // The console keeps the same column on every route.
+    // Both instruments keep their place on every route.
     const first = boxes[0];
     for (const box of boxes) {
-      assert.equal(box.x, first.x, box.view + ': console moved horizontally');
-      assert.equal(box.width, first.width, box.view + ': console changed width');
+      assert.equal(box.x, first.x, box.view + ': inspector moved horizontally');
+      assert.equal(box.width, first.width, box.view + ': inspector changed width');
+      assert.equal(box.logX, first.logX, box.view + ': session log moved horizontally');
+      assert.equal(box.logWidth, first.logWidth, box.view + ': session log changed width');
     }
     assert.deepEqual(writes, [], 'rendering the shell dispatched work');
   });
@@ -146,11 +166,12 @@ test('the navigation rail keeps its items and marks the current route on every p
   });
 });
 
-test('the console shows saved current state and real events, and can be paused and frozen', async () => {
+test('the session log shows real events and can be paused and frozen, and the inspector reports the saved state', async () => {
   await withPage(async (page, url, writes) => {
     await page.goto(url('engineering'));
     const dxConsole = page.getByRole('region', { name: 'Diagnostic console' });
-    const log = dxConsole.getByRole('region', { name: 'Saved activity events' });
+    const session = page.getByRole('region', { name: 'Session log' });
+    const log = session.getByRole('region', { name: 'Saved activity events' });
     await log.getByRole('button', { name: /Requirements approved/ }).waitFor();
     assert.equal(await log.getByRole('button', { name: /Task started/ }).count(), 1);
     // Current state names the project, the route and the saved run.
@@ -164,23 +185,23 @@ test('the console shows saved current state and real events, and can be paused a
       'the event log must scroll',
     );
     // Filtering is by the authoritative categories.
-    await dxConsole.getByRole('button', { name: 'Show diagnostics events' }).click();
+    await session.getByRole('button', { name: 'Show diagnostics events' }).click();
     await log.getByRole('button', { name: /Readback retried/ }).waitFor();
     assert.equal(await log.getByRole('button', { name: /Task started/ }).count(), 0);
-    await dxConsole.getByRole('button', { name: 'Show all events' }).click();
+    await session.getByRole('button', { name: 'Show all events' }).click();
     await log.getByRole('button', { name: /Task started/ }).waitFor();
     // Pause holds the display; the readback behind it keeps running.
-    await dxConsole.getByRole('button', { name: 'Pause the event stream' }).click();
+    await session.getByRole('button', { name: 'Pause the event stream' }).click();
     assert.equal(
-      await dxConsole.getByRole('button', { name: 'Resume the event stream' }).count(),
+      await session.getByRole('button', { name: 'Resume the event stream' }).count(),
       1,
     );
-    await dxConsole.getByRole('button', { name: 'Resume the event stream' }).click();
+    await session.getByRole('button', { name: 'Resume the event stream' }).click();
     // Freeze takes a snapshot and says so.
-    await dxConsole.getByRole('button', { name: 'Freeze a snapshot' }).click();
-    await dxConsole.getByText(/Frozen snapshot/).waitFor();
-    await dxConsole.getByRole('button', { name: 'Release the frozen snapshot' }).click();
-    assert.deepEqual(writes, [], 'console controls dispatched work');
+    await session.getByRole('button', { name: 'Freeze a snapshot' }).click();
+    await session.getByText(/Frozen snapshot/).waitFor();
+    await session.getByRole('button', { name: 'Release the frozen snapshot' }).click();
+    assert.deepEqual(writes, [], 'session log controls dispatched work');
   });
 });
 
@@ -197,7 +218,8 @@ test('copy diagnostics writes identifiers and states, and no raw prompt or paylo
     });
     await page.goto(url('engineering'));
     const dxConsole = page.getByRole('region', { name: 'Diagnostic console' });
-    await dxConsole
+    await page
+      .getByRole('region', { name: 'Session log' })
       .getByRole('region', { name: 'Saved activity events' })
       .getByRole('button', { name: /Task started/ })
       .waitFor();
