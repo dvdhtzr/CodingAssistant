@@ -2441,6 +2441,16 @@ summary:focus-visible,
 }
 
 /* Building and testing a GitHub project in Docker. */
+.run-page {
+  margin: 1rem 0;
+}
+.run-page img {
+  display: block;
+  width: 100%;
+  max-width: 720px;
+  height: auto;
+  border: 1px solid var(--line, #ccc);
+}
 .run-steps {
   list-style: none;
   padding-left: 0;

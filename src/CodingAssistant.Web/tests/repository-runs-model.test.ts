@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   notStartable,
+  partWords,
   progressWords,
   repositoryRunPage,
   resultWords,
@@ -43,7 +44,7 @@ const page = (more: object = {}, runs: object[] = []) =>
       sourceRevision: 'd'.repeat(64),
       sourceSha256: 'c'.repeat(64),
       dockerReady: true,
-      parts: [{ name: 'Api', build: true, test: false }],
+      parts: [{ name: 'Api', build: true, test: false, start: true }],
       runs,
       ...more,
     },
@@ -83,6 +84,19 @@ test('a result separates a broken project from a run that could not be done', ()
     /no code of the project ran.*says nothing about the project/,
   );
   assert.equal(result({ state: 'Interrupted', outcome: null }).title, 'The run was stopped');
+});
+
+test('a started part is named, and only a JPEG is accepted as its picture', () => {
+  const start = (jpeg: string | null, status = 'Passed') =>
+    step('Start', status, { page: { status: 200, title: 'Shop', jpeg } });
+  assert.equal(partWords(page().parts[0]!), 'Api: build and start');
+  assert.equal(result({ steps: [start('/9j/AA==')] }).title, 'It builds and starts');
+  assert.throws(() => result({ steps: [start('PHN2Zz4=')] }));
+  assert.throws(() => result({ steps: [start('/9j/" onerror="x')] }));
+  assert.match(
+    result({ outcome: 'Failed', steps: [step('Start', 'TimedOut')] }).text,
+    /^The start of Api gave no answer\./,
+  );
 });
 
 test('progress and steps are in plain words', () => {

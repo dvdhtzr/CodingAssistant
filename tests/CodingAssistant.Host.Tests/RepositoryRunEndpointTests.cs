@@ -129,6 +129,24 @@ public sealed class RepositoryRunEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task The_picture_of_a_started_part_comes_with_the_newest_result_only()
+    {
+        _docker.Answer = (request, _) => Task.FromResult(new RepositoryRunReport(
+            [new(RepositoryStepKind.Start, "App", RepositoryStepStatus.Passed, 1, "", null, [], new(200, "Shop", [0xFF, 0xD8, 0xFF]))], true, null));
+        var (client, url, page) = await OpenedAsync();
+        for (var i = 0; i < 2; i++)
+        {
+            await Json(await StartAsync(client, url, page));
+            await UntilAsync(client, url, r => Text(r, "state") != "Running");
+        }
+
+        var seen = (await client.GetFromJsonAsync<JsonElement>(url, Token)).GetProperty("runs").EnumerateArray()
+            .Select(r => r.GetProperty("steps")[0].GetProperty("page")).ToArray();
+        Assert.Equal(["/9j/", null], seen.Select(p => Text(p, "jpeg")));
+        Assert.All(seen, p => Assert.Equal((200, "Shop"), (p.GetProperty("status").GetInt32(), Text(p, "title"))));
+    }
+
+    [Fact]
     public async Task A_run_needs_the_permission_the_exact_version_and_the_owners_yes()
     {
         var (client, url, page) = await OpenedAsync(allowed: false);

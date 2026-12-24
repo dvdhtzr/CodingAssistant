@@ -148,7 +148,8 @@ public sealed class RepositoryRun
         var expected = Targets.SelectMany(t => new (RepositoryStepKind Kind, string Part, bool Wanted)[]
         {
             (RepositoryStepKind.Download, t.Name, true), (RepositoryStepKind.Build, t.Name, t.Build), (RepositoryStepKind.Test, t.Name, t.Test),
-        }).Where(s => s.Wanted).Select(s => (s.Kind, s.Part));
+        }).Where(s => s.Wanted).Select(s => (s.Kind, s.Part))
+            .Concat(Targets.Where(t => t.Port is not null).Select(t => (RepositoryStepKind.Start, t.Name)));
         return report.Steps.Count > 0 && report.Steps[0] is { Kind: RepositoryStepKind.Safety, Status: RepositoryStepStatus.Passed } &&
             report.Steps.Skip(1).Select(s => (s.Kind, s.Part)).SequenceEqual(expected);
     }

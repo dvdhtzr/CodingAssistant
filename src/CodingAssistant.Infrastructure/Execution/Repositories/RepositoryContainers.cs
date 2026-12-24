@@ -63,14 +63,27 @@ internal static class RepositoryContainers
     public static string[] JoinGate(string attempt, string gate) =>
         ["network", "connect", "--alias", "packages", NetworkName(attempt), gate];
 
+    /// <summary>
+    /// A container for the time the project is running. All of them share one "localhost" that belongs to the first, which has
+    /// no network, so the parts find each other and nothing else. Only the project's own parts get its files.
+    /// </summary>
+    public static string[] CreateShared(string attempt, string image, string? owner, bool files, string folder, IReadOnlyList<string> settings,
+        IReadOnlyList<string> command) =>
+        Create(attempt, image, owner is null ? "none" : "container:" + owner, files, folder, settings, command);
+
     /// <summary>One step. The command is a list of arguments and never goes through a shell.</summary>
     public static string[] CreateStep(string attempt, string image, RepositoryNetwork network, string folder, IReadOnlyList<string> command) =>
-        ["create", "-i", "--pull=never", "--label", Label + "=" + attempt, "--init",
-            "--network=" + (network == RepositoryNetwork.None ? "none" : NetworkName(attempt)),
+        Create(attempt, image, NetworkOf(attempt, network), true, folder, Proxy(network), command);
+
+    public static string NetworkOf(string attempt, RepositoryNetwork network) => network == RepositoryNetwork.None ? "none" : NetworkName(attempt);
+
+    private static string[] Create(string attempt, string image, string network, bool files, string folder, IEnumerable<string> settings,
+        IReadOnlyList<string> command) =>
+        ["create", "-i", "--pull=never", "--label", Label + "=" + attempt, "--init", "--network=" + network,
             "--read-only", "--cap-drop=all", "--security-opt=no-new-privileges", "--user=" + User, "--pids-limit=" + Processes,
             "--memory=6g", "--memory-swap=6g", "--cpus=6", "--ipc=private", "--tmpfs=/tmp:" + Temporary,
-            "--mount=type=volume,source=" + VolumeName(attempt) + ",target=/work,volume-nocopy", "--workdir=" + folder,
-            .. Settings.Concat(Proxy(network)).Select(s => "--env=" + s), "--entrypoint=" + command[0], image, .. command.Skip(1)];
+            .. files ? ["--mount=type=volume,source=" + VolumeName(attempt) + ",target=/work,volume-nocopy"] : Array.Empty<string>(),
+            "--workdir=" + folder, .. Settings.Concat(settings).Select(s => "--env=" + s), "--entrypoint=" + command[0], image, .. command.Skip(1)];
 
     private static IEnumerable<string> Proxy(RepositoryNetwork network) => network == RepositoryNetwork.None ? []
         : new[] { "HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy" }.Select(name => name + "=" + Gate);
@@ -79,7 +92,7 @@ internal static class RepositoryContainers
     /// Compares a created container with the settings above before it is started. False for any difference, so a changed
     /// Docker default stops the run instead of weakening it.
     /// </summary>
-    public static bool IsAsRequested(string inspectJson, string attempt, RepositoryNetwork network)
+    public static bool IsAsRequested(string inspectJson, string attempt, string network, bool files = true)
     {
         try
         {
@@ -89,7 +102,7 @@ internal static class RepositoryContainers
             var mounts = root.GetProperty("Mounts").EnumerateArray().Where(m => Text(m, "Type") != "tmpfs").ToArray();
             return Text(root.GetProperty("State"), "Status") == "created" &&
                 Text(config.GetProperty("Labels"), Label) == attempt && Text(config, "User") == User &&
-                Text(host, "NetworkMode") == (network == RepositoryNetwork.None ? "none" : NetworkName(attempt)) &&
+                Text(host, "NetworkMode") == network &&
                 host.GetProperty("ReadonlyRootfs").GetBoolean() && !host.GetProperty("Privileged").GetBoolean() &&
                 Texts(host, "CapDrop") is [var drop] && drop.Equals("all", StringComparison.OrdinalIgnoreCase) && Texts(host, "CapAdd").Length == 0 &&
                 Texts(host, "SecurityOpt") is ["no-new-privileges"] && Text(host, "IpcMode") == "private" &&
@@ -99,8 +112,8 @@ internal static class RepositoryContainers
                 Empty(host, "Binds") && Empty(host, "Devices") && Empty(host, "DeviceRequests") && Empty(host, "PortBindings") &&
                 Empty(host, "VolumesFrom") && Empty(host, "ExtraHosts") && Empty(host, "Links") &&
                 !host.GetProperty("PublishAllPorts").GetBoolean() &&
-                mounts is [var volume] && Text(volume, "Type") == "volume" && Text(volume, "Name") == VolumeName(attempt) &&
-                Text(volume, "Destination") == "/work";
+                (files ? mounts is [var volume] && Text(volume, "Type") == "volume" && Text(volume, "Name") == VolumeName(attempt) &&
+                    Text(volume, "Destination") == "/work" : mounts.Length == 0);
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
         {

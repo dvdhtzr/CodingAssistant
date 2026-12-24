@@ -83,6 +83,8 @@ public sealed class RepositoryRunTests
                     var gate = _created[a[3]][^1] == "gate";
                     string[] attempts = [.. DockerRepositoryRunner.CommonAttempts, .. gate ? DockerRepositoryRunner.GateAttempts : ["gate"]];
                     return string.Join('\n', attempts.Select(x => x + (x == Open ? " OPEN" : " blocked"))) + (gate ? "\npackages reachable" : "") + "\ndone\n";
+                case ("start", "-a") when _created[a[3]].Any(x => x.Contains("chrome-headless-shell", StringComparison.Ordinal)):
+                    return "PICTURE {\"status\":200,\"title\":\"Sample\",\"image\":\"/9j/AAAA\"}\n";
                 default:
                     return "";
             }
@@ -116,7 +118,7 @@ public sealed class RepositoryRunTests
                 ["PortBindings"] = new JsonObject(),
                 ["PublishAllPorts"] = false,
             },
-            ["Mounts"] = new JsonArray(new JsonObject
+            ["Mounts"] = !create.Any(a => a.StartsWith("--mount=", StringComparison.Ordinal)) ? new JsonArray() : new JsonArray(new JsonObject
             {
                 ["Type"] = "volume",
                 ["Name"] = Value("--mount=type=volume,source=").Split(',')[0],
@@ -241,6 +243,44 @@ public sealed class RepositoryRunTests
         Assert.Equal(7, steps.Length);
         Assert.All(steps, c => Assert.Equal(c.Contains(" restore ", StringComparison.Ordinal) || c.Contains("--ignore-scripts", StringComparison.Ordinal),
             !c.Contains("--network=none", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Started_parts_share_a_closed_localhost_and_the_browser_gets_no_files()
+    {
+        var docker = new FakeDocker();
+
+        var report = await RunAsync(docker, Sample("starting"), RepositoryRunSamples.Targets("starting"));
+
+        Assert.Equal((null, true), (report.Reason, report.CleanedUp));
+        Assert.Equal(["Site", "Stops"], report.Steps.Where(s => s is { Kind: RepositoryStepKind.Start, Page.Jpeg: not null }).Select(s => s.Part));
+        var shared = docker.Commands.Where(c => c.Contains("--network=container:", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(4, shared.Length);
+        Assert.All(shared, c => Assert.Equal(c.Contains("entrypoint=dotnet", StringComparison.Ordinal), c.Contains("--mount=type=volume", StringComparison.Ordinal)));
+        var holder = Assert.Single(docker.Commands, c => c.Contains("entrypoint=sleep", StringComparison.Ordinal));
+        Assert.Contains("--network=none", holder, StringComparison.Ordinal);
+        Assert.DoesNotContain("--mount", holder, StringComparison.Ordinal);
+        Assert.DoesNotContain(docker.Commands, c => c.Contains("--publish", StringComparison.Ordinal) || c.Contains(" -p ", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("PICTURE null")]
+    [InlineData("PICTURE {\"status\":null,\"title\":\"\",\"image\":null}")]
+    [InlineData("PICTURE {\"status\":9999,\"title\":\"x\",\"image\":null}")]
+    [InlineData("PICTURE {\"status\":200}")]
+    [InlineData("PICTURE {\"status\":200,\"title\":5,\"image\":null}")]
+    public void An_unexpected_answer_about_a_page_counts_as_no_answer(string output) => Assert.Null(RepositoryStart.Page(output));
+
+    [Fact]
+    public void Only_a_small_jpeg_is_kept_as_the_picture()
+    {
+        static byte[]? Picture(byte[] image) => RepositoryStart.Page(
+            "PICTURE {\"status\":200,\"title\":\"x\",\"image\":\"" + Convert.ToBase64String(image) + "\"}")!.Jpeg;
+
+        Assert.NotNull(Picture([0xFF, 0xD8, 0xFF, 0]));
+        Assert.Null(Picture([.. "<svg onload=x>"u8]));
+        Assert.Null(Picture([0xFF, 0xD8, 0xFF, .. new byte[RepositoryStart.MaxImage]]));
     }
 
     [Fact]

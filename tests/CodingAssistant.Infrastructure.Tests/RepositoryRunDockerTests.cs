@@ -31,7 +31,11 @@ public sealed class RepositoryRunDockerTests(ITestOutputHelper log)
         }, cancellation);
         foreach (var step in report.Steps)
         {
-            log.WriteLine($"== {step.Kind} {step.Part}: {step.Status} in {step.Seconds} s, {step.Tests}\n{step.Output}");
+            log.WriteLine($"== {step.Kind} {step.Part}: {step.Status} in {step.Seconds} s, {step.Tests} {step.Page?.Status} \"{step.Page?.Title}\" {step.Page?.Jpeg?.Length}\n{step.Output}");
+            if (step.Page?.Jpeg is { } picture && Environment.GetEnvironmentVariable("CA_SHOTS") is { } folder)
+            {
+                await File.WriteAllBytesAsync(Path.Combine(folder, "run-" + step.Part + ".jpg"), picture, CancellationToken.None);
+            }
         }
 
         log.WriteLine($"Reason: {report.Reason}; cleaned up: {report.CleanedUp}");
@@ -104,6 +108,21 @@ public sealed class RepositoryRunDockerTests(ITestOutputHelper log)
 
         Assert.Equal((null, true, ""), (report.Reason, report.CleanedUp, await LeftAsync()));
         Assert.Equal(new TestCounts(7, 0, 0), Assert.Single(report.Steps, s => s.Kind == RepositoryStepKind.Test).Tests);
+    }
+
+    [Fact]
+    public async Task A_web_part_is_started_and_seen_without_any_way_out()
+    {
+        RequireOwner();
+        var report = await SampleAsync("starting");
+
+        Assert.Equal((null, true, ""), (report.Reason, report.CleanedUp, await LeftAsync()));
+        var site = Assert.Single(report.Steps, s => s is { Kind: RepositoryStepKind.Start, Part: "Site" });
+        Assert.Equal((RepositoryStepStatus.Passed, 200, "server closed, browser closed"), (site.Status, site.Page?.Status, site.Page?.Title));
+        Assert.NotNull(site.Page?.Jpeg);
+        var stops = Assert.Single(report.Steps, s => s is { Kind: RepositoryStepKind.Start, Part: "Stops" });
+        Assert.Equal((RepositoryStepStatus.TimedOut, null), (stops.Status, stops.Page));
+        Assert.Contains("The sample ends on purpose.", stops.Output, StringComparison.Ordinal);
     }
 
     /// <summary>A real project the owner allowed. CA_REPOSITORY_ARCHIVE names its archive, as GitHub gives it for the commit.</summary>

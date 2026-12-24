@@ -8,8 +8,22 @@ const oneOf = <T extends string>(values: readonly T[], raw: unknown): T => {
   if (!found) throw Error('Unknown saved value');
   return found;
 };
-const kinds = ['Safety', 'Download', 'Build', 'Test'] as const;
+const kinds = ['Safety', 'Download', 'Build', 'Test', 'Start'] as const;
 const count = (raw: unknown) => nullable(raw ?? null, (v) => safeInteger(v));
+
+/** What a browser in a container saw. The picture is shown as an image only, so it must be a JPEG. */
+const seen = (raw: unknown) => {
+  const p = record(raw);
+  return {
+    status: safeInteger(p.status),
+    title: p.title === '' ? '' : text(p.title, 200),
+    jpeg: nullable(p.jpeg ?? null, (v) => {
+      const image = text(v, 210_000);
+      if (!/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(image)) throw Error('Not a picture');
+      return image;
+    }),
+  };
+};
 
 const step = (raw: unknown) => {
   const s = record(raw);
@@ -23,6 +37,7 @@ const step = (raw: unknown) => {
     failed: count(s.failed),
     skipped: count(s.skipped),
     failedTests: rows(s.failedTests, 20, (t) => text(t, 200)),
+    page: nullable(s.page ?? null, seen),
   };
 };
 export type RunStep = ReturnType<typeof step>;
@@ -39,7 +54,7 @@ const run = (raw: unknown) => {
     reason: nullable(r.reason ?? null, (v) => text(v, 90)),
     containersRemoved: flag(r.containersRemoved),
     startedUtc: date(r.startedUtc),
-    steps: rows(r.steps, 40, step),
+    steps: rows(r.steps, 60, step),
   };
 };
 export type RepositoryRun = ReturnType<typeof run>;
@@ -54,7 +69,12 @@ export function repositoryRunPage(raw: unknown, importId: string) {
     dockerReady: flag(p.dockerReady),
     parts: rows(p.parts, 12, (value) => {
       const part = record(value);
-      return { name: text(part.name, 300), build: flag(part.build), test: flag(part.test) };
+      return {
+        name: text(part.name, 300),
+        build: flag(part.build),
+        test: flag(part.test),
+        start: flag(part.start),
+      };
     }),
     runs: rows(p.runs, 5, run),
   };
@@ -75,13 +95,19 @@ export function notStartable(page: RepositoryRunPage): string | null {
 }
 
 export const partWords = (p: RepositoryRunPage['parts'][number]) =>
-  p.name + ': ' + (p.build && p.test ? 'build and test' : p.test ? 'test' : 'build');
+  p.name +
+  ': ' +
+  [p.build && 'build', p.test && 'test', p.start && 'start']
+    .filter(Boolean)
+    .join(', ')
+    .replace(/, (\w+)$/, ' and $1');
 
 const doing = {
   Safety: 'Checking that the containers are closed',
   Download: 'Downloading packages for',
   Build: 'Building',
   Test: 'Testing',
+  Start: 'Starting',
 } as const;
 export const progressWords = (r: RepositoryRun) =>
   r.step === null
@@ -110,6 +136,7 @@ const stepNames = {
   Download: 'The download',
   Build: 'The build',
   Test: 'The test step',
+  Start: 'The start',
 } as const;
 export function resultWords(r: RepositoryRun): { title: string; text: string } {
   if (r.state === 'Interrupted')
@@ -133,14 +160,24 @@ export function resultWords(r: RepositoryRun): { title: string; text: string } {
       : failed === 0
         ? `${passed} tests passed.`
         : `${failed} of ${passed + failed} tests failed.`;
+  const starts = r.steps.some((s) => s.kind === 'Start');
   if (r.outcome === 'Passed')
-    return { title: passed > 0 ? 'It builds and its tests pass' : 'It builds', text: counts };
+    return {
+      title: starts
+        ? passed > 0
+          ? 'It builds, its tests pass and it starts'
+          : 'It builds and starts'
+        : passed > 0
+          ? 'It builds and its tests pass'
+          : 'It builds',
+      text: counts,
+    };
   const first = r.steps.find((s) => s.status === 'Failed' || s.status === 'TimedOut');
   return {
     title: failed > 0 ? 'Some tests fail' : 'It does not work yet',
     text: [
       first &&
-        `${stepNames[first.kind]} of ${first.part} ${first.status === 'TimedOut' ? 'took too long' : 'failed'}.`,
+        `${stepNames[first.kind]} of ${first.part} ${first.status === 'Failed' ? 'failed' : first.kind === 'Start' ? 'gave no answer' : 'took too long'}.`,
       tests.some((s) => s.status !== 'Skipped') && counts,
     ]
       .filter(Boolean)
@@ -148,7 +185,13 @@ export function resultWords(r: RepositoryRun): { title: string; text: string } {
   };
 }
 
-const kindWords = { Safety: 'Safety check', Download: 'Download', Build: 'Build', Test: 'Test' };
+const kindWords = {
+  Safety: 'Safety check',
+  Download: 'Download',
+  Build: 'Build',
+  Test: 'Test',
+  Start: 'Start',
+};
 const statusWords = {
   Passed: 'passed',
   Failed: 'failed',
@@ -157,7 +200,9 @@ const statusWords = {
 };
 export const stepWords = (s: RunStep) =>
   [
-    (kindWords[s.kind] + ' ' + s.part).trim() + ': ' + statusWords[s.status],
+    (kindWords[s.kind] + ' ' + s.part).trim() +
+      ': ' +
+      (s.kind === 'Start' && s.status === 'TimedOut' ? 'no answer' : statusWords[s.status]),
     s.passed !== null && `${s.passed} passed, ${s.failed} failed, ${s.skipped} skipped`,
     s.status !== 'Skipped' && s.seconds > 0 && s.seconds + ' s',
   ]

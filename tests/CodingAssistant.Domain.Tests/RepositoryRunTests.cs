@@ -61,6 +61,23 @@ public sealed class RepositoryRunTests
     }
 
     [Fact]
+    public void A_part_that_was_to_be_started_needs_its_start_in_the_report()
+    {
+        var import = AtlasImport.Create(HexId.New(), ProjectId.New(), new GitHubCommit("a", "b", new string('a', 40)), new string('b', 64),
+            "Full", 1, 0, "{}", Now);
+        RepositoryRunOutcome? Outcome(params RepositoryStep[] last)
+        {
+            var run = RepositoryRun.Start(import, new string('c', 64), "repository:a/b", [Api with { Port = 5000 }], Now);
+            run.Record(new RepositoryRunReport([.. Steps().Take(3), .. last], true, null), Now);
+            return run.Outcome;
+        }
+
+        Assert.Equal(RepositoryRunOutcome.Blocked, Outcome());
+        Assert.Equal(RepositoryRunOutcome.Passed, Outcome(Step(RepositoryStepKind.Start, "Api")));
+        Assert.Equal(RepositoryRunOutcome.Failed, Outcome(Step(RepositoryStepKind.Start, "Api", RepositoryStepStatus.TimedOut)));
+    }
+
+    [Fact]
     public void A_run_whose_containers_may_still_exist_says_so()
     {
         var run = Recorded(Steps(), cleaned: false);

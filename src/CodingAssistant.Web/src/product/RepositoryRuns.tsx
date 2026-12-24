@@ -156,8 +156,10 @@ function Start({
       </ul>
       <p>
         This runs the project’s own code, in new containers only. They cannot see your files.
-        Packages come from nuget.org and npmjs.com. After that, the build and the tests have no
-        network. Everything is removed afterwards.
+        Packages come from nuget.org and npmjs.com. After that, the project has no network.
+        {page.parts.some((p) => p.start) &&
+          ' Then it starts, and a browser in a container takes a picture of each page.'}{' '}
+        Everything is removed afterwards.
       </p>
       <p className="digest">Version {page.sourceSha256}</p>
     </>
@@ -189,6 +191,23 @@ function Result({ run }: { run: RepositoryRun }) {
     <>
       <h2>{words.title}</h2>
       <p role="status">{words.text}</p>
+      {run.steps.map(
+        (s, i) =>
+          s.page && (
+            <figure key={i} className="run-page">
+              {s.page.jpeg && (
+                <img
+                  src={'data:image/jpeg;base64,' + s.page.jpeg}
+                  alt={'First page of ' + s.part}
+                />
+              )}
+              <figcaption>
+                {s.part} answered with {s.page.status}
+                {s.page.title && <>: “{s.page.title}”</>}
+              </figcaption>
+            </figure>
+          ),
+      )}
       {run.steps.length > 0 && (
         <ul className="run-steps">
           {run.steps.map((s, i) => (

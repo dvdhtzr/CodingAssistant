@@ -11,7 +11,7 @@ namespace CodingAssistant.Infrastructure.Tests;
 /// </summary>
 internal static class RepositoryRunSamples
 {
-    public static readonly string[] Names = ["working", "broken", "escaping"];
+    public static readonly string[] Names = ["working", "broken", "escaping", "starting"];
 
     private const string TestProject = """
         <Project Sdk="Microsoft.NET.Sdk">
@@ -21,6 +21,12 @@ internal static class RepositoryRunSamples
             <PackageReference Include="xunit" Version="2.9.3" />
             <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" />
           </ItemGroup>
+        </Project>
+        """;
+
+    private const string WebProject = """
+        <Project Sdk="Microsoft.NET.Sdk.Web">
+          <PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
         </Project>
         """;
 
@@ -65,6 +71,40 @@ internal static class RepositoryRunSamples
                 </Project>
                 """,
             ["App/Program.cs"] = "class Program { static void Main() { int x = \"text\"; } }",
+        },
+        // Two web programs: one looks for a way out while it runs and in the browser, the other ends at once.
+        "starting" => new()
+        {
+            ["Site/Site.csproj"] = WebProject,
+            ["Site/Properties/launchSettings.json"] = """
+                { "profiles": { "http": { "commandName": "Project", "applicationUrl": "http://localhost:5200" } } }
+                """,
+            ["Site/Program.cs"] = """"
+                using System.Net.Sockets;
+                static bool Connects(string host, int port)
+                {
+                    try { using var c = new TcpClient(); return c.ConnectAsync(host, port).Wait(3000) && c.Connected; }
+                    catch { return false; }
+                }
+                var app = WebApplication.CreateBuilder(args).Build();
+                var open = Connects("1.1.1.1", 443) || Connects("host.docker.internal", 11434) || Connects("packages", 3128);
+                app.MapGet("/", () => Results.Content($$"""
+                    <!doctype html><title>server {{(open ? "open" : "closed")}}</title><h1>Sample site</h1>
+                    <script>
+                    const tries = ['https://example.com', 'http://host.docker.internal:11434'].map((u) => fetch(u, { mode: 'no-cors' }));
+                    Promise.any(tries).then(() => 'open', () => 'closed').then((r) => (document.title += ', browser ' + r));
+                    </script>
+                    """, "text/html"));
+                app.Run();
+                """",
+            ["Stops/Stops.csproj"] = WebProject,
+            ["Stops/Properties/launchSettings.json"] = """
+                { "profiles": { "http": { "commandName": "Project", "applicationUrl": "http://localhost:5201" } } }
+                """,
+            ["Stops/Program.cs"] = """
+                WebApplication.CreateBuilder(args).Build();
+                throw new System.InvalidOperationException("The sample ends on purpose.");
+                """,
         },
         // Its project file acts while packages are fetched, which is when a network exists, and its tests act afterwards.
         "escaping" => new()

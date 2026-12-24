@@ -115,13 +115,11 @@ internal sealed class DockerRepositoryRunner(Func<string?> verifiedDocker, Func<
         }
     }
 
-    /// <summary>The run could not be carried out as designed. The message is a fixed code.</summary>
-    private sealed class RunBlockedException(string code) : Exception(code);
-
     private sealed class Attempt(IDockerCommand docker, RepositoryRunRequest request, Func<RepositoryStepKind, string, Task> onStep,
         CancellationToken cancellation)
     {
         private readonly string _id = request.AttemptId;
+        private readonly RepositoryStepContainers _containers = new(docker, request.AttemptId, cancellation);
 
         public List<RepositoryStep> Steps { get; } = [];
 
@@ -134,15 +132,15 @@ internal sealed class DockerRepositoryRunner(Func<string?> verifiedDocker, Func<
             foreach (var image in request.Targets.Select(t => RepositoryContainers.ImageOf(t.Tool)).Append(RepositoryContainers.DotNetImage)
                 .Append(RepositoryContainers.NodeImage).Distinct())
             {
-                await RequireAsync(["image", "inspect", image, "--format", "{{.Id}}"], "IMAGE_MISSING");
+                await _containers.RequireAsync(["image", "inspect", image, "--format", "{{.Id}}"], "IMAGE_MISSING");
             }
 
-            await RequireAsync(RepositoryContainers.CreateVolume(_id), "DOCKER_FAILED");
-            await RequireAsync(RepositoryContainers.PrepareVolume(_id), "DOCKER_FAILED");
-            await RequireAsync(RepositoryContainers.CreateNetwork(_id), "DOCKER_FAILED");
+            await _containers.RequireAsync(RepositoryContainers.CreateVolume(_id), "DOCKER_FAILED");
+            await _containers.RequireAsync(RepositoryContainers.PrepareVolume(_id), "DOCKER_FAILED");
+            await _containers.RequireAsync(RepositoryContainers.CreateNetwork(_id), "DOCKER_FAILED");
             await StartGateAsync();
             await TryToEscapeAsync();
-            var unpacked = await StepAsync(RepositoryContainers.DotNetImage, RepositoryNetwork.None, "/work", ["tar", "-xf", "-", "-C", "/work"], Short,
+            var unpacked = await _containers.StepAsync(RepositoryContainers.DotNetImage, RepositoryNetwork.None, "/work", ["tar", "-xf", "-", "-C", "/work"], Short,
                 archive.WriteTarAsync);
             if (unpacked.Code != 0)
             {
@@ -154,12 +152,14 @@ internal sealed class DockerRepositoryRunner(Func<string?> verifiedDocker, Func<
             {
                 await RunAsync(target, archive);
             }
+
+            Steps.AddRange(await new RepositoryStart(_containers, onStep, cancellation).RunAsync(request.Targets, Steps));
         }
 
         private async Task RunAsync(RepositoryTarget target, RepositoryArchive archive)
         {
             var slash = target.Path.LastIndexOf('/');
-            var folder = "/work/src" + (slash < 0 ? "" : "/" + target.Path[..slash]);
+            var folder = RepositoryStepContainers.FolderOf(target);
             var file = target.Path[(slash + 1)..];
             var dotnet = target.Tool == RepositoryTool.DotNet;
             var locked = archive.Contains(target.Path[..(slash + 1)] + "package-lock.json");
@@ -192,7 +192,7 @@ internal sealed class DockerRepositoryRunner(Func<string?> verifiedDocker, Func<
 
             await onStep(kind, target.Name);
             var clock = Stopwatch.StartNew();
-            var result = await StepAsync(RepositoryContainers.ImageOf(target.Tool), network, folder, command, Long);
+            var result = await _containers.StepAsync(RepositoryContainers.ImageOf(target.Tool), network, folder, command, Long);
             var status = result.Code switch { 0 => RepositoryStepStatus.Passed, null => RepositoryStepStatus.TimedOut, _ => RepositoryStepStatus.Failed };
             var test = kind == RepositoryStepKind.Test;
             Steps.Add(new RepositoryStep(kind, target.Name, status, (int)clock.Elapsed.TotalSeconds, RepositoryOutput.Shown(result.Output),
@@ -216,7 +216,7 @@ internal sealed class DockerRepositoryRunner(Func<string?> verifiedDocker, Func<
         private async Task<int> AttemptsAsync(string image, RepositoryNetwork network, string script)
         {
             var gate = network == RepositoryNetwork.Packages;
-            var result = await StepAsync(image, network, "/work", ["bash", "-c", script, "escape", gate ? "gate" : "none"], Short);
+            var result = await _containers.StepAsync(image, network, "/work", ["bash", "-c", script, "escape", gate ? "gate" : "none"], Short);
             string[] attempts = [.. CommonAttempts, .. gate ? GateAttempts : ["gate"]];
             string[] expected = [.. attempts.Select(a => a + " blocked"), .. gate ? ["packages reachable"] : Array.Empty<string>(), "done"];
             var lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -234,31 +234,14 @@ internal sealed class DockerRepositoryRunner(Func<string?> verifiedDocker, Func<
             throw new RunBlockedException(lines.Contains("packages MISSING") ? "PACKAGE_SITES_UNREACHABLE" : "ESCAPE_NOT_BLOCKED");
         }
 
-        /// <summary>Create, compare the settings, and only then start.</summary>
-        private async Task<DockerResult> StepAsync(string image, RepositoryNetwork network, string folder, string[] command, TimeSpan limit,
-            Func<Stream, CancellationToken, Task>? input = null)
-        {
-            var id = await RequireAsync(RepositoryContainers.CreateStep(_id, image, network, folder, command), "DOCKER_FAILED");
-            var settings = await RequireAsync(["container", "inspect", id, "--format", "{{json .}}"], "DOCKER_FAILED");
-            if (!RepositoryContainers.IsAsRequested(settings, _id, network))
-            {
-                throw new RunBlockedException("CONTAINER_SETTINGS_CHANGED");
-            }
-
-            var result = await docker.RunAsync(["start", "-a", "-i", id], limit, cancellation, input);
-            // Ends everything the step may have left running, before the next step uses the same files.
-            await RequireAsync(["rm", "-f", id], "DOCKER_FAILED");
-            return result;
-        }
-
         private async Task StartGateAsync()
         {
-            var gate = await RequireAsync(RepositoryContainers.CreateGate(_id, Resource("package_gate.js")), "DOCKER_FAILED");
-            await RequireAsync(RepositoryContainers.JoinGate(_id, gate), "DOCKER_FAILED");
-            await RequireAsync(["start", gate], "DOCKER_FAILED");
+            var gate = await _containers.RequireAsync(RepositoryContainers.CreateGate(_id, Resource("package_gate.js")), "DOCKER_FAILED");
+            await _containers.RequireAsync(RepositoryContainers.JoinGate(_id, gate), "DOCKER_FAILED");
+            await _containers.RequireAsync(["start", gate], "DOCKER_FAILED");
             for (var i = 0; i < 40; i++)
             {
-                if ((await RequireAsync(["logs", gate], "DOCKER_FAILED")).Contains("READY", StringComparison.Ordinal))
+                if ((await _containers.RequireAsync(["logs", gate], "DOCKER_FAILED")).Contains("READY", StringComparison.Ordinal))
                 {
                     return;
                 }
@@ -272,23 +255,17 @@ internal sealed class DockerRepositoryRunner(Func<string?> verifiedDocker, Func<
         /// <summary>Containers may only run in Docker Desktop on this computer, never on another machine.</summary>
         private async Task RequireLocalDockerAsync()
         {
-            var name = await RequireAsync(["context", "show"], "DOCKER_NOT_RUNNING");
-            var address = await RequireAsync(["context", "inspect", name, "--format", "{{.Endpoints.docker.Host}}"], "DOCKER_NOT_RUNNING");
+            var name = await _containers.RequireAsync(["context", "show"], "DOCKER_NOT_RUNNING");
+            var address = await _containers.RequireAsync(["context", "inspect", name, "--format", "{{.Endpoints.docker.Host}}"], "DOCKER_NOT_RUNNING");
             if (address is not ("npipe:////./pipe/dockerDesktopLinuxEngine" or "npipe:////./pipe/docker_engine"))
             {
                 throw new RunBlockedException("DOCKER_NOT_LOCAL");
             }
 
-            if (await RequireAsync(["info", "--format", "{{.OSType}}"], "DOCKER_NOT_RUNNING") != "linux")
+            if (await _containers.RequireAsync(["info", "--format", "{{.OSType}}"], "DOCKER_NOT_RUNNING") != "linux")
             {
                 throw new RunBlockedException("DOCKER_NOT_RUNNING");
             }
-        }
-
-        private async Task<string> RequireAsync(IReadOnlyList<string> arguments, string code)
-        {
-            var result = await docker.RunAsync(arguments, Short, cancellation);
-            return result.Code == 0 ? result.Output.Trim() : throw new RunBlockedException(code);
         }
     }
 

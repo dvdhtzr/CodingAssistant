@@ -203,7 +203,7 @@ async function withPage(run) {
             sourceRevision: saved.sourceRevision,
             sourceSha256: state.allowed ? 'c'.repeat(64) : null,
             dockerReady: true,
-            parts: [{ name: 'recipe-web', build: true, test: true }],
+            parts: [{ name: 'recipe-web', build: true, test: true, start: true }],
             runs: state.runs,
           },
         });
@@ -368,7 +368,7 @@ test('one approval builds and tests an allowed version, and the result says what
     await page.goto(url + '#project=' + A + '&view=guide');
     const runs = page.getByRole('region', { name: 'Build and test' });
     await runs.getByRole('heading', { name: 'Build and test this version?' }).waitFor();
-    await runs.getByText('recipe-web: build and test').waitFor();
+    await runs.getByText('recipe-web: build, test and start').waitFor();
     assert.equal(await runs.getByRole('button').count(), 1); // One clear click per approval.
     await shot(page, '5-build-ask');
 
@@ -386,6 +386,7 @@ test('one approval builds and tests an allowed version, and the result says what
     ]);
     await shot(page, '6-build-running');
 
+    const picture = (await page.screenshot({ type: 'jpeg', quality: 20 })).toString('base64');
     state.runs = [
       ended('Recorded', 'Failed', null, [
         runStep('Safety', 'Passed', { output: '62 attempts to get out were blocked.' }),
@@ -398,13 +399,19 @@ test('one approval builds and tests an allowed version, and the result says what
           output: 'Expected: 4 <img src=x onerror=alert(1)>',
           failedTests: ['RecipeTests.Adds'],
         }),
+        runStep('Start', 'Passed', {
+          page: { status: 200, title: 'Recipes <img src=x>', jpeg: picture },
+        }),
       ]),
     ];
     await runs.getByRole('heading', { name: 'Some tests fail' }).waitFor();
     await runs.getByText('1 of 10 tests failed.').waitFor();
     await runs.getByText('RecipeTests.Adds').waitFor(); // The failed step is open already.
     await runs.getByText('Expected: 4 <img').waitFor();
-    assert.equal(await runs.locator('img').count(), 0);
+    // Only the picture itself; what the project wrote stays text.
+    assert.equal(await runs.locator('img').count(), 1);
+    await runs.getByRole('img', { name: 'First page of recipe-web' }).waitFor();
+    await runs.getByText('recipe-web answered with 200: “Recipes <img src=x>”').waitFor();
     await runs.getByRole('button', { name: 'Build and test again' }).waitFor();
     await shot(page, '7-build-result');
 
