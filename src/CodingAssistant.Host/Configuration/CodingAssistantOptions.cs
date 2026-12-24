@@ -35,6 +35,14 @@ public sealed class CodingAssistantOptions
     /// <summary>Opt-in qualification-only MCP workspace. No production role or tool activation.</summary>
     public bool McpFixtureEnabled { get; set; }
 
+    /// <summary>
+    /// Opt-in retrieval of language documentation from an approved source profile. Refused until the
+    /// fetching stage is qualified and the owner's amendment to the security requirements is recorded,
+    /// so configuration alone never reaches a documentation host. See
+    /// <c>docs/DOCUMENTATION_KNOWLEDGE_PLAN.md</c>.
+    /// </summary>
+    public bool DocumentationFetchEnabled { get; set; }
+
     public int McpFixturePort { get; set; }
 
     /// <summary>Windows-only availability of qualified protected recording. Never grants project consent.</summary>
@@ -103,6 +111,13 @@ public sealed class CodingAssistantOptions
         if (ObservatoryProtectedCaptureEnabled && (!ObservatoryEnabled || !OperatingSystem.IsWindows()))
         {
             problems.Add("Protected Observatory recording requires the enabled workspace on Windows.");
+        }
+
+        if (DocumentationFetchEnabled)
+        {
+            // The profiles are inert data today. Nothing may contact a documentation host until the
+            // owner's security amendment and the fetch stage are both in place.
+            problems.Add("Documentation fetching is not yet qualified for production.");
         }
 
         if (InitialEngineerStreamingEnabled || InitialEngineerNativeAtlasEnabled)

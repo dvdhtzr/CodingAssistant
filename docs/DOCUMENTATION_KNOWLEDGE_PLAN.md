@@ -1,0 +1,299 @@
+# Grounding agents in language documentation
+
+**Status: a plan. Nothing on this page is built.** It records the shape of one reusable
+documentation-knowledge capability, the contracts it would need, the security rules it must obey, and
+the six decisions the owner settled on 2026-12-23. It is subordinate to [AGENTS.md](../AGENTS.md), the
+[roadmap](ROADMAP.md), the [AEI roadmap](AEI_ROADMAP.md) and [security requirements](SECURITY.md). It
+changes no acceptance gate, grants no permission, and does not reorder the roadmap. Proposed type names
+are conceptual and must be fitted to the accepted source when, and if, implementation is authorized.
+
+**Goal.** An agent working on a Python, C#, JavaScript or Rust task should be able to read the exact
+official documentation for the language version that project targets, cite it, and be honest when that
+documentation is missing, stale or contradictory. This is retrieval, not training. No model weights
+change and no cloud model is involved.
+
+**Read on 2026-12-23** against `main` at `0fb4aae8` (merge of pull request 397). The working tree was
+**not clean**: `DiagnosticConsole.tsx`, `WorkstationShell.tsx`, `OverviewMap.tsx`, `diagnosticsModel.ts`
+and two test files were untracked, and `ProductApp.tsx`, `TeamPanel.tsx`, `product.css`, `package.json`
+and `product-foundation.test.ts` were modified. That work is unmerged and unreviewed. It overlaps the
+diagnostics step below. The owner decided on 2026-12-23 that it is committed on a branch and reviewed;
+until that happens, the step cannot start.
+
+## 1. Most of this already exists
+
+The application already retrieves approved knowledge into a role's context with provenance. The table
+says where, so that no second retrieval stack is built beside it.
+
+| Needed | Today | Where |
+|---|---|---|
+| Immutable approved source versions | Yes | `Domain/Knowledge/KnowledgeSourceVersion.cs` — version chain, supersede and revoke, exact approval phrase `APPROVE KNOWLEDGE <hash>` |
+| Content hashing, snapshot identity | Yes | `SourceSha256`, `ApprovalSha256`, `IndexSha256`, per-chunk `TextSha256`; `RequireCurrent` re-derives the approval hash and refuses changed text |
+| Chunking | Yes, without metadata | `Domain/Knowledge/KnowledgeChunker.cs` — 1,200 characters, line boundaries, surrogate-safe, offsets into the exact text |
+| Embedding and indexing | Yes | `Application/Knowledge/KnowledgeIndexService.cs` with the loopback Ollama adapter in `Agents/Ollama/OllamaKnowledgeEmbedding.cs`; the published index is hashed and crash recovery exists |
+| Bounded retrieval | Yes | `Domain/Knowledge/KnowledgeRanking.cs` — at most 512 candidates, 8 passages, 4,800 characters |
+| Role-specific policy | Yes | `Application/Knowledge/RoleKnowledgeContracts.cs` — one `KnowledgePurpose` per role, with its own passage and character budget |
+| Context packet with citations | Yes | `Application/Knowledge/RoleKnowledgeContext.cs` — each passage enters as untrusted JSON with a `K1`…`Kn` citation id, under a precedence policy, with the model digest pinned |
+| Assignment bound to a snapshot | Yes | `Domain/Knowledge/KnowledgeJobGrant.cs` pins source id, version, approval hash, index hash and both model digests, and is rechecked during the call |
+| Durable record of influence | Yes | `RoleKnowledgeContextUsed` and one `RoleKnowledgeCitation` event per passage, written in the artifact's save transaction |
+| Offline operation | Yes, by construction | Nothing is ever fetched |
+| Availability switch | Yes | `CodingAssistant:KnowledgeEnabled`, off by default, refused by `CodingAssistantOptions.Validate` in combinations that are not qualified |
+
+What is missing is narrower than it looks: fetching, a registry of approved documentation sources, an
+authority order, a language and version binding, chunk metadata, and the measurement.
+
+## 2. What is missing, exactly
+
+1. **Fetching does not exist and is refused by contract.** `KnowledgeProvenance` is documented as
+   "Locator is inert; never fetched". For authoritative documentation it already validates an `https`
+   URL with no query and no user information, on a DNS host that is not loopback — but only as a label.
+   Today the owner pastes text into the `#knowledge` workspace and approves it.
+2. **A page does not fit a source.** `MaximumSourceBytes` is 8,192 bytes for one approved version. A
+   single reference page is larger. The cap is part of what the approval hash protects. Decision 3
+   settles this: a long page becomes several sources and the cap does not move.
+3. **No language and no version.** `Domain/Projects/Project.cs` holds a title, an objective, a request
+   id and a revision. Language is inferred only for imported GitHub commits, by
+   `Domain/Atlas/ProjectFactCollector.cs` and `Domain/Atlas/RunPlanner.cs`. A target version such as
+   "Python 3.13" has nowhere to live.
+4. **No classifier, and the query is the owner's.** `KnowledgeJobSelection` carries the query and the
+   chosen sources, previewed and confirmed per job. Nothing identifies a language, a version or a task
+   and then selects sources by itself.
+5. **No source registry.** The nearest existing pattern is `Application/Skills/SkillCatalog.cs`:
+   embedded in the repository, pinned by SHA-256, read-only, no import at runtime.
+6. **Chunks carry no heading path, canonical URL or parser version**, all of which the context packet
+   below requires.
+7. **No paired measurement.** `benchmarks/tasks.json` drives the M0 harness, which executes untrusted
+   code and refuses to run without `--acknowledge-unisolated-m0-risk`. The reusable parts are
+   `Investigation/CausalReviewerBenchmark.cs` and the D12 control patterns. The AEI-1 framework is
+   specified in [AEI1_IMPLEMENTATION_SPEC.md](AEI1_IMPLEMENTATION_SPEC.md) and has not started.
+8. **Rust has no indexer.** CodeAtlas indexes C#, ECMAScript, Java, Python and markup; Rust appears
+   only as a file extension and a `Cargo.toml` fact. Decision 6 keeps it that way.
+
+## 3. The broker contract
+
+One capability, not four. Everything below is host-owned. An agent never receives a fetcher, an HTTP
+client, a URL, a shell or a choice of source.
+
+The path, in order, with the stage that owns each step:
+
+1. **Subject.** Language, language version, task kind and the accountable role. The host states it; a
+   model never asserts it. A missing version is recorded as an explicit assumption or asked about, and
+   never guessed silently.
+2. **Registry.** A fixed, repository-owned list of documentation source profiles, read-only at runtime,
+   pinned the way `SkillCatalog` pins skills.
+3. **Fetcher.** Bounded, host-controlled, allowlisted per profile, off unless the owner enables it. Its
+   output is a draft, never a usable source.
+4. **Snapshot.** The draft becomes an ordinary approved `KnowledgeSourceVersion` with documentation
+   metadata beside it, hashed and immutable.
+5. **Chunking and retrieval.** The existing chunker and ranking, extended with heading path and the
+   other metadata, inside the existing budgets.
+6. **Context packet.** `RoleKnowledgeContext` as it stands, with the authority level and applicability
+   notes added to each passage.
+7. **Answer with provenance.** The existing `K1`…`Kn` citation discipline.
+8. **Evaluation.** Independent, paired, and separate from the agents being measured.
+
+Decision 1 fixes where the owner stands in that path: between steps 3 and 4. The host fetches only when
+the owner asks it to, the result is a draft, and the draft becomes usable only under the existing
+approval phrase. Nothing is fetched during an assignment; an assignment selects among snapshots that
+were approved before it started.
+
+### Source profile
+
+A profile is a static description of a place documentation may come from. It is data in the repository,
+reviewed like code, and has no runtime edit path.
+
+| Field | Meaning |
+|---|---|
+| Profile id and version | Stable identity; a change to any field below is a new version |
+| Language and version range | Which language, and which language versions this profile serves |
+| Authority level | One of the five in section 4 |
+| Allowed host | Exactly one DNS host. Not a pattern, not a list the caller may extend |
+| Allowed path shapes | The page paths this profile may fetch, version-pinned where the site pins versions |
+| Canonical URL rule | How a fetched URL is reduced to its canonical form |
+| Content type | The one media type accepted |
+| Licence and attribution | Recorded with every snapshot taken from it |
+| Parser and chunker version | So a reparse is distinguishable from a refetch |
+| Byte and page limits | Per fetch, below the source cap this plan proposes |
+| Stability class | For example stable against nightly, or language against browser and runtime APIs |
+
+Initial profiles, as approved families rather than page lists: `docs.python.org` (tutorial, language
+reference, built-in types and functions, standard library, HOWTOs, setup and usage, virtual
+environments and packaging, deprecations and what's new); Microsoft Learn C# documentation, the C#
+language reference, the specification and version pages, and the .NET documentation; ECMAScript as the
+normative JavaScript source with the MDN guide and reference beside it, with language features kept
+distinct from browser APIs, Node.js APIs and proposals; `doc.rust-lang.org` (the book, the reference, the
+standard library and Cargo), with stable kept distinct from nightly.
+
+### Snapshot
+
+A snapshot is what an assignment binds to. It is an approved source version plus the record of where
+that exact text came from. It never changes. If a page changes later, a new snapshot is taken and the
+old assignment keeps its meaning.
+
+Recorded with every snapshot: language; language version; profile id and version; the URL as fetched;
+the canonical URL; retrieval time; the content hash; the source version as the document states it;
+heading path; authority level; licence and attribution; whether the content came from the cache or the
+network; and the parser and chunker version.
+
+### Role-aware retrieval
+
+Not the whole corpus into every agent. The existing purposes and budgets already express this; the
+policy is what each role's retrieval is allowed to be about.
+
+| Role | Existing budget | Documentation suited to it |
+|---|---|---|
+| Product Owner | 2 passages, 2,400 characters | Plain explanations, terminology, what is feasible, project-level tradeoffs |
+| Solution Architect | 4 passages, 4,800 characters | Runtime and packaging architecture, version compatibility, deployment, major choices |
+| Technical Lead | 4 passages, 4,800 characters | Maintainability, security, performance, deprecations, compatibility |
+| Software Engineer | 4 passages, 4,800 characters | Language semantics, standard library and API references, examples |
+| Lead Software Engineer | 2 passages, 2,400 characters | Idioms, edge cases, compatibility — fewer and more normative, not more |
+| QA Engineer | 2 passages, 2,400 characters | Documented behaviour, exceptions, boundaries, failure semantics |
+
+The two reviewer budgets stay small on purpose. A reviewer establishes findings from the assigned
+source and the acceptance criteria; documentation supports a finding, it does not replace reading the
+code.
+
+### What the packet must separate
+
+The packet already distinguishes untrusted retrieved data from approved artifacts. It must also keep
+apart, visibly: official fact, project rule, model inference, and unresolved uncertainty. Where sources
+disagree, the authority order is carried into the packet and into the answer, not flattened.
+
+## 4. Authority order
+
+Five levels, highest first:
+
+1. Normative language specifications and official references.
+2. Official tutorials and explanatory guides.
+3. Official ecosystem documentation.
+4. Third-party sources the owner has approved by name.
+5. General web content, which is **not** a source for an engineering decision and is not fetched.
+
+The stored `KnowledgeOrigin` enum has three values today and is persisted inside hashed provenance JSON
+that rejects unknown properties. The level is therefore added beside it under a new protocol tag, so
+that sources approved under the earlier protocols keep their exact hashes. Level 5 exists in the model
+only to be refused.
+
+## 5. Security and network admission
+
+These rules are the reason this page exists. None of them may be relaxed by an implementation step.
+
+- **Off by default.** Fetching needs its own option, refused by `CodingAssistantOptions.Validate` until
+  it is qualified, in the pattern `KnowledgeEnabled` and `McpFixtureEnabled` already use. Configuration
+  alone never makes a profile reachable on a real project.
+- **Host-controlled.** Agents get no browsing, no HTTP, no shell and no network. The host fetches; the
+  agent receives passages.
+- **One host per profile, chosen by the host.** The caller cannot choose the host, port, path or
+  credentials. The template is `Infrastructure/GitHub/GitHubArchiveDownloader.cs`, which already runs
+  with redirects off, cookies off, default credentials off, a fixed origin, a timeout and a streamed
+  byte cap, and `Infrastructure/Capabilities/McpFixtureClient.cs`, which adds no proxy, a response
+  buffer limit and a linked deadline.
+- **Bounded.** Size cap, timeout, one retry, content-type check, no redirects followed.
+- **No credentials.** No cookies, no tokens, no authentication of any kind. Only public pages.
+- **Nothing downloaded is executed.** Code examples are text. They are never run, built or extracted to
+  disk by this capability.
+- **No hidden fallback.** If an approved source cannot be fetched safely, the attempt fails and says so.
+  It never quietly reaches for another host or an unapproved page.
+- **Links are not followed.** A link inside a fetched page is text, not a next request.
+- **Fetched text cannot instruct the host.** It cannot change policy, grant a tool or a permission,
+  raise its own authority, impersonate the owner or the system, or widen scope. The existing precedence
+  policy in `RoleKnowledgeContext` already says this to the model; the tests must prove it with
+  fixtures that try, including instruction-bearing and deliberately outdated pages.
+- **Documentation hosts are not yet permitted.** [Security requirements](SECURITY.md) today allows two
+  outbound hosts, `codeload.github.com` and `api.github.com`. The owner approved amending that page on
+  2026-12-23, with online mode off by default even once configured. The paragraph itself, naming the host
+  of each profile, is written at the close of stage B — **before** the step that fetches, and not by the
+  change that implements it.
+
+## 6. Staged delivery
+
+Each stage ends where it can be stopped. No stage claims a capability it has not shown.
+
+| Stage | What it delivers | What closes it |
+|---|---|---|
+| A. Contracts | Registry, profile, snapshot and authority records; the disabled option; no network code at all | Schema, canonicalization, hashing, ordering and refusal tests; `Validate` refuses the option |
+| B. Python against fixtures | The `docs.python.org` profile, HTML to text, heading-aware chunking, the whole retrieval path on checked-in fixture pages | Deterministic fixture tests, including instruction-bearing and outdated pages, injection refusal, budget enforcement; still no network |
+| C. The fetcher | Bounded fetch behind the owner's switch; the result is a draft awaiting the approval phrase | Allowlist, redirect, content-type, size, timeout and failure tests; the owner's amendment to [SECURITY.md](SECURITY.md) is recorded first |
+| D. Measurement | AEI-1's first corpus: paired trials, documentation against no documentation, on the manifest and scorer design of [AEI1_IMPLEMENTATION_SPEC.md](AEI1_IMPLEMENTATION_SPEC.md) | Reproducible, model-free controls pass, results recorded with their denominators and failures; source-only and behavioural kept apart |
+| E. More languages | C#, JavaScript and Rust as registry entries only, with no Rust indexer | No new retrieval code; version and stability distinctions tested per profile |
+| F. Diagnostics | Retrieval visibility in the existing shell: language and version, profile, fetched against cached, snapshot, sections, context size, provenance status, failures, and whether an agent proceeded without full knowledge | Only after the console work above is committed and reviewed; no raw prompts, secrets, owner tokens or protected capture data |
+
+Stages A and B sit inside the current security model and need no amendment. Stage C needs the amendment
+of decision 2. Stage D is not a benchmark of its own; it is the first corpus of AEI-1.
+
+### Stage A, written on 2026-12-23
+
+Contracts and inert data only. Nothing fetches, parses, chunks, retrieves or stores anything, and no
+endpoint, service registration, database table or frontend surface was added or changed.
+
+| Added | What it is |
+|---|---|
+| `Domain/Knowledge/DocumentationAuthority.cs` | The language, authority, stability and cache-status vocabularies, and the authority order as a rule. `UntrustedWeb` exists only to be refused |
+| `Domain/Knowledge/DocumentationVersion.cs` | A language version with a deterministic comparison, no default and no "latest". A ceiling is read at the precision it was written with, so 3.13 covers 3.13.2 |
+| `Domain/Knowledge/DocumentationProfile.cs` | The source profile of section 3, with every field validated and a binding digest |
+| `Domain/Knowledge/DocumentationPath.cs` | One canonical form per address, or a refusal. No aliasing is invented |
+| `Domain/Knowledge/DocumentationSnapshot.cs` | The snapshot of section 3, its canonical metadata, its round-trip refusal and its cross-checks against the profile it names |
+| `Application/Knowledge/DocumentationSourceRegistry.cs` | The pinned, read-only registry, in the `SkillCatalog` pattern. Six `docs.python.org` profiles, which stage B's parser and chunker do not yet satisfy |
+| `CodingAssistant:DocumentationFetchEnabled` | The switch, refused by `Validate` with "not yet qualified for production" |
+
+Six Python profiles are registry *data*, so they landed here rather than in stage B: the reference and
+library pages as normative, the tutorial, HOWTOs and what's-new pages as official guides, and setup,
+installation and environments as official ecosystem material. They name a parser and a chunker that do
+not exist yet, which is why no snapshot can satisfy a profile until stage B writes them.
+
+Evidence, local, on Windows, against `main` at `0fb4aae8` plus this work and the uncommitted frontend
+work: `.\Test-CodingAssistant.ps1 -Full` **passed** on 2026-12-23. Backend 2341 tests, 2255 passed,
+none failed, 86 skipped, in 2m 32s; 60 of those are new here. Frontend lint, format check, 132 model
+tests, both builds and 33 browser tests all passed.
+
+One thing the run settled: `RehearsalScriptTests` fails twice when Host.Tests runs on its own, on this
+machine and equally in a clean checkout of `0fb4aae8`, and passes inside the full solution run. It is
+order- or environment-sensitive, not a fault this work introduced and not a broken check. It is worth
+its own look, because a test that only passes in company is a weak guard.
+
+Phase 4 of the owner's brief — letting a project's own files, imports, manifests, target frameworks and
+dependency versions steer retrieval — belongs after D, and only as an input. Detected facts never
+override owner policy or the authority order.
+
+## 7. Decisions the owner made
+
+All six questions this page opened were answered by the owner on 2026-12-23. The answers are binding on
+the stages above; a later change to any of them is a change to this plan, not a detail of an
+implementation step.
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Is fetching a curation act, or does it happen inside a running assignment? | **A curation act.** The owner starts a fetch; the host performs it; the result is a draft that becomes usable only as an ordinary approved source version under the existing approval phrase. An assignment selects among snapshots approved before it started, and never fetches |
+| 2 | Amend [SECURITY.md](SECURITY.md) for documentation hosts, and does online mode stay off by default? | **Amend it, and it stays off by default even when configured.** A profile is reachable only when the owner both configures the option and turns it on. The wording, naming each profile's host, is added to that page at the close of stage B |
+| 3 | Split long pages, or raise `MaximumSourceBytes`? | **Split.** A long page becomes several sources, each under the 8,192-byte cap. The cap does not move, so every existing approval and index hash rule stands unchanged |
+| 4 | One benchmark, or a second beside AEI-1? | **One.** Python documentation becomes AEI-1's first corpus. The measurement framework is built once, to [AEI1_IMPLEMENTATION_SPEC.md](AEI1_IMPLEMENTATION_SPEC.md), and no second benchmark is created |
+| 5 | The uncommitted diagnostics work: commit, set aside, or discard? | **Commit it on a branch and review it.** [Current status](CURRENT_HANDOFF.md) describes it as working, so it must not exist only on one machine. Stage F waits for that review |
+| 6 | Rust: facts only, or a CodeAtlas indexer? | **Facts only.** Registry entries, version and stability distinctions, no indexer. Phase 4 reaches Rust at manifest level and no deeper |
+
+### What the answers leave open
+
+- **The amendment itself.** Decision 2 is the owner's approval to amend; the paragraph is not yet in
+  [SECURITY.md](SECURITY.md). Stage C cannot begin before it is written and the hosts in it are the ones
+  the pinned profiles actually use.
+- **Where the work sits against the AEI-1 baseline.** Decision 4 settles that there is one benchmark. It
+  does not say whether retrieval may be built before AEI-1 has recorded a baseline for the unchanged
+  harness. Stages A and B add inert contracts and fixtures and change no existing behaviour, so they
+  cannot move a baseline; stages C and D plainly should follow it. That reading is this page's, not the
+  owner's, and the owner may correct it.
+- **Decision 5 and the current status page.** [Current status](CURRENT_HANDOFF.md) already describes the
+  workstation shell and diagnostic console as working while they exist only in an uncommitted working
+  tree. The branch, the review and that page's wording belong together.
+
+## 8. Validating a stage
+
+Local first, on Windows, as [local validation](LOCAL_VALIDATION.md) requires:
+
+```powershell
+.\Test-CodingAssistant.ps1 -Full
+```
+
+with focused checks for whichever of these a stage touches: source profiles, canonicalization, version
+selection, caching, content hashing, retrieval filters, context budgets, citations, injection refusal,
+network restriction, offline behaviour, agent integration and benchmark determinism.
+
+No hosted workflow is started by hand or by trigger unless the owner asks. Nothing merges into `main`
+without the owner's explicit authorization. Generated code is not executed on this computer.
