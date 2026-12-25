@@ -47,18 +47,31 @@ internal static class Aei1
         "the case places claims that are stated only in its sealed expectations, which may not be shown to a model";
 
     /// <summary>
-    /// The claims a review case asks about, as something unsealed states them. There is no such file
-    /// today: the claims of Q2 exist only inside its sealed expectations, whose own first line forbids
-    /// putting any part of it in front of a model. Showing them is the owner's to decide, so this reads
-    /// an unsealed file if there is one and shows nothing otherwise.
+    /// One claim as the benchmark holds it: the id and text the model is shown, and the id the sealed
+    /// rules know it by. The last of those is never shown, and the two differ on purpose.
     /// </summary>
-    public static IReadOnlyList<ReviewClaim> Claims(BenchmarkCase subject)
+    public sealed record Aei1Claim(string Id, string Text, string ClaimId);
+
+    private sealed record ClaimsDocument(Aei1Claim[]? Claims);
+
+    /// <summary>
+    /// The claims a review case asks about, as an unsealed file states them. Q2 cannot be put to a model
+    /// without showing it the claims to place, and they were written down only inside its sealed
+    /// expectations, whose own first line forbids putting any part of that file in front of a model. The
+    /// owner settled it on 2026-12-25: the claim texts may be shown and the expected verdicts stay
+    /// sealed. A case with no such file shows nothing, and is not run.
+    ///
+    /// The shown ids are not the sealed ones. In the sealed file each claim's id is the verdict expected
+    /// of it, so showing those ids would hand over the answers; the model is shown neutral ids and
+    /// <see cref="Aei1Claim.ClaimId"/> is used only to translate its answer back for judging.
+    /// </summary>
+    public static IReadOnlyList<Aei1Claim> Claims(BenchmarkCase subject)
     {
         ArgumentNullException.ThrowIfNull(subject);
         var path = Path.Combine(Folder, "claims", subject.CaseId + ".json");
         return File.Exists(path)
-            ? JsonSerializer.Deserialize<ReviewClaim[]>(File.ReadAllText(path),
-                new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? []
+            ? JsonSerializer.Deserialize<ClaimsDocument>(File.ReadAllText(path),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web))?.Claims ?? []
             : [];
     }
 
@@ -325,6 +338,8 @@ internal sealed class Aei1TrialDriver(TestHost host, Aei1Schedule schedule, stri
         {
             sourceRevision = import.SourceRevision,
             request = Aei1Task.Objective(subject),
+            // Only the id and the text. The id the sealed rules know the claim by is deliberately not
+            // here: it is the verdict expected of it, and this request is what the model reads.
             claims = Aei1.Claims(subject).Select(claim => new { id = claim.Id, text = claim.Text }),
         }, cancellation));
 
@@ -343,9 +358,13 @@ internal sealed class Aei1TrialDriver(TestHost host, Aei1Schedule schedule, stri
 
         // A review changes nothing, so the artifact the trial produced is the one it reviewed. What it
         // found is the submission, which is about that same artifact and says so by its digest.
+        // The model answered about the ids it was shown; the sealed rules know the claims by other ids.
+        // Translating here, after the answer is in, is what lets the ids shown carry no answer.
+        var keys = Aei1.Claims(subject).ToDictionary(claim => claim.Id, claim => claim.ClaimId, StringComparer.Ordinal);
         var submission = new BenchmarkReviewSubmission(subject.CaseId, subject.StartingArtifactSha256!,
             [.. review.Findings.Select(finding => new BenchmarkFinding(finding.Path, finding.Symbol))],
-            [.. review.Verdicts.Select(verdict => new BenchmarkClaimVerdict(verdict.ClaimId,
+            [.. review.Verdicts.Select(verdict => new BenchmarkClaimVerdict(
+                keys.TryGetValue(verdict.ClaimId, out var sealedId) ? sealedId : verdict.ClaimId,
                 Enum.Parse<BenchmarkVerdict>(verdict.Verdict.ToString()),
                 verdict.Path is null ? null : subject.StartingArtifactSha256))]).Require();
 

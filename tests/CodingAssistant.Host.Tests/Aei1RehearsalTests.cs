@@ -46,48 +46,56 @@ public sealed class Aei1RehearsalTests
     }
 
     [Fact]
-    public void Only_a_case_whose_claims_are_shown_nowhere_is_not_run_and_it_says_why()
+    public void Every_case_can_now_be_started()
     {
         var schedule = Schedule();
 
-        // Q2 is judged on where it places three claims, and those claims are written down in exactly one
-        // place: its sealed expectations file, whose own first line forbids putting any part of it in
-        // front of a model. Nothing unsealed states them, so the case cannot be put to a model at all.
-        // Showing them is the owner's to decide, and until it is decided those six trials are recorded
-        // as not run, with that reason, rather than run with the claims left out and reported as a case
-        // that placed none of them.
-        Assert.Equal(["Q2"],
-            schedule.Blocked.Select(slot => slot.CaseId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
-        Assert.Equal(["J1", "J2", "Q1", "R1", "R2", "R3"],
-            schedule.Runnable.Select(slot => slot.CaseId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
-        Assert.Equal(6, schedule.Blocked.Count);
-        Assert.Equal(36, schedule.Runnable.Count);
-        Assert.Equal(42, schedule.Blocked.Count + schedule.Runnable.Count);
-
-        var slot = schedule.Blocked[0];
-        var skipped = Aei1TrialOutcome.Skipped(slot, Aei1.NoShownClaims);
-        Assert.Null(skipped.Run);
-        Assert.Equal(Aei1.NoShownClaims, skipped.NotRun);
+        // Q2 is judged on where it places three claims, and those claims were written down only inside
+        // its sealed expectations. The owner settled it on 2026-12-25: the claim texts may be shown, the
+        // expected verdicts stay sealed. With claims/Q2.json there, all forty-two trials can be started.
+        Assert.Empty(schedule.Blocked);
+        Assert.Equal(42, schedule.Runnable.Count);
     }
 
     [Fact]
-    public void No_part_of_a_sealed_file_is_ever_what_a_case_shows()
+    public void What_a_claim_shows_carries_no_answer_to_it()
     {
         var schedule = Schedule();
 
-        // The claims a case shows come from an unsealed file or from nowhere. This is the test that
-        // keeps it that way if such a file is ever added: every claim it states must be absent from
-        // every sealed expectations file, or it is a sealed value being read back out through the
-        // front door.
-        var sealedText = string.Concat(Directory.GetFiles(Path.Combine(Aei1.Folder, "expectations"), "*.json")
-            .Select(File.ReadAllText));
-
         foreach (var subject in schedule.Cohort.Cases)
         {
-            foreach (var claim in Aei1.Claims(subject))
+            var claims = Aei1.Claims(subject);
+            if (claims.Count == 0)
             {
-                Assert.DoesNotContain(claim.Text, sealedText, StringComparison.Ordinal);
+                continue;
             }
+
+            var sealedText = File.ReadAllText(Path.Combine(Aei1.Folder, "expectations", subject.CaseId + ".json"));
+            var expectations = BenchmarkReviewEvaluator.Read(sealedText);
+            var expected = expectations.Criteria.Values.Select(rule => rule.Verdicts).OfType<IReadOnlyDictionary<string, BenchmarkVerdict>>()
+                .SelectMany(verdicts => verdicts).ToDictionary(StringComparer.Ordinal);
+
+            foreach (var claim in claims)
+            {
+                // The id shown is not the id the sealed rules know the claim by, because in this cohort
+                // that id IS the verdict expected of it. A model shown "supported: ..." has been handed
+                // the answer, and the criterion would then measure nothing.
+                Assert.NotEqual(claim.ClaimId, claim.Id, StringComparer.Ordinal);
+                Assert.True(expected.ContainsKey(claim.ClaimId),
+                    "A shown claim names an id the sealed rules do not judge: its answer could never be matched.");
+
+                // Nor may the id or the text spell a verdict out in any other way.
+                foreach (var verdict in Enum.GetNames<BenchmarkVerdict>())
+                {
+                    Assert.DoesNotContain(verdict, claim.Id, StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain(verdict, claim.Text, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+
+            // Every claim the sealed rules judge is shown, so a case is never scored on one it was not
+            // asked about, and the two sides cannot drift apart unnoticed.
+            Assert.Equal(expected.Keys.Order(StringComparer.Ordinal),
+                claims.Select(claim => claim.ClaimId).Order(StringComparer.Ordinal));
         }
     }
 
