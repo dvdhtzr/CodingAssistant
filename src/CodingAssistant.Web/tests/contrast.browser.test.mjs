@@ -48,6 +48,11 @@ const STATE_EDGES =
 // Anything a pointer or a reader treats as a control, however it is tagged.
 const CONTROLS =
   'button,input,textarea,select,summary,[role="button"],[role="tab"],[role="switch"]';
+// The seams where the shell's four regions meet. Not a state and not a control: these
+// say which column or row you are in, and the shell is built to be read that way, so
+// they are held to the same 3:1. The rules *inside* a panel -- .dx-head,
+// .dx-session-head, the separators between blocks -- are decoration and stay faint.
+const REGION_SEAMS = '.dx-region,.dx-session-region,.dx-console';
 
 const FEATURES = {
   knowledgeEnabled: true,
@@ -59,7 +64,7 @@ const FEATURES = {
 };
 
 // Runs in the page. Returns one row per painted text run and per state-carrying edge.
-function probe({ stateEdges, controls }) {
+function probe({ stateEdges, controls, seams }) {
   const px = (v) => parseFloat(v) || 0;
   const parse = (c) => {
     const m = String(c).match(/-?[\d.]+/g);
@@ -171,7 +176,8 @@ function probe({ stateEdges, controls }) {
 
     const isEdge = el.matches(stateEdges);
     const isControl = el.matches(controls);
-    if (!isEdge && !isControl) continue;
+    const isSeam = el.matches(seams);
+    if (!isEdge && !isControl && !isSeam) continue;
 
     // A border is painted on what is behind the element, not on the element's own fill.
     const behind = el.parentElement ? backdrop(el.parentElement) : back;
@@ -187,6 +193,12 @@ function probe({ stateEdges, controls }) {
     if (isEdge)
       for (const { side, col } of sides)
         add(el, 'edge', col, behind, 3, 'border-' + side.toLowerCase());
+
+    // A seam is only the border the region draws against its neighbour; a region with no
+    // border on a given side simply has no seam there.
+    if (isSeam)
+      for (const { side, col } of sides)
+        add(el, 'seam', col, behind, 3, 'border-' + side.toLowerCase());
 
     // A control that draws no box at all is identified by its text, which the text pass
     // already measured; one that draws a box has to let that box be seen.
@@ -237,7 +249,11 @@ async function sweep(run) {
           route + ' did not open in the ' + theme + ' theme',
         );
         await run(
-          await page.evaluate(probe, { stateEdges: STATE_EDGES, controls: CONTROLS }),
+          await page.evaluate(probe, {
+            stateEdges: STATE_EDGES,
+            controls: CONTROLS,
+            seams: REGION_SEAMS,
+          }),
           theme + ' ' + route,
         );
         await page.close();
@@ -300,6 +316,27 @@ test('the box a control draws around itself can be seen, in both themes', async 
   assert.ok(boxes > 60, 'only ' + boxes + ' control boxes were measured');
 });
 
+test('the seams between the shell’s regions can be seen, in both themes', async () => {
+  // The inspector column's left edge, the session log's top edge and the console's own
+  // top edge. These were the last measured shortfall of the first pass, at 1.36:1 to
+  // 1.65:1, and the shell reads as four regions only if they are visible.
+  let seams = 0;
+  await sweep((rows, label) => {
+    const found = rows.filter((r) => r.kind === 'seam');
+    seams += found.length;
+    assert.equal(
+      report(
+        found.filter((r) => r.ratio < r.need),
+        label,
+      ),
+      label + ' falls short:\n',
+    );
+  });
+  // Three regions on every route; if the selectors stop matching, this test would pass
+  // by measuring nothing at all.
+  assert.ok(seams > 20, 'only ' + seams + ' region seams were measured');
+});
+
 test('the standalone Observatory keeps its own palette readable', async () => {
   // This page is the other built bundle. It loads none of the product's tokens, so every
   // colour it paints is the fallback half of var(--product-token, #fallback) and nothing
@@ -315,7 +352,11 @@ test('the standalone Observatory keeps its own palette readable', async () => {
     );
     await page.goto(url + 'observatory/');
     await page.getByRole('heading', { name: 'Agent Observatory' }).waitFor();
-    const rows = await page.evaluate(probe, { stateEdges: STATE_EDGES, controls: CONTROLS });
+    const rows = await page.evaluate(probe, {
+      stateEdges: STATE_EDGES,
+      controls: CONTROLS,
+      seams: REGION_SEAMS,
+    });
     const text = rows.filter((r) => r.kind === 'text');
     assert.ok(text.length > 10, 'the standalone page painted only ' + text.length + ' text runs');
     assert.equal(
