@@ -16,6 +16,10 @@
   --danger: #f59a9a;
   --hover: #252d3b;
   --focus: #a9cfff;
+  /* A rule that has to be seen: the step bars and the diagram's node boxes carry a
+     state in their edge, so that edge clears 3:1 against every surface it is drawn
+     on. --line stays the faint separator between blocks. */
+  --edge: #5e6b7e;
   background: var(--bg);
   color: var(--text);
 }
@@ -32,6 +36,7 @@
   --danger: #a52525;
   --hover: #e6edf8;
   --focus: #205db8;
+  --edge: #7b8597;
 }
 * {
   box-sizing: border-box;
@@ -756,7 +761,9 @@ textarea {
   gap: 6px;
   min-width: 0;
   padding: 9px;
-  border: 1px solid var(--line);
+  /* The card's own edge turns mint when the station is active, so the quiet case has
+     to be visible too: --edge, not the faint separator. */
+  border: 1px solid var(--edge);
   border-radius: 7px;
   background: var(--panel);
   text-align: left;
@@ -1213,6 +1220,24 @@ summary:focus-visible,
 }
 .ef-station[data-tone='rose'] {
   --role-color: #e7a0c5;
+}
+:root[data-theme='light'] .ef-station[data-tone='violet'] {
+  --role-color: #6b3cc4;
+}
+:root[data-theme='light'] .ef-station[data-tone='blue'] {
+  --role-color: #1a5ec4;
+}
+:root[data-theme='light'] .ef-station[data-tone='amber'] {
+  --role-color: #8a5500;
+}
+:root[data-theme='light'] .ef-station[data-tone='mint'] {
+  --role-color: #0c6a50;
+}
+:root[data-theme='light'] .ef-station[data-tone='indigo'] {
+  --role-color: #3f46cc;
+}
+:root[data-theme='light'] .ef-station[data-tone='rose'] {
+  --role-color: #a62f6e;
 }
 .ef-station[data-active='true'] {
   border-color: var(--ef-mint);
@@ -2210,7 +2235,7 @@ summary:focus-visible,
 }
 .flow-steps li {
   padding-top: 8px;
-  border-top: 4px solid var(--line);
+  border-top: 4px solid var(--edge);
   color: var(--muted);
 }
 .flow-steps li[data-state='Now'] {
@@ -3167,7 +3192,7 @@ summary:focus-visible,
   gap: 2px;
   text-align: left;
   padding: 7px 9px;
-  border: 1px solid var(--dx-rule);
+  border: 1px solid var(--edge);
   border-radius: 2px;
   background: var(--surface);
   font-family: var(--dx-mono);
@@ -3331,7 +3356,7 @@ summary:focus-visible,
   gap: 2px;
   text-align: left;
   padding: 6px 8px;
-  border: 1px solid var(--dx-rule);
+  border: 1px solid var(--edge);
   border-radius: 2px;
   background: var(--surface);
   font-family: var(--dx-mono);
