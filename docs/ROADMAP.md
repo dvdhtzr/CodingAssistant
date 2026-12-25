@@ -17,7 +17,11 @@ A review of the whole codebase produced six milestones. All six are finished. Th
 
 ## Next: Adaptive Engineering Intelligence
 
-The owner approved the direction of the [AEI roadmap](AEI_ROADMAP.md) on 2026-12-15. It is the detailed plan for the work after milestone F. Its first milestone, AEI-0, is closed on `9bccfa59`. AEI-1, the benchmark, is next and has not started. The progress is in [AEI_PROGRESS.md](AEI_PROGRESS.md).
+The owner approved the direction of the [AEI roadmap](AEI_ROADMAP.md) on 2026-12-15. It is the detailed plan for the work after milestone F. Its first milestone, AEI-0, is closed on `9bccfa59`.
+
+AEI-1, the benchmark, started on 2026-12-24. Every package is built — the scorer and evidence bindings, the frozen fixtures and sealed expectations, the paired cohort plan, the owner-host preflight, and the shape of the report — and no trial has been run. Its marker is a rule in code and today it refuses for two reasons: no trial has been run, and the transfer case L1 has no accepted evaluator. The trials need the owner's authorization over an exact cohort, running order and model, granted before the host is read; nothing in the code can produce it.
+
+AEI-2 and the milestones after it have not started. [AEI_PROGRESS.md](AEI_PROGRESS.md) is the authority on where each one stands; this page only says what comes next.
 
 ## Not scheduled
 
