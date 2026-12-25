@@ -16,10 +16,11 @@
   --danger: #f59a9a;
   --hover: #252d3b;
   --focus: #a9cfff;
-  /* A rule that has to be seen: the box a control draws around itself is what says it
-     is a control, and the step bars and the diagram's node boxes carry a state in their
-     edge. Both clear 3:1 against every surface they are drawn on. --line stays the faint
-     separator between blocks. */
+  /* A rule that has to be seen, at 3:1 against every surface it is drawn on: the box a
+     control draws around itself, which is what says it is a control; the step bars and
+     the diagram's node boxes, which carry a state in their edge; and the seams where the
+     shell's four regions meet, which say which column or row you are in. --line and
+     --dx-rule stay the faint rules inside a panel. */
   --edge: #667386;
   background: var(--bg);
   color: var(--text);
@@ -2578,7 +2579,7 @@ summary:focus-visible,
    flex layout and their natural height, and the whole column scrolls as one. */
 .dx-region {
   background: var(--surface);
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--edge);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -2600,14 +2601,14 @@ summary:focus-visible,
   .dx-workspace .dx-region {
     grid-column: 2;
     border-left: 0;
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--edge);
   }
 }
 
 /* --- Console ------------------------------------------------------------ */
 .dx-console {
   font-size: 12px;
-  border-top: 1px solid var(--dx-rule);
+  border-top: 1px solid var(--edge);
 }
 .dx-region > .dx-console:first-child {
   border-top: 0;
@@ -3075,7 +3076,7 @@ summary:focus-visible,
   grid-row: 2;
   min-width: 0;
   background: var(--surface);
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--edge);
 }
 .dx-session {
   font-size: 12px;
