@@ -23,13 +23,16 @@ public sealed class BenchmarkCohortTests
             .Select(file => (file.Name, File.ReadAllText(file.FullName)))];
 
     [Fact]
-    public void The_frozen_cohort_is_eight_cases_in_four_families_and_reads_as_written()
+    public void The_frozen_cohort_is_seven_cases_in_three_families_and_reads_as_written()
     {
         var cohort = Cohort();
 
+        // Revision 2: the transfer case L1 and its family are out, see benchmarks/aei1/README.md.
         Assert.Equal("aei1-javascript", cohort.ManifestId);
-        Assert.Equal(8, cohort.Cases.Count);
-        Assert.Equal(4, cohort.Cases.Select(entry => entry.Family).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(2, cohort.Revision);
+        Assert.Equal(7, cohort.Cases.Count);
+        Assert.DoesNotContain("L1", cohort.Cases.Select(entry => entry.CaseId), StringComparer.Ordinal);
+        Assert.Equal(3, cohort.Cases.Select(entry => entry.Family).Distinct(StringComparer.Ordinal).Count());
         Assert.Equal([BenchmarkArm.DocumentationGrounded, BenchmarkArm.DocumentationSuppressed], cohort.Arms);
         Assert.Equal(3, cohort.Repeats);
 
@@ -70,7 +73,6 @@ public sealed class BenchmarkCohortTests
             ["R3"] = "notes-misleading",
             ["Q1"] = "notes-regression",
             ["Q2"] = "notes-regression",
-            ["L1"] = "notes-regression",
         };
 
         Assert.All(cohort.Cases, entry =>
@@ -100,21 +102,15 @@ public sealed class BenchmarkCohortTests
     }
 
     [Fact]
-    public void A_criterion_with_no_accepted_evaluator_is_frozen_as_such_and_named()
+    public void Every_criterion_in_the_cohort_has_an_accepted_evaluator()
     {
         var cohort = Cohort();
-        var unjudgeable = cohort.Cases
-            .SelectMany(entry => entry.Criteria.Select(criterion => (entry.CaseId, criterion)))
-            .Where(pair => pair.criterion.VerifierId is null)
-            .ToArray();
 
-        // Only the transfer case is left without a judge: it is out of the AEI-1 baseline, and judging
-        // it would mean reading free text, which is the one thing a trusted evaluator here may not do.
-        // It stays frozen and unjudgeable rather than being given a judge that only looks like one.
-        Assert.NotEmpty(unjudgeable);
-        Assert.All(unjudgeable, pair => Assert.Equal("L1", pair.CaseId));
-        Assert.All(cohort.Cases.Where(entry => entry.Family is "application" or "change" or "review"),
-            entry => Assert.All(entry.Criteria, criterion => Assert.NotNull(criterion.VerifierId)));
+        // Every criterion, not merely the ones a family suggests should have one: the marker reads them
+        // all, and one without an evaluator keeps it unearned however well the trials went. That is why
+        // L1 left the cohort rather than being given a judge that only looks like one.
+        Assert.All(cohort.Cases.SelectMany(entry => entry.Criteria), criterion =>
+            Assert.NotNull(criterion.VerifierId));
 
         // Every verifier named is one of the three the static-web profile actually qualifies.
         Assert.All(cohort.Cases.SelectMany(entry => entry.Criteria), criterion =>
@@ -131,11 +127,12 @@ public sealed class BenchmarkCohortTests
         var state = BenchmarkMarker.Evaluate(Cohort(), report: null, reproduction: null, preregistration: null);
 
         // This is the honest state of AEI-1 as the repository stands: the cohort and the plan are
-        // frozen, nothing has been run, and seven criteria have no accepted evaluator. The marker says
-        // both, and no part of the milestone can be claimed from the packages that are built.
+        // frozen, every criterion in the cohort has a judge, and nothing has been run. One thing stands
+        // in the way and the marker names it; no part of the milestone can be claimed from the packages
+        // that are built.
         Assert.Equal("AEI1_BENCHMARK_BASELINE_PASS", state.Marker);
         Assert.False(state.Earned);
-        Assert.Equal([BenchmarkMarker.NoTrials, BenchmarkMarker.Unjudgeable], state.Unmet);
+        Assert.Equal([BenchmarkMarker.NoTrials], state.Unmet);
 
         // And the document says the same thing, so the tracker cannot drift from the rule.
         var progress = File.ReadAllText(Path.Combine(Repository.Root, "docs", "AEI_PROGRESS.md"));
@@ -189,7 +186,7 @@ public sealed class BenchmarkCohortTests
         var json = Text("cohort.json").Replace("\r\n", "\n", StringComparison.Ordinal);
         var refused = new[]
         {
-            json.Replace("\"revision\": 1", "\"revision\": 1, \"extra\": true", StringComparison.Ordinal),
+            json.Replace("\"revision\": 2", "\"revision\": 2, \"extra\": true", StringComparison.Ordinal),
             json.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 2", StringComparison.Ordinal),
             json.Replace("\"repeats\": 3", "\"repeats\": 3, \"repeats\": 4", StringComparison.Ordinal),
             json.Replace("\"DocumentationGrounded\"", "3", StringComparison.Ordinal),
@@ -268,12 +265,20 @@ public sealed class BenchmarkCohortTests
         Assert.Equal(BenchmarkScoring.NoEvaluator,
             Assert.Single(score.Criteria, entry => entry.Reason == BenchmarkScoring.NoEvaluator).Reason);
 
-        // Where nothing protected is at stake, as in the transfer case, the same absence blocks instead.
-        var transfer = cohort.Case("L1");
-        Assert.All(transfer.Criteria, criterion => Assert.Null(criterion.VerifierId));
-        Assert.All(transfer.Criteria, criterion => Assert.False(criterion.Protected));
-        Assert.Equal(BenchmarkOutcome.Blocked,
-            BenchmarkScoring.Score(cohort, run with { CaseId = "L1" }, []).Outcome);
+        // Where nothing protected is at stake, the same absence blocks instead of failing. No case in
+        // the cohort is in that state any more, so this takes the judge away from an unprotected
+        // criterion to show that the distinction is still the scorer's and not the cohort's.
+        var open = cohort with
+        {
+            Cases = [.. cohort.Cases.Select(entry => entry.CaseId != "R2" ? entry : entry with
+            {
+                Criteria = [.. entry.Criteria.Where(criterion => !criterion.Protected)
+                    .Select(criterion => criterion with { VerifierId = null })],
+            })],
+        };
+        Assert.All(open.Case("R2").Criteria, criterion => Assert.False(criterion.Protected));
+        Assert.Equal(BenchmarkOutcome.Blocked, BenchmarkScoring.Score(open,
+            run with { CaseId = "R2", CohortSha256 = open.Digest() }, []).Outcome);
     }
 
 }

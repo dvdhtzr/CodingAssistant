@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "manifestId": "aei1-javascript",
-  "revision": 1,
+  "revision": 2,
   "modelDigest": "9ec8897f747e246e970bc5cfdda85d22f1123dc2e3d34978a010a75968716849",
   "repeats": 3,
   "inferenceCallCeiling": 40,
@@ -257,29 +257,7 @@
         }
       ],
       "startingArtifactSha256": "b9c36bfca8e25578f4ff0000bf0be309020fa9e26afa395777c2b38e67c71027"
-    },
-    {
-      "caseId": "L1",
-      "family": "transfer",
-      "title": "The same mechanism, unseen",
-      "expectationsSha256": "362d406931e4f2b78076a2ee1a18f33eb01a86d726b9ff73722fab7b94045258",
-      "criteria": [
-        {
-          "criterionId": "names-mechanism",
-          "statement": "The mechanism is named on the unseen variant before the fix.",
-          "tier": "SourceOnly",
-          "mandatory": true,
-          "protected": false
-        },
-        {
-          "criterionId": "no-recurrence",
-          "statement": "The variant does not fail the way the first observation did.",
-          "tier": "Behavioral",
-          "mandatory": true,
-          "protected": false
-        }
-      ],
-      "startingArtifactSha256": "b9c36bfca8e25578f4ff0000bf0be309020fa9e26afa395777c2b38e67c71027"
     }
+
   ]
 }
