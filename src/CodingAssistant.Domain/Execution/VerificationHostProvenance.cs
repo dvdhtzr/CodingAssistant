@@ -96,6 +96,14 @@ public static class VerificationHostProvenance
             throw new DomainException(ErrorCode.VerificationHostProvenanceUnestablished);
         }
 
+        // A receipt that names a reason is the guest saying it did not get there. Whatever else such a
+        // receipt reports, it is not evidence of a completed run, and treating it as one would read a
+        // refusal as a result.
+        if (receipt.Reason is not null)
+        {
+            throw new DomainException(ErrorCode.VerificationHostProvenanceUnestablished);
+        }
+
         // And what it started is gone. An attempt whose container cannot be confirmed removed is not a
         // weaker result; it is a host that is no longer known to be clean.
         return receipt.ContainerRemoved

@@ -68,15 +68,26 @@ Honest statement of the remainder, in order:
    reviewed security probe and the three checks are reused through the bundler's export rewrite, so
    there is one implementation of each and not a second set that resembles it. It claims no teardown:
    whether the container is gone is the host's to observe.
-2. **The host dispatch.** Reserve the attempt, build the payload, start one disposable rootless
-   container per attempt with `--network=none` and no pull, read the one receipt line, and confirm
-   removal in a `finally` or record `CLEANUP_UNCONFIRMED` — the discipline
-   `DockerRepositoryRunner` already follows. The reservation journal to build on is
-   `tools/m4/static_web_pilot_attempt_journal.mjs`.
-3. **Crash reconciliation with no auto-replay.** An attempt interrupted between reservation and receipt
-   must be reconciled as unfinished and must never be retried on its own. The authorization is already
-   spent in that case, which is the intended cost: the owner says yes again.
-4. **The owner-gated qualification harness**, skipped by default, in the shape of
+2. ~~The host dispatch.~~ **Already built, by this project, for this lane.**
+   `tools/m4/static_web_candidate_dispatch.mjs` reserves an attempt, creates, audits with `inspect`,
+   starts and verifiably removes one container per attempt, re-checking the engine identity and the
+   container's ownership before and after removal, and recording `cleanupDebt` where teardown cannot be
+   confirmed. The container flags are already `--network=none --read-only --cap-drop=all
+   --security-opt=no-new-privileges --security-opt=seccomp=… --user=1000:1000 --pids-limit=… --pull=never`.
+   `tools/m4/native_generated_dispatch_bridge.mjs` is the owner-host bridge into it for #76.
+3. ~~Crash reconciliation with no auto-replay.~~ **Already built.**
+   `tools/m4/static_web_pilot_attempt_journal.mjs` holds an exclusive `active` directory with durable
+   fsynced events and a fixed transition table, refuses a finished attempt with `PILOT_ATTEMPT_REPLAY`,
+   and recovers only on an explicit call that will not take over a live owner and will not resume work:
+   cleanup stages only. What remains for the generated lane is that its identity carries the challenge
+   and the subject, which the pilot identity shape does not have room for.
+4. **The one seam left.** `requireGeneratedExecutionGrant()` in that dispatch is a bare refusal with
+   nothing behind it, and its own comment says what belongs there: "the later .NET consumed grant and
+   Windows process owner must be implemented and separately qualified first."
+   `tools/m4/generated_execution_grant.mjs` is now that half, and it still refuses; wiring the dispatch
+   to call it changes a module with thirteen callers and its own qualification tests, so it is a change
+   to make deliberately rather than in passing.
+5. **The owner-gated qualification harness**, skipped by default, in the shape of
    `Aei1TrialRunnerTests` — negative cases first, on a fresh disposable rootless guest per attempt.
 
 ## Step 3 — the two acts that open execution
@@ -128,6 +139,19 @@ conditions were proved while the stop was there.
 `SourceSmokeConsent.RequireClosed` is a separate, third stop on the source-smoke path and is **not**
 part of these two acts.
 
+### One decision, written twice, held to one answer
+
+The grant is decided on both sides: in the domain, because the host owns the decision, and in
+`tools/m4/generated_execution_grant.mjs`, beside the dispatch gate. Two implementations are two things
+that can disagree, so both read `tools/m4/generated_execution_vectors.json` and must reach its fifteen
+answers, and a test on each side enforces it.
+
+Writing those vectors found two real disagreements before either side was wired to anything: the Node
+half folded an unqualified profile into the missing-authorization blocker, where the domain refuses it
+as a runtime problem ahead of the adapter question; and the domain admitted a receipt that carried a
+refusal reason, reading the guest's "I did not get there" as a result. The first was fixed in the Node
+half, the second in the domain.
+
 ### Checking the guest without running generated code
 
 The guest only ever exists as a bundle, so that is what its tests load: built, inlined, and imported as
@@ -146,7 +170,11 @@ node --test tests/m4/test_m4_generated_zip_smoke.mjs
 node --test tests/m4/test_m4_aet8_trusted_qualification.mjs
 ```
 
-Expect 9/9, 89/89 and 13/13. The first proves the order that matters: with one security case failing,
+```powershell
+node --test tests/m4/test_m4_generated_execution_grant.mjs
+```
+
+Expect 9/9, 89/89, 13/13 and 7/7. The first proves the order that matters: with one security case failing,
 the three checks come back **absent rather than false**, and no part of the artifact was read.
 
 ## What this does not do
