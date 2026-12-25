@@ -21,6 +21,11 @@ const pinned = value => typeof value === 'string' && value.length === 71
 const named = value => typeof value === 'string' && value.length > 0 && value.length <= 64
   && /^[A-Za-z0-9._-]+$/.test(value);
 const instant = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
+function readTime(readUtc) {
+  const now = Date.parse(readUtc);
+  if (!Number.isFinite(now)) fail('GENERATED_READ_TIME_INVALID');
+  return now;
+}
 
 export const ADAPTER_BLOCKER = 'EXECUTION_ADAPTER_NOT_QUALIFIED';
 export const AUTHORIZATION_BLOCKER = 'DURABLE_OWNER_EXECUTION_AUTHORIZATION_REQUIRED';
@@ -51,13 +56,13 @@ export function subjectDigest(subject) {
 export const confirmationPhrase = subjectSha256 =>
   'AUTHORIZE GENERATED VERIFICATION ' + subjectSha256;
 
-/// Every reason this attempt could not be admitted, in a fixed order, with an empty
-/// list meaning only that the first two blockers would be answered. The adapter
-/// blocker is NOT in this list because it is not decided by code: see requireClosed.
-export function generatedExecutionBlockers(attempt, readUtc) {
-  const { subject, authorization, confirmation, reservation, receipt, profile } = attempt ?? {};
-  const now = Date.parse(readUtc);
-  if (!Number.isFinite(now)) fail('GENERATED_READ_TIME_INVALID');
+/// What can be decided BEFORE anything runs: the profile the registry pins, and whether
+/// the owner said yes to this exact subject. This is all a gate standing in front of a
+/// run can honestly check -- there is no receipt yet, and there never will be unless
+/// something runs.
+export function preRunBlockers(attempt, readUtc) {
+  const { subject, authorization, confirmation, profile } = attempt ?? {};
+  const now = readTime(readUtc);
   const blockers = [];
   const expected = subjectDigest(subject);
 
@@ -78,9 +83,17 @@ export function generatedExecutionBlockers(attempt, readUtc) {
     || Date.parse(authorization.grantedUtc) > now || now >= Date.parse(authorization.expiresUtc)
     || Date.parse(authorization.expiresUtc) - Date.parse(authorization.grantedUtc) > 2 * 60 * 60 * 1000;
   if (authorizationWrong) blockers.push(AUTHORIZATION_BLOCKER);
+  return Object.freeze(blockers);
+}
 
-  // And the receipt is about a run of this attempt, on this host, under those images.
-  const provenanceWrong = !receipt || !reservation
+/// What can only be decided AFTER a run, from a receipt: whether it is about the attempt
+/// this host reserved, on this host, under those images. A gate in front of the run
+/// cannot ask this, so it is a separate call made where a receipt is read.
+export function postRunBlockers(attempt, readUtc) {
+  const { subject, reservation, receipt } = attempt ?? {};
+  const now = readTime(readUtc);
+  const expected = subjectDigest(subject);
+  const wrong = !receipt || !reservation
     || receipt.attemptId !== reservation.attemptId
     || receipt.challengeSha256 !== reservation.challengeSha256
     || receipt.subjectSha256 !== expected
@@ -91,8 +104,14 @@ export function generatedExecutionBlockers(attempt, readUtc) {
     || !instant(receipt.recordedAtUtc) || !instant(reservation.reservedUtc)
     || Date.parse(receipt.recordedAtUtc) < Date.parse(reservation.reservedUtc)
     || Date.parse(receipt.recordedAtUtc) > now;
-  if (provenanceWrong) blockers.push(PROVENANCE_BLOCKER);
-  return Object.freeze(blockers);
+  return Object.freeze(wrong ? [PROVENANCE_BLOCKER] : []);
+}
+
+/// Every reason this attempt could not be admitted, in a fixed order, with an empty
+/// list meaning only that the first two blockers would be answered. The adapter
+/// blocker is NOT in this list because it is not decided by code: see requireClosed.
+export function generatedExecutionBlockers(attempt, readUtc) {
+  return Object.freeze([...preRunBlockers(attempt, readUtc), ...postRunBlockers(attempt, readUtc)]);
 }
 
 /// What the dispatch's gate would call. It establishes the conditions and then refuses
@@ -103,5 +122,19 @@ export function generatedExecutionBlockers(attempt, readUtc) {
 export function requireClosedGeneratedExecution(attempt, readUtc) {
   const blockers = generatedExecutionBlockers(attempt, readUtc);
   if (blockers.length > 0) fail(blockers[0]);
+  fail('EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED');
+}
+
+/// What a gate standing in front of a run calls: establish what is knowable now, refuse
+/// with the first thing that is not answered, and otherwise refuse anyway with the
+/// refusal the whole lane ends in. With no grant at all -- which is every caller today --
+/// it refuses with that same adapter code and checks nothing, so wiring this in front of
+/// an existing dispatch changes no caller's outcome.
+export function requireClosedBeforeRun(grant, readUtc) {
+  if (grant != null) {
+    const blockers = preRunBlockers(grant, readUtc);
+    if (blockers.length > 0) fail(blockers[0]);
+  }
+
   fail('EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED');
 }

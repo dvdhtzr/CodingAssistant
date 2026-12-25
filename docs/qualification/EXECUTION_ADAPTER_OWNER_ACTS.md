@@ -81,12 +81,19 @@ Honest statement of the remainder, in order:
    and recovers only on an explicit call that will not take over a live owner and will not resume work:
    cleanup stages only. What remains for the generated lane is that its identity carries the challenge
    and the subject, which the pilot identity shape does not have room for.
-4. **The one seam left.** `requireGeneratedExecutionGrant()` in that dispatch is a bare refusal with
-   nothing behind it, and its own comment says what belongs there: "the later .NET consumed grant and
-   Windows process owner must be implemented and separately qualified first."
-   `tools/m4/generated_execution_grant.mjs` is now that half, and it still refuses; wiring the dispatch
-   to call it changes a module with thirteen callers and its own qualification tests, so it is a change
-   to make deliberately rather than in passing.
+4. ~~The one seam left.~~ **Wired.** `requireGeneratedExecutionGrant` in that dispatch now calls
+   `requireClosedBeforeRun` in `tools/m4/generated_execution_grant.mjs` and refuses **after** it. The
+   order is the point: establish, then refuse. If the refusal came first the check would be unreachable;
+   if the refusal were gone the gate would be open.
+
+   It consults only the **pre-run** half — the profile the registry pins and the owner's durable
+   authorization over this exact subject. That is all a gate standing in front of a run can honestly
+   ask: the receipt half needs a receipt, which needs a run, so it is a separate call made where a
+   receipt is read. A gate that claimed to check it would be checking nothing.
+
+   With no grant — which is every caller today — it refuses with exactly the code it refused with
+   before, having asked nothing, so no caller's outcome changed. All fifteen m4 suites confirm it,
+   generated zip smoke included at 89/89.
 5. **The owner-gated qualification harness**, skipped by default, in the shape of
    `Aei1TrialRunnerTests` — negative cases first, on a fresh disposable rootless guest per attempt.
 

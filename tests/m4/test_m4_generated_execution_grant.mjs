@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   subjectDigest, confirmationPhrase, generatedExecutionBlockers, requireClosedGeneratedExecution,
+  preRunBlockers, postRunBlockers, requireClosedBeforeRun,
   ADAPTER_BLOCKER, AUTHORIZATION_BLOCKER, PROVENANCE_BLOCKER, RUNTIME_BLOCKER,
 } from '../../tools/m4/generated_execution_grant.mjs';
 
@@ -89,4 +90,60 @@ test('the blockers are the ones the non-executing admission already names', () =
   }
 
   assert.equal(RUNTIME_BLOCKER, 'EVALUATION_RUNTIME_UNQUALIFIED');
+});
+
+test('the pre-run half is what a gate in front of a run can ask', () => {
+  // Split on purpose: the receipt half needs a receipt, which needs a run. A gate
+  // standing in front of the run that claimed to check it would be checking nothing.
+  for (const item of vectors.cases) {
+    const pre = [...preRunBlockers(item.attempt, vectors.readUtc)];
+    const post = [...postRunBlockers(item.attempt, vectors.readUtc)];
+    assert.deepEqual([...pre, ...post], item.blockers, item.name);
+    assert.equal(post.every(blocker => blocker === PROVENANCE_BLOCKER), true, item.name);
+    assert.equal(pre.includes(PROVENANCE_BLOCKER), false, item.name);
+  }
+
+  // The receipt half, asked without a receipt, is not "fine" -- it is unanswered.
+  const { receipt, ...withoutReceipt } = admissible.attempt;
+  assert.ok(receipt);
+  assert.deepEqual([...postRunBlockers(withoutReceipt, vectors.readUtc)], [PROVENANCE_BLOCKER]);
+  assert.deepEqual([...preRunBlockers(withoutReceipt, vectors.readUtc)], [],
+    'while the pre-run half is answerable without one');
+});
+
+test('the gate refuses with no grant, with a bad grant, and with a good one', () => {
+  // No grant is every caller today: it must refuse with exactly the code it refused with
+  // before this module existed, having asked nothing.
+  assert.throws(() => requireClosedBeforeRun(null, vectors.readUtc),
+    new RegExp('^Error: EVALUATION_' + ADAPTER_BLOCKER + '$'));
+  assert.throws(() => requireClosedBeforeRun(undefined, 'not a time'),
+    new RegExp('^Error: EVALUATION_' + ADAPTER_BLOCKER + '$'),
+    'and without even needing a readable clock, since it asks nothing');
+
+  // A grant that is not answered refuses with that reason first.
+  const spent = {
+    ...admissible.attempt,
+    authorization: { ...admissible.attempt.authorization, spentByAttemptId: 'b2c4'.repeat(8) },
+  };
+  assert.throws(() => requireClosedBeforeRun(spent, vectors.readUtc),
+    new RegExp('^Error: ' + AUTHORIZATION_BLOCKER + '$'));
+
+  // And a grant with everything answered still refuses. This is the one that matters.
+  assert.deepEqual([...preRunBlockers(admissible.attempt, vectors.readUtc)], []);
+  assert.throws(() => requireClosedBeforeRun(admissible.attempt, vectors.readUtc),
+    new RegExp('^Error: EVALUATION_' + ADAPTER_BLOCKER + '$'));
+});
+
+test('the dispatch gate consults this module and still refuses after it', () => {
+  const dispatch = fs.readFileSync(new URL('../../tools/m4/static_web_candidate_dispatch.mjs',
+    import.meta.url), 'utf8');
+  assert.match(dispatch, /import \{requireClosedBeforeRun\} from '\.\/generated_execution_grant\.mjs';/);
+
+  // The order is the point: establish, then refuse. If the refusal came first the check
+  // would be unreachable, and if the refusal were gone the gate would be open.
+  const consulted = dispatch.indexOf('requireClosedBeforeRun(grant,');
+  const refused = dispatch.indexOf("fail('EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED');");
+  assert.ok(consulted > 0, 'the gate calls the grant');
+  assert.ok(refused > consulted, 'and refuses after it, not before');
+  assert.match(dispatch, /requireGeneratedExecutionGrant\(grant\);/);
 });
