@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
 using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Engineering;
@@ -48,6 +50,27 @@ public sealed class AtlasInspector : IAtlasInspector, INativeAtlasInspector
 /// <summary>Builds an imported commit's graph (v1 <c>ImportAsync</c> parse and index steps).</summary>
 public sealed class AtlasImportBuilder : IAtlasImportBuilder
 {
+    /// <summary>
+    /// Files already in hand, packed into an archive in memory and then read by the one archive parser.
+    /// Going through the parser rather than around it is the point: a pinned snapshot gets the same
+    /// path, entry, size and encoding rules a downloaded one does, and the same index.
+    /// </summary>
+    public AtlasImportBuild BuildPinned(string importId, IReadOnlyList<(string Path, string Content)> files, string label)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        using var stream = new MemoryStream();
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (path, content) in files)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry("pinned/" + path).Open(), new UTF8Encoding(false));
+                writer.Write(content);
+            }
+        }
+
+        return Build(importId, stream.ToArray(), label);
+    }
+
     public AtlasImportBuild Build(string importId, byte[] archive, string label)
     {
         var parsed = CodeAtlasRepositoryArchive.Parse(archive);
