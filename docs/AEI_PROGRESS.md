@@ -230,7 +230,8 @@ APPROVE BENCHMARK TRIALS 1cc9832c1b4f493957024f55ad234f2b931e052fca873f78219f9c0
 ```
 
 An authorization for another cohort, another order or another model authorizes nothing here, and one
-granted after the host was read is refused: the readback it would rest on had not happened yet.
+granted after the host was read is refused: `BenchmarkPreflight` requires `GrantedUtc <= ReadUtc`, so the
+authorization has to exist before the readback that reports on it, not be written to fit what it found.
 
 The marker follows. A report on the pinned model now also needs a preflight that allowed its trials, so
 a clean baseline from trials nobody authorized earns nothing. That is one more refusal in a rule that is

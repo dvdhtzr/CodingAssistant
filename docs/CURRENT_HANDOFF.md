@@ -2,7 +2,7 @@
 
 This page says where the project stands. Keep it to one page: replace what is out of date instead of adding to the top. Detailed history belongs in pull requests.
 
-**As of 2026-12-23**
+**As of 2026-12-25**
 
 ## What works
 
@@ -15,7 +15,9 @@ This page says where the project stands. Keep it to one page: replace what is ou
   navigation rail on the left, the page in the middle, an inspector on the right, and a session log across the
   foot. The log reads the existing activity feed only, can be paused and frozen, and the inspector copies a safe
   diagnostic block with no prompts, model responses, source text or tokens in it. Both read one shared display
-  state, so they cannot disagree about what is on screen.
+  state, so they cannot disagree about what is on screen. The palette is measured rather than asserted:
+  every painted text run, every edge that carries a state, every control's own box and the seams between the
+  four regions are held to the WCAG ratios, in both themes, on every route.
 - The Observatory and repair coordination are destinations in that shell, under Resources, instead of a second
   bundle in another tab. Only the inner project-scoped workspace moved; the Host still serves the standalone
   `/observatory` route unchanged, and the feature flag still decides whether the destinations appear.
@@ -35,7 +37,9 @@ This page says where the project stands. Keep it to one page: replace what is ou
   APPLICABLE or REQUIRES VERIFICATION. Token counts come from the provider and are exact. Temperature, the context
   window, quantization, distillation, attention weights, model confidence and queue wait are marked unavailable
   rather than guessed at.
-- Full validation passes on the owner's Windows machine: 2150 backend tests passed, none failed, 85 skipped (2026-12-23, `50f8a2e4`).
+- Full validation passes on the owner's Windows machine: 2150 backend tests passed, none failed, 85 skipped
+  (2026-12-23, `50f8a2e4`). It passed again on 2026-12-25 for both console-contrast changes, before each was
+  merged as `6c13cb88` and `3d63a6fa`.
 
 ## What does not
 
@@ -49,13 +53,23 @@ This page says where the project stands. Keep it to one page: replace what is ou
 
 `main` at that commit also holds the four-step Quality & Delivery page, one next step on every project page, and "Open a GitHub project" without its Risks section. The unattended run that began this work is in [the run record](RUN_2026-12-23.md).
 
-**The AEI baseline is chosen:** AEI-0 is closed on the same commit, see [AEI progress](AEI_PROGRESS.md). AEI-1 has not started.
+Since then `main` has taken the console redesign (`b03fb7fb`), the keyboard and screen-reader pass that came with it, and the contrast work that measured the palette and raised the edges carrying meaning (`6c13cb88`, `3d63a6fa`). None of that is an AEI milestone; it is owner-directed work on the shell.
+
+**AEI-1 is under way, and stops short of its trials.** AEI-0 is closed on the same commit. AEI-1, the
+benchmark, started on 2026-12-24: the scorer, the frozen fixtures and sealed expectations, the paired cohort
+plan, the owner-host preflight and the shape of the report are all built, and no trial has been run. Its
+marker is a rule in code and refuses on two counts today — no trial, and no accepted evaluator for the L1
+transfer case. See [AEI progress](AEI_PROGRESS.md), which is the authority on all of it.
 
 Nothing merges into `main` without the owner's explicit approval.
 
 ## What waits for the owner
 
-- The start of AEI-1, the benchmark.
+- The benchmark trials of AEI-1. The harness is built and waiting. A passing preflight authorizes nothing;
+  the trials need the owner's authorization over an exact cohort, running order and model, and the phrase that
+  carries it is in [AEI progress](AEI_PROGRESS.md). An authorization naming anything else is refused, and so is
+  one granted after the host was read: `BenchmarkPreflight` requires `GrantedUtc <= ReadUtc`, so the phrase
+  comes first and the readback second.
 - Running generated code in Docker: the first three steps are built. One exact generated version [ran once](qualification/SIMPLE_WEB_TEST_LISTS.md) with the owner's yes (2026-12-23). Switching it on for all simple web projects still needs the owner's own yes.
 - The unfinished Windows runner work, which is not in `main` and exists only on the owner's machine.
 - Acceptance steps that the archived records leave open: AET-11 and the Engineering Floor hands-on review (EF6). The Windows acceptance did not cover them.
