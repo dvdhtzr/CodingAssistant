@@ -91,6 +91,8 @@ public static class ApplicationServices
         services.AddSingleton<IJobHandler, ProjectGuideHandler>();
         services.AddSingleton<Changes.ProjectChangeService>();
         services.AddSingleton<IJobHandler, Changes.ProjectChangeHandler>();
+        services.AddSingleton<Reviews.ProjectReviewService>();
+        services.AddSingleton<IJobHandler, Reviews.ProjectReviewHandler>();
         services.AddSingleton<DraftService>();
         services.AddSingleton<TaskBuildService>();
         services.AddSingleton<IM1PreviewSource, DisabledM1PreviewSource>();

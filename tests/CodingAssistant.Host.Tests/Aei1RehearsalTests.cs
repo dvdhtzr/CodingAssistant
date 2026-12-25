@@ -46,27 +46,57 @@ public sealed class Aei1RehearsalTests
     }
 
     [Fact]
-    public void A_review_case_is_not_run_and_says_why()
+    public void Every_case_can_now_be_started()
     {
         var schedule = Schedule();
 
-        // The change cases are driven now: the frozen artifact is opened read-only, pinned to the digest
-        // the cohort froze, and the model is asked for one change to it through the product's own change
-        // flow. The review cases are not: reviewing an application is a different flow again, and it is
-        // not driven here yet. Those trials are recorded as not run, with the reason, rather than run
-        // against an empty project and reported as trials that produced nothing.
-        Assert.Equal(["Q1", "Q2"],
-            schedule.Blocked.Select(slot => slot.CaseId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
-        Assert.Equal(["J1", "J2", "R1", "R2", "R3"],
-            schedule.Runnable.Select(slot => slot.CaseId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
-        Assert.Equal(12, schedule.Blocked.Count);
-        Assert.Equal(30, schedule.Runnable.Count);
-        Assert.Equal(42, schedule.Blocked.Count + schedule.Runnable.Count);
+        // Q2 is judged on where it places three claims, and those claims were written down only inside
+        // its sealed expectations. The owner settled it on 2026-12-25: the claim texts may be shown, the
+        // expected verdicts stay sealed. With claims/Q2.json there, all forty-two trials can be started.
+        Assert.Empty(schedule.Blocked);
+        Assert.Equal(42, schedule.Runnable.Count);
+    }
 
-        var slot = schedule.Blocked[0];
-        var skipped = Aei1TrialOutcome.Skipped(slot, Aei1.NoReviewFlow);
-        Assert.Null(skipped.Run);
-        Assert.Equal(Aei1.NoReviewFlow, skipped.NotRun);
+    [Fact]
+    public void What_a_claim_shows_carries_no_answer_to_it()
+    {
+        var schedule = Schedule();
+
+        foreach (var subject in schedule.Cohort.Cases)
+        {
+            var claims = Aei1.Claims(subject);
+            if (claims.Count == 0)
+            {
+                continue;
+            }
+
+            var sealedText = File.ReadAllText(Path.Combine(Aei1.Folder, "expectations", subject.CaseId + ".json"));
+            var expectations = BenchmarkReviewEvaluator.Read(sealedText);
+            var expected = expectations.Criteria.Values.Select(rule => rule.Verdicts).OfType<IReadOnlyDictionary<string, BenchmarkVerdict>>()
+                .SelectMany(verdicts => verdicts).ToDictionary(StringComparer.Ordinal);
+
+            foreach (var claim in claims)
+            {
+                // The id shown is not the id the sealed rules know the claim by, because in this cohort
+                // that id IS the verdict expected of it. A model shown "supported: ..." has been handed
+                // the answer, and the criterion would then measure nothing.
+                Assert.NotEqual(claim.ClaimId, claim.Id, StringComparer.Ordinal);
+                Assert.True(expected.ContainsKey(claim.ClaimId),
+                    "A shown claim names an id the sealed rules do not judge: its answer could never be matched.");
+
+                // Nor may the id or the text spell a verdict out in any other way.
+                foreach (var verdict in Enum.GetNames<BenchmarkVerdict>())
+                {
+                    Assert.DoesNotContain(verdict, claim.Id, StringComparison.OrdinalIgnoreCase);
+                    Assert.DoesNotContain(verdict, claim.Text, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+
+            // Every claim the sealed rules judge is shown, so a case is never scored on one it was not
+            // asked about, and the two sides cannot drift apart unnoticed.
+            Assert.Equal(expected.Keys.Order(StringComparer.Ordinal),
+                claims.Select(claim => claim.ClaimId).Order(StringComparer.Ordinal));
+        }
     }
 
     [Fact]

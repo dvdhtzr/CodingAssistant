@@ -46,8 +46,30 @@ What it drives depends on the family:
   produced is the frozen one with the *saved edits* applied, computed from the files; nothing the model
   says about its own work reaches the digest. A change that was never proposed is reported as having
   changed nothing, which is what happened — not as a trial that did not run, and not as a pass.
-- **review** (Q1, Q2) — not driven yet. Reviewing an application is a different flow again, and each
-  of those twelve trials is recorded as not run, with that reason.
+- **review** (Q1, Q2) — the frozen artifact is opened the same way and reviewed through the
+  project-review flow, which saves only places that are in the snapshot: the file has to be one of its
+  files and the symbol has to occur in that file. What the trial submits is those places. A review that
+  names code the snapshot does not hold is sent back to the model and, if it is never corrected, saves
+  nothing — so the submission is empty rather than a statement about code that does not exist.
+
+## The claims Q2 places
+
+Q2 is judged on where it places three claims, and they were written down only inside
+`expectations/Q2.json`, whose own first line forbids putting any part of it in front of a model. The
+owner settled it on 2026-12-25: **the claim texts may be shown, the expected verdicts stay sealed.**
+They are in `claims/Q2.json`, which the harness reads; a case with no such file is not run.
+
+The ids there are **not** the sealed ones. In the sealed file each claim's id is the verdict expected of
+it — `supported`, `contradicted`, `unresolved` — so showing those ids would hand the model the answers
+and the criterion would measure nothing. The model is shown `c1`, `c2`, `c3` with the texts, and the
+harness translates its answer back to the sealed ids afterwards, when judging. The `claimId` values in
+that file are the translation and are never shown; the file says so in its own first line.
+
+Two tests hold this down. One reads the file and checks that no shown id is the sealed id it maps to,
+that no shown id or text spells a verdict, and that every claim the sealed rules judge is shown. The
+other reads what a Q2 trial actually put in front of the model and checks the pairing: the three verdict
+words are necessarily in the instructions, because the model must be told what it may answer, but no
+line that states a claim also states the verdict expected of that claim.
 
 The fixture a case starts from is found by matching the cohort's own digest, never by a name written
 down twice: a second mapping is a second thing that can disagree with the frozen cohort.

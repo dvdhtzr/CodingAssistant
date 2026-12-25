@@ -170,6 +170,7 @@ public static partial class CodingAssistantServices
         await app.Services.GetRequiredService<Application.Drafts.DraftService>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<Application.Atlas.ProjectGuideService>().RecoverAsync(cancellation);
         await app.Services.GetRequiredService<Application.Changes.ProjectChangeService>().RecoverAsync(cancellation);
+        await app.Services.GetRequiredService<Application.Reviews.ProjectReviewService>().RecoverAsync(cancellation);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Copied the database to backups/{FileName} before upgrading it")]

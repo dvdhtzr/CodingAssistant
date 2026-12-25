@@ -396,6 +396,7 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 context.Add(import);
                 context.Add(Domain.Atlas.ProjectGuide.Start(import, "qwen3.5:9b", null, now));
                 context.Add(Domain.Changes.ProjectChange.Start(import, "Show the date of each note.", "qwen3.5:9b", null, now));
+                context.Add(Domain.Reviews.ProjectReview.Start(import, "Tell me what is wrong with the notes list.", [], "qwen3.5:9b", null, now));
                 // Stopped, because only one run of all projects may be going on.
                 var repositoryRun = Domain.Execution.RepositoryRun.Start(import, hash, "repository:example/Project",
                     [new("App", Domain.Execution.RepositoryTool.DotNet, "App.csproj", true, false)], now);
