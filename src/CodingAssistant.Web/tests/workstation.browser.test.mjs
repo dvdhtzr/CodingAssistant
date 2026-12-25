@@ -174,7 +174,7 @@ test('the session log shows real events and can be paused and frozen, and the in
     await page.goto(url('engineering'));
     const dxConsole = page.getByRole('region', { name: 'Diagnostic console' });
     const session = page.getByRole('region', { name: 'Session log' });
-    const log = session.getByRole('region', { name: 'Saved activity events' });
+    const log = session.getByRole('log', { name: 'Saved activity events' });
     await log.getByRole('button', { name: /Requirements approved/ }).waitFor();
     assert.equal(await log.getByRole('button', { name: /Task started/ }).count(), 1);
     // Current state names the project, the route and the saved run.
@@ -220,7 +220,7 @@ test('copy diagnostics writes identifiers and states, and no raw prompt or paylo
     const dxConsole = page.getByRole('region', { name: 'Diagnostic console' });
     await page
       .getByRole('region', { name: 'Session log' })
-      .getByRole('region', { name: 'Saved activity events' })
+      .getByRole('log', { name: 'Saved activity events' })
       .getByRole('button', { name: /Task started/ })
       .waitFor();
     await page.waitForLoadState('networkidle');

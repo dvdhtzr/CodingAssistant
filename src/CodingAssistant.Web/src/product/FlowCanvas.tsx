@@ -96,14 +96,16 @@ export function FlowCanvas({
           );
         })}
       </svg>
+      {/* h3, under the page's own h2: a reader listing the headings should not meet a level
+          that skips one. The size is the stylesheet's business, not the level's. */}
       {columns.map((column, columnIndex) => (
-        <h4
+        <h3
           key={'head-' + column.id}
           className="dx-flow-column-title"
           style={{ left: place(columnIndex, 0, 1).x + '%' }}
         >
           {column.title}
-        </h4>
+        </h3>
       ))}
       {columns.map((column, columnIndex) =>
         column.nodes.map((node, nodeIndex) => {
@@ -169,7 +171,7 @@ export function FlowSummary({ flow: raw, label }: { flow: Flow; label: string })
   if (!flow.columns.some((column) => column.nodes.length)) return null;
   return (
     <div className="dx-flow-summary">
-      <h4 className="dx-sr-only">{label} in words</h4>
+      <h3 className="dx-sr-only">{label} in words</h3>
       <ul className="dx-link-list">
         {flow.columns.map((column) => (
           <li key={column.id}>

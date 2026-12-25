@@ -820,6 +820,13 @@ function ProjectWorkroom({
         </p>
       )}
       {showJourneyGuide && (
+        /* Every other page opens with a visible h2 naming it; Overview opens with the
+           next step, whose own heading is an h3. Naming the route here keeps the heading
+           list on this page from skipping a level, and tells a reader which page they
+           are on, which the others say in plain sight. */
+        <h2 className="dx-sr-only">Overview</h2>
+      )}
+      {showJourneyGuide && (
         <JourneyGuide
           state={shownJourney}
           activity={activity}

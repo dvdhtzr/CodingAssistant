@@ -109,11 +109,16 @@ export function SessionLog() {
         {stream.frozen && (
           <p className="dx-note">Frozen snapshot. Readback and Host work continue.</p>
         )}
+        {/* A log, not a plain region: new rows arrive at the end in time order and older
+            ones fall off, which is what the role is for, and a reader can jump to it.
+            It speaks only while the stream is actually live, so Pause and Freeze stop the
+            announcements as well as the display — the one control governs both. */}
         <div
           className="dx-log"
           ref={log}
           onScroll={onScroll}
-          role="region"
+          role="log"
+          aria-live={stream.paused || stream.frozen ? 'off' : 'polite'}
           aria-label="Saved activity events"
           tabIndex={0}
         >

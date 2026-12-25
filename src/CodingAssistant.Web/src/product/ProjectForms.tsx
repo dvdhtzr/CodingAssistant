@@ -266,10 +266,13 @@ export function ResetWorkflow({
   }
   return (
     <section className="workflow-reset" aria-label="Reset workflow">
+      {/* The confirmation panel only exists while it is open, so aria-controls names it
+          only then: a control pointing at nothing is a dead reference for anything that
+          follows the wiring. aria-expanded still says which state the button is in. */}
       <button
         type="button"
         aria-expanded={open}
-        aria-controls="workflow-reset-panel"
+        aria-controls={open ? 'workflow-reset-panel' : undefined}
         disabled={blocked || busy}
         onClick={() => {
           setOpen((value) => !value);
