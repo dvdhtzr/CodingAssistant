@@ -247,6 +247,63 @@ test('copy diagnostics writes identifiers and states, and no raw prompt or paylo
   });
 });
 
+test('copy diagnostics carries the selected object, exactly as the inspector shows it', async () => {
+  await withPage(async (page, url, writes) => {
+    await page.addInitScript(() => {
+      window.__copied = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: (text) => (window.__copied.push(text), Promise.resolve()) },
+      });
+    });
+    await page.goto(url('engineering'));
+    const inspector = page.getByRole('region', { name: 'Diagnostic console' });
+    const canvas = page.getByRole('group', { name: 'Engineering flow' });
+    await canvas.waitFor();
+
+    // Nothing selected: the block does not carry an empty heading.
+    await inspector.getByRole('button', { name: 'COPY DIAGNOSTICS' }).click();
+    await inspector.getByText('Diagnostics copied to the clipboard.').waitFor();
+    assert.ok(!(await page.evaluate(() => window.__copied[0])).includes('SELECTED OBJECT'));
+
+    // Select the run, then copy: every row on screen is in the block, and the block
+    // carries no row that is not on screen.
+    await canvas.getByRole('button', { name: /^Run run/ }).click();
+    const shown = await inspector.getByLabel('Selected node').innerText();
+    await inspector.getByRole('button', { name: 'COPY DIAGNOSTICS' }).click();
+    const report = await page.evaluate(() => window.__copied[window.__copied.length - 1]);
+    const section = report.split('--- SELECTED OBJECT ---')[1].split('--- HOST ---')[0];
+    const rows = section.trim().split('\n');
+    // The inspector draws term and value on their own lines; the block joins them.
+    const drawn = shown.trim().split('\n');
+    assert.equal(rows.length, drawn.length / 2, 'the block and the inspector disagree on rows');
+    for (const row of rows) {
+      const [label, ...rest] = row.split(': ');
+      assert.ok(
+        new RegExp('^' + label + '$', 'i').test(drawn[rows.indexOf(row) * 2].trim()),
+        'not shown in the inspector: ' + label,
+      );
+      assert.equal(drawn[rows.indexOf(row) * 2 + 1].trim(), rest.join(': '));
+    }
+    assert.ok(section.includes('Run id: '));
+    assert.ok(section.includes('State: COMPLETE'));
+
+    // Selecting a role replaces the object rather than adding to them.
+    await inspector
+      .getByRole('button', { name: /Software Engineer/ })
+      .first()
+      .click();
+    await inspector.getByRole('button', { name: 'COPY DIAGNOSTICS' }).click();
+    const role = await page.evaluate(() => window.__copied[window.__copied.length - 1]);
+    const roleSection = role.split('--- SELECTED OBJECT ---')[1].split('--- HOST ---')[0];
+    assert.ok(roleSection.includes('Recorded as: SoftwareEngineer'));
+    assert.ok(roleSection.includes('Talks to: The Product Owner only'));
+    assert.ok(!roleSection.includes('Run id: '));
+    // Reading the page and copying it never writes.
+    assert.deepEqual(writes, [], 'copying the selected object dispatched work');
+  });
+});
+
 test('the Overview topology draws one hub, five spokes and no spoke-to-spoke edge', async () => {
   await withPage(async (page, url, writes) => {
     await page.goto(url('home'));

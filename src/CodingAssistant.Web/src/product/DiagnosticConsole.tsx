@@ -124,6 +124,55 @@ function selectionLabel(selection: Selection): string | null {
   return 'Plan item · ' + selection.taskId;
 }
 
+/** The rows the inspector is showing for the selected object, for the copied block.
+ *
+ * This mirrors what FlowSelection and RoleSelection draw rather than reaching for
+ * anything of its own: the copied block says what is on screen and no more. Objects the
+ * inspector describes through the floor panel instead contribute no rows here, so the
+ * block never gains detail the reader cannot see beside it.
+ *
+ * The node's own title is carried because a kind and a state alone do not say which
+ * object a report is about. It is an identifier, path or recorded name the page already
+ * drew; prose from a model or a source file never reaches a node, which the canary
+ * tests in page-flows.test.ts hold to. */
+function selectionFacts(
+  selection: Selection,
+  readings: Map<FloorRole, { state: string; detail: string }>,
+  model: (role: FloorRole) => string,
+): { label: string; value: string }[] {
+  if (!selection) return [];
+  if (selection.kind === 'flow') {
+    const { node, page } = selection;
+    const rows = [
+      { label: 'Page', value: page },
+      { label: 'Object', value: node.title },
+      { label: 'Kind', value: node.kind },
+      { label: 'State', value: node.state },
+    ];
+    if (!node.facts?.length && node.detail) rows.push({ label: 'Recorded', value: node.detail });
+    if (!node.facts?.length && node.meta) rows.push({ label: 'Reference', value: node.meta });
+    for (const fact of node.facts ?? []) rows.push({ label: fact.label, value: fact.value });
+    return rows;
+  }
+  if (selection.kind === 'role') {
+    const reading = readings.get(selection.role);
+    const rows = [
+      { label: 'Role', value: roleDisplayName[selection.role] },
+      { label: 'Recorded as', value: selection.role },
+      { label: 'State', value: reading?.state ?? 'UNAVAILABLE' },
+    ];
+    if (reading?.detail) rows.push({ label: 'Reading', value: reading.detail });
+    rows.push({ label: 'Model', value: model(selection.role) });
+    rows.push({
+      label: 'Talks to',
+      value:
+        selection.role === 'ProductOwner' ? 'Every role; it is the hub' : 'The Product Owner only',
+    });
+    return rows;
+  }
+  return [];
+}
+
 /** What the inspector says about a node selected on a page's flow canvas.
  *
  * Every line here is already drawn on the canvas; selecting a node moves it into the
@@ -258,6 +307,7 @@ export function DiagnosticConsole({
       paused: !!stream?.paused,
       filter: stream?.filter ?? 'All',
       selection: selectionLabel(selection),
+      selectionFacts: selectionFacts(selection, readings, model),
       roles: floorRoles.map((role) => ({
         role: roleDisplayName[role],
         state: readings.get(role)?.state ?? 'UNAVAILABLE',
