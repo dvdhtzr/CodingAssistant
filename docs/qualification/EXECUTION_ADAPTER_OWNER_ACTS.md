@@ -1,0 +1,131 @@
+# The execution adapter: what is built, and the two acts that stay the owner's
+
+This records where requirement **A** (#76, the execution adapter) stands, what this repository now
+decides, and the exact changes that would open execution — written out, reviewable, and **not
+applied**.
+
+Nothing here enables execution. Both closed stops are still unconditional throws, and
+`GeneratedExecutionClosureTests` fails if either is weakened.
+
+## The three blockers, and who closes them
+
+`tools/m4/static_web_evaluation_admission.mjs` ends every admission preview with three blockers. Its
+own comment states what a real adapter must add: obtain the report directly from a trusted local
+qualification run, establish host provenance, and repeat the security checks in the actual disposable
+execution profile.
+
+| Blocker | Decided by | State |
+|---|---|---|
+| `DURABLE_OWNER_EXECUTION_AUTHORIZATION_REQUIRED` | `GeneratedExecutionAuthorization` | **Built.** An exact phrase over one digest covering the artifact, scope, review binding, plan, profile, version and both pinned image digests; granted before the host reads it back; expiring; spent on one attempt. |
+| `HOST_PROVENANCE_NOT_ESTABLISHED` | `VerificationHostProvenance` | **Built.** A receipt counts only if it answers a challenge this host reserved before the run, for the attempt and subject this host computed, recorded after the reservation and not in the future, under the pinned images, with no network, nothing pulled, all ten security cases passed and the container confirmed removed. |
+| `EXECUTION_ADAPTER_NOT_QUALIFIED` | **the owner** | **Open, by design.** Not decided by code. |
+
+`GeneratedVerificationAdmission` composes the first two and then throws
+`EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED`, the same refusal
+`PilotConsentPreview.RequireClosedPolicy` ends in. The checks deliberately run **before** the stop: a
+gate that is closed anyway is exactly where a mistake hides, so the conditions are proved now, while
+nothing can run, rather than written at the moment the stop comes out.
+
+## Step 1 — the qualification steps, on your host
+
+`STATIC_WEB_PROFILE_QUALIFICATION_PLAN.md` steps 1–4 were completed on 2026-11-28, and the
+`static-web` descriptor already records it: `QUALIFIED`, both image digests pinned, evidence
+`WINDOWS_TRUSTED_INTEGRATED_EVALUATOR_PASS`, and `ExecutableViaRegistry` left **false**.
+
+Re-run the readiness inspection and the trusted integrated qualification before any promotion, because
+the pass is a statement about a host at a moment and your host has changed since:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\Test-StaticWebDockerReadiness.ps1 -Inspect
+```
+
+```powershell
+docker image inspect mcr.microsoft.com/playwright:v1.65.1-noble-amd64 --format '{{json .}}'
+```
+
+```powershell
+node tools/m4/windows_aet8_trusted_qualification.mjs --run
+```
+
+Expect `LOCAL_DOCKER_METADATA_READY` from the first, an `imageId` and `registryDigest` matching the two
+digests in `RuntimeProfiles.cs` from the second, and `AET-8 WINDOWS_TRUSTED_INTEGRATED_PASS` from the
+third, with 10/10 security, working fixture 7/7, broken and forged rejected, `container removed: true`,
+and `generated source: NOT_AUTHORIZED; Static Web runtime: UNQUALIFIED`.
+
+If the image digests no longer match what the registry pins, **stop**: the reviewed evaluator is not the
+one that would run.
+
+## Step 2 — what is still to build before the adapter is qualifiable
+
+Honest statement of the remainder, in order:
+
+1. **A guest that runs the generated artifact's three independent tests in the real profile.** The
+   candidate lifecycle exists and fails closed (`tools/m4/static_web_candidate_dispatch.mjs`), and the
+   Chromium checks exist for trusted fixtures
+   (`tools/m4/windows_chromium_sandbox_guest.mjs`). What is missing is the path that reconstructs an
+   exact generated artifact into a disposable snapshot and runs those checks over it, emitting a receipt
+   in the shape `VerificationReceipt` expects.
+2. **The challenge, end to end.** The host reserves an attempt with a value only it knows; the guest
+   must echo that value in its receipt. Without this a report is a document, not evidence about a run
+   here. The reservation journal to build on is `tools/m4/static_web_pilot_attempt_journal.mjs`.
+3. **Crash reconciliation with no auto-replay.** An attempt interrupted between reservation and receipt
+   must be reconciled as unfinished and must never be retried on its own. The authorization is already
+   spent in that case, which is the intended cost: the owner says yes again.
+4. **The owner-gated qualification harness**, skipped by default, in the shape of
+   `Aei1TrialRunnerTests` — negative cases first, on a fresh disposable rootless guest per attempt.
+
+## Step 3 — the two acts that open execution
+
+Both are the owner's, under explicit approval naming the exact plan, version and hash. Neither is
+applied here, and neither should be applied until step 2 is finished and qualified on your host.
+
+### Act one: the registry flip
+
+In `src/CodingAssistant.Domain/Planning/RuntimeProfiles.cs`, the `static-web` entry:
+
+```diff
+-                // Verification lane qualified (owner-host trusted integrated pass);
+-                // ExecutableViaRegistry stays false so this opens no execution.
+-                "QUALIFIED", false,
++                // Execution adapter qualified on the owner Windows host under <plan, version, hash>.
++                "QUALIFIED", true,
+```
+
+This opens the **first** gate of `RequireClosedPolicy` only. On its own it still ends in the adapter
+refusal, which is the point of having two.
+
+`GeneratedExecutionClosureTests.The_static_web_profile_is_still_not_executable_through_the_registry`
+fails the moment this is applied. That is intended: the test is how a drift in this line gets noticed,
+so applying the act means updating that test in the same change, deliberately, with the approval
+recorded in the commit message.
+
+### Act two: lifting the second stop
+
+In `src/CodingAssistant.Domain/Execution/PilotConsentPreview.cs`:
+
+```diff
+     public static void RequireClosedPolicy(bool registryQualified, bool registryExecutable)
+     {
+         if (!registryQualified || !registryExecutable)
+         {
+             throw new DomainException(ErrorCode.EvaluationRuntimeUnqualified);
+         }
+-
+-        // Registry promotion alone must not bypass the separately qualified adapter.
+-        throw new DomainException(ErrorCode.EvaluationExecutionAdapterNotQualified);
+     }
+```
+
+and, correspondingly, in `GeneratedVerificationAdmission`, `RequireClosed` becomes the call to
+`Admissible` whose result it already computes. Nothing else changes, because nothing else has to: the
+conditions were proved while the stop was there.
+
+`SourceSmokeConsent.RequireClosed` is a separate, third stop on the source-smoke path and is **not**
+part of these two acts.
+
+## What this does not do
+
+- It does not enable execution, qualify the adapter, or authorize any generated source.
+- It does not run any generated application, here or on your host.
+- It does not treat CI evidence, or a trusted-fixture pass, as evidence about generated code on
+  Windows.
