@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Atlas;
+using CodingAssistant.Application.Benchmark;
 using CodingAssistant.Application.Collaboration;
 using CodingAssistant.Application.Coordination;
 using CodingAssistant.Application.CoordinationWorkflows;
@@ -47,6 +48,7 @@ public static class ApplicationServices
 
         services.AddSingleton<InferenceScheduler>();
         services.AddSingleton<InferenceGate>();
+        services.AddSingleton<BenchmarkHostService>();
         services.AddSingleton<KnowledgeIndexService>();
         services.AddSingleton<KnowledgeRetrievalService>();
         services.AddSingleton<KnowledgeArchitectureService>();
