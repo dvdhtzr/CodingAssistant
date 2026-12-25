@@ -28,3 +28,31 @@ The order in `plan.json` is not written by hand: `BenchmarkPlan.Create` produces
 the frozen `orderSeed`, and `BenchmarkPlanFreezeTests` checks that what is on disk is what the rules
 produce. Changing the cohort therefore means recomputing `cohortSha256`, the revision and the whole
 order together, and it invalidates any authorization granted against the old digest.
+
+## How a trial is driven
+
+`Aei1TrialDriver`, in `tests/CodingAssistant.Host.Tests`, walks `plan.order` in its frozen order and
+owns no judgement: it starts a project, drives the product's own flows over it, and reports what the
+trial spent and which artifact it produced. Scoring stays with `BenchmarkScoring` and evidence with the
+independent evaluators.
+
+What it drives depends on the family:
+
+- **application** (J1, J2) — the engineering pipeline, from the interview to an approved specification
+  to a planned run, exactly as an owner would drive it.
+- **change** (R1, R2, R3) — the frozen artifact is opened read-only through
+  `AtlasImportService.ImportPinnedAsync`, pinned to the `startingArtifactSha256` the cohort states, and
+  the model is asked for one change to it through the project-change flow. The artifact the trial
+  produced is the frozen one with the *saved edits* applied, computed from the files; nothing the model
+  says about its own work reaches the digest. A change that was never proposed is reported as having
+  changed nothing, which is what happened — not as a trial that did not run, and not as a pass.
+- **review** (Q1, Q2) — not driven yet. Reviewing an application is a different flow again, and each
+  of those twelve trials is recorded as not run, with that reason.
+
+The fixture a case starts from is found by matching the cohort's own digest, never by a name written
+down twice: a second mapping is a second thing that can disagree with the frozen cohort.
+
+`Aei1RehearsalTests` and `Aei1ChangeRehearsalTests` drive all of this with no model at all and run in
+ordinary validation, so the loop, the order, the ledger, its resume and a whole change trial are
+checked before the owner's host is spent on anything. A rehearsal is never a baseline:
+`BenchmarkMarker.Evaluate` still refuses a model-free run with `NotActualModel`.

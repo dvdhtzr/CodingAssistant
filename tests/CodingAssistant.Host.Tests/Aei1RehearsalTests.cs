@@ -1,4 +1,6 @@
+using CodingAssistant.Application.Benchmark;
 using CodingAssistant.Domain.Benchmark;
+using CodingAssistant.Domain.Changes;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Host.Tests;
@@ -44,26 +46,54 @@ public sealed class Aei1RehearsalTests
     }
 
     [Fact]
-    public void A_case_that_starts_from_a_frozen_artifact_is_not_run_and_says_why()
+    public void A_review_case_is_not_run_and_says_why()
     {
         var schedule = Schedule();
 
-        // Five of the seven cases start from a reviewed application. The artifact itself can now be
-        // opened, pinned to the digest the cohort froze; what is not driven yet is the change or review
-        // flow that would turn it into a trial. Those trials are recorded as not run, with the reason,
-        // rather than run against an empty project and reported as trials that produced nothing.
-        Assert.Equal(["Q1", "Q2", "R1", "R2", "R3"],
+        // The change cases are driven now: the frozen artifact is opened read-only, pinned to the digest
+        // the cohort froze, and the model is asked for one change to it through the product's own change
+        // flow. The review cases are not: reviewing an application is a different flow again, and it is
+        // not driven here yet. Those trials are recorded as not run, with the reason, rather than run
+        // against an empty project and reported as trials that produced nothing.
+        Assert.Equal(["Q1", "Q2"],
             schedule.Blocked.Select(slot => slot.CaseId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
-        Assert.Equal(["J1", "J2"],
+        Assert.Equal(["J1", "J2", "R1", "R2", "R3"],
             schedule.Runnable.Select(slot => slot.CaseId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
-        Assert.Equal(30, schedule.Blocked.Count);
-        Assert.Equal(12, schedule.Runnable.Count);
+        Assert.Equal(12, schedule.Blocked.Count);
+        Assert.Equal(30, schedule.Runnable.Count);
         Assert.Equal(42, schedule.Blocked.Count + schedule.Runnable.Count);
 
         var slot = schedule.Blocked[0];
-        var skipped = Aei1TrialOutcome.Skipped(slot, Aei1.NoChangeFlow);
+        var skipped = Aei1TrialOutcome.Skipped(slot, Aei1.NoReviewFlow);
         Assert.Null(skipped.Run);
-        Assert.Equal(Aei1.NoChangeFlow, skipped.NotRun);
+        Assert.Equal(Aei1.NoReviewFlow, skipped.NotRun);
+    }
+
+    [Fact]
+    public void Every_change_case_opens_the_artifact_the_cohort_froze_and_applying_edits_is_computed_from_it()
+    {
+        var schedule = Schedule();
+
+        foreach (var subject in schedule.Cohort.Cases.Where(entry => entry.Family == "change"))
+        {
+            var started = Aei1.StartingArtifact(subject);
+
+            // Found by matching the cohort's own digest, so the harness cannot start a trial from an
+            // artifact the cohort did not freeze.
+            Assert.Equal(subject.StartingArtifactSha256, BenchmarkCohortFile.Artifact(started));
+
+            // What the trial produced is the frozen artifact with the saved edits applied, computed
+            // here. Nothing the model says about its own work reaches the digest.
+            var first = started[0];
+            var applied = Aei1.Applied(started, [new ChangedFile(first.Path, first.Text, first.Text + "\n// changed\n")]);
+            Assert.Equal(started.Count, applied.Count);
+            Assert.EndsWith("// changed\n", applied.Single(file => file.Path == first.Path).Text, StringComparison.Ordinal);
+            Assert.NotEqual(subject.StartingArtifactSha256, BenchmarkCohortFile.Artifact(applied));
+
+            // An unchanged file is carried through exactly, so the digest covers the whole project and
+            // not only the part the model touched.
+            Assert.Equal([.. started.Select(file => file.Path)], applied.Select(file => file.Path));
+        }
     }
 
     [Fact]

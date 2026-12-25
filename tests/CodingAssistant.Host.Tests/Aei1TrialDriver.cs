@@ -2,9 +2,13 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Benchmark;
+using CodingAssistant.Application.Changes;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain.Atlas;
 using CodingAssistant.Domain.Benchmark;
+using CodingAssistant.Domain.Changes;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Infrastructure.Persistence;
@@ -37,8 +41,41 @@ internal static class Aei1
     /// and neither is driven here yet. The engineering pipeline is not the answer for either, because
     /// it starts from nothing.
     /// </summary>
-    public const string NoChangeFlow =
-        "the case starts from a frozen artifact, which can be opened, but its change or review flow is not driven yet";
+    public const string NoReviewFlow =
+        "the case is a review of a frozen artifact and its review flow is not driven here yet";
+
+    /// <summary>
+    /// The frozen artifact a case starts from, found by matching the cohort's own digest rather than by
+    /// a name written down twice. A second mapping is a second thing that can disagree with the cohort.
+    /// </summary>
+    public static IReadOnlyList<(string Path, string Text)> StartingArtifact(BenchmarkCase subject)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        return Directory.GetDirectories(Path.Combine(Folder, "fixtures"))
+            .Select(folder => (IReadOnlyList<(string Path, string Text)>)[.. Directory.GetFiles(folder)
+                .OrderBy(file => file, StringComparer.Ordinal)
+                .Select(file => (Path.GetFileName(file), File.ReadAllText(file)))])
+            .Single(files => BenchmarkCohortFile.Starts(subject, files));
+    }
+
+    /// <summary>
+    /// What a project holds after a proposal is applied: the artifact it started from, with the changed
+    /// files replaced and any added file put in. The scorer's bindings are over this, so it is computed
+    /// from the frozen artifact and the saved edits and never from anything the model said about them.
+    /// </summary>
+    public static IReadOnlyList<(string Path, string Text)> Applied(
+        IReadOnlyList<(string Path, string Text)> started, IReadOnlyList<ChangedFile> changed)
+    {
+        ArgumentNullException.ThrowIfNull(started);
+        ArgumentNullException.ThrowIfNull(changed);
+        var files = started.ToDictionary(file => file.Path, file => file.Text, StringComparer.Ordinal);
+        foreach (var file in changed)
+        {
+            files[file.Path] = file.After;
+        }
+
+        return [.. files.OrderBy(file => file.Key, StringComparer.Ordinal).Select(file => (file.Key, file.Value))];
+    }
 
     private static string FindRoot()
     {
@@ -96,11 +133,11 @@ internal sealed record Aei1Schedule(BenchmarkCohort Cohort, BenchmarkPlan Plan, 
 
     /// <summary>The slots this harness can start faithfully, in the frozen order.</summary>
     public IReadOnlyList<BenchmarkTrialSlot> Runnable =>
-        [.. Plan.Trials.Where(slot => Cohort.Case(slot.CaseId).StartingArtifactSha256 is null)];
+        [.. Plan.Trials.Where(slot => Cohort.Case(slot.CaseId).Family is "application" or "change")];
 
     /// <summary>The slots it cannot, and the reason, which is recorded rather than worked around.</summary>
     public IReadOnlyList<BenchmarkTrialSlot> Blocked =>
-        [.. Plan.Trials.Where(slot => Cohort.Case(slot.CaseId).StartingArtifactSha256 is not null)];
+        [.. Plan.Trials.Where(slot => Cohort.Case(slot.CaseId).Family is not ("application" or "change"))];
 }
 
 /// <summary>
@@ -204,11 +241,87 @@ internal sealed class Aei1TrialDriver(TestHost host, Aei1Schedule schedule, stri
     {
         ArgumentNullException.ThrowIfNull(slot);
         var subject = schedule.Cohort.Case(slot.CaseId);
-        if (subject.StartingArtifactSha256 is not null)
+        if (subject.Family is "review")
         {
-            return Aei1TrialOutcome.Skipped(slot, Aei1.NoChangeFlow);
+            return Aei1TrialOutcome.Skipped(slot, Aei1.NoReviewFlow);
         }
 
+        return subject.Family is "change"
+            ? await ChangeAsync(slot, subject, cancellation)
+            : await BuildAsync(slot, subject, cancellation);
+    }
+
+    /// <summary>
+    /// A change case: the frozen artifact is opened read-only, pinned to the digest the cohort froze,
+    /// and the model is asked for one change to it through the product's own change flow. The artifact
+    /// the trial produced is the frozen one with the saved edits applied, computed here rather than
+    /// taken from anything the model said about its own work.
+    /// </summary>
+    private async Task<Aei1TrialOutcome> ChangeAsync(BenchmarkTrialSlot slot, BenchmarkCase subject,
+        CancellationToken cancellation)
+    {
+        var client = host.CreateAuthenticatedClient();
+        var project = await Json(await client.PostAsJsonAsync("/api/projects", new
+        {
+            requestId = HexId.New(),
+            title = $"AEI-1 {slot.CaseId} r{slot.Repeat} {slot.Arm}",
+            objective = Aei1Task.Objective(subject),
+        }, cancellation));
+        var id = project.GetProperty("id").GetString()!;
+        var projectId = ProjectId.Parse(id);
+        var started = Aei1.StartingArtifact(subject);
+
+        var timer = Stopwatch.GetTimestamp();
+        var import = await host.Services.GetRequiredService<AtlasImportService>().ImportPinnedAsync(projectId,
+            subject.CaseId.ToLowerInvariant() + "-start", subject.StartingArtifactSha256!, started,
+            files => BenchmarkCohortFile.Artifact(files), cancellation);
+
+        // The trial has to start from the artifact the cohort froze, and nothing else.
+        if (import.ArtifactSha256 != subject.StartingArtifactSha256)
+        {
+            throw new InvalidOperationException("The opened artifact is not the one the cohort froze.");
+        }
+
+        _ = await Json(await client.PostAsJsonAsync(
+            $"/api/projects/{id}/atlas-imports/{import.Id}/changes",
+            new { sourceRevision = import.SourceRevision, request = Aei1Task.Objective(subject) }, cancellation));
+
+        var changes = host.Services.GetRequiredService<IProjectChangeStore>();
+        var pending = (await changes.ListAsync(projectId, import.Id, 10, cancellation))[0];
+        if (pending.JobId is { } job)
+        {
+            await host.Services.GetRequiredService<IJobQueue>().WaitAsync(job, cancellation);
+        }
+
+        var elapsed = (int)Stopwatch.GetElapsedTime(timer).TotalSeconds;
+        var change = await changes.FindAsync(projectId, pending.Id, cancellation)
+            ?? throw new InvalidOperationException("The change was not saved.");
+        var rounds = await RoundsAsync(client, $"/api/projects/{id}", cancellation);
+        var effort = BenchmarkEffort.Of(rounds.Count, elapsed, rounds, null);
+
+        // A change that was not proposed produced no artifact. The trial is still a trial: it is
+        // recorded with the artifact it started from, and the scorer reads it as having changed
+        // nothing, which is what happened.
+        var produced = change.Status == ProjectChangeStatus.Proposed
+            ? Aei1.Applied(started, ChangeRules.Apply(change.Edits,
+                started.ToDictionary(file => file.Path, file => new GuideFile(file.Path, file.Text),
+                    StringComparer.Ordinal)).Files)
+            : started;
+
+        var run = new BenchmarkRun(HexId.New(), schedule.Cohort.Digest(), schedule.Cohort.Revision, slot.CaseId,
+            slot.Arm, slot.Repeat, slot.Order, modelDigest, BenchmarkCohortFile.Artifact(produced), id,
+            effort.InferenceCalls, effort.ElapsedSeconds, null, effort.PromptTokens, effort.CompletionTokens,
+            effort.RepairAttempts);
+        return new Aei1TrialOutcome(slot, run.Require(schedule.Cohort), null);
+    }
+
+    /// <summary>
+    /// A case that starts from nothing: the product's own pipeline, driven through the same calls an
+    /// owner would make.
+    /// </summary>
+    private async Task<Aei1TrialOutcome> BuildAsync(BenchmarkTrialSlot slot, BenchmarkCase subject,
+        CancellationToken cancellation)
+    {
         var client = host.CreateAuthenticatedClient();
         var project = await Json(await client.PostAsJsonAsync("/api/projects", new
         {
