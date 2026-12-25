@@ -2,13 +2,20 @@
 
 **Roadmap:** [AEI_ROADMAP.md](AEI_ROADMAP.md), v1.0, owner-approved direction, 2026-12-15.  
 **Status:** AEI-0 is closed. AEI-1 has started: every package is built except the trials themselves,
-which wait on the owner's phrase. No trial has been run. Production execution remains disabled.
+which wait on the owner's phrase and on something to run them with. No trial has been run. Production
+execution remains disabled.
 
 ## AEI-1 — started on 2026-12-24
 
-**Marker:** not earned. `AEI1_BENCHMARK_BASELINE_PASS` is now a rule in code, and it refuses: no trial
-has been run, and the transfer case's two criteria have no accepted evaluator. A test asserts that
-refusal, by name.
+**Marker:** not earned. `AEI1_BENCHMARK_BASELINE_PASS` is a rule in code and it refuses, on one count
+now: no trial has been run. A test asserts that refusal, by name.
+
+Until 2026-12-25 it refused on two, the second being the transfer case L1's criteria, which had no
+accepted evaluator. That was not a thing trials could fix: the rule reads every criterion of every case
+in the cohort, so while L1 sat in it the marker could not be earned however well the trials went. The
+owner settled it on 2026-12-25 by taking L1 out of the cohort, which is revision 2. See
+[the cohort's own note](../benchmarks/aei1/README.md); L1's sealed expectations stay frozen, unjudged
+and held for AEI-7.
 
 | Package | State |
 |---|---|
@@ -48,9 +55,9 @@ that were not both frozen.
 ### What AEI-1.2 is
 
 The cohort is frozen, in `benchmarks/aei1`, in JavaScript against the static-web profile, because that
-is the only runtime profile the owner's host has qualified and MDN is now pinned for it. Eight cases in
-four families: two applications built from nothing, three changes to a frozen application, two reviews,
-and one transfer case.
+is the only runtime profile the owner's host has qualified and MDN is now pinned for it. Revision 2 is
+seven cases in three families: two applications built from nothing, three changes to a frozen
+application, and two reviews. Revision 1 had an eighth, the transfer case L1, taken out on 2026-12-25.
 
 - `cohort.json` is what may be shown. It holds each case's family, title, criteria, verification tier
   and the digests — of its sealed expectations, and of the starting artifact where it has one. There is
@@ -78,12 +85,13 @@ and that no file under `src/` holds a path into `benchmarks/` or an expectations
 Each criterion names the one independent evaluator whose result counts for it. Eighteen of the twenty
 five name one of the three the static-web profile qualifies: the Chromium lane, the script-syntax check
 and the linked-asset check. Five name the structured review evaluator, added on 2026-12-24 and
-described below. Two name none: the transfer case's, which stays unjudgeable on purpose. Those score
-`Blocked`, never pass, and where an unjudged criterion is a protected one the case fails closed instead
-of blocking.
+described below. Since revision 2 none name none. The scorer's handling of an unjudged criterion is
+unchanged and still tested: such a criterion scores `Blocked` and never passes, and where it is a
+protected one the case fails closed instead of blocking.
 
-L1 is frozen and out of the AEI-1 baseline. Lesson retrieval is AEI-7 and later; it exists here so the
-unseen variant is not written to suit whatever AEI-1 turns out to show.
+L1's expectations stay frozen in `benchmarks/aei1/expectations`, unjudged and out of the cohort. Lesson
+retrieval is AEI-7 and later; they were frozen before AEI-1 ran so the unseen variant is not written to
+suit whatever AEI-1 turns out to show.
 
 ### The review evaluator, 2026-12-24
 
@@ -114,9 +122,10 @@ Five rules, five criteria:
 Each is exercised by a submission that passes and submissions that do not, against the real frozen
 cases, because a judge that has only ever said yes has not been tested.
 
-What stays blocked is L1. Judging whether a mechanism was named on an unseen variant means reading free
-text, and a substring match dressed as a transfer measure would be worse than no measure. L1 is out of
-the AEI-1 baseline anyway, so it keeps its two unjudgeable criteria and the marker keeps naming them.
+What no evaluator here judges is L1. Judging whether a mechanism was named on an unseen variant means
+reading free text, and a substring match dressed as a transfer measure would be worse than no measure.
+That is still the position, and since 2026-12-25 it is expressed by L1 being out of the cohort rather
+than sitting in it as a criterion nothing can judge.
 
 ### The two figures, counted, 2026-12-24
 
@@ -144,13 +153,12 @@ record something. A complete, reproduced, preregistered baseline with every figu
 `AEI1_BENCHMARK_BASELINE_PASS` — a test asserts that, because a rule that cannot be satisfied is not a
 standard, it is a wall.
 
-Against the repository as it stands the marker still returns two: no trial has been run, and L1 has no
-accepted evaluator.
+Against the repository as it stands the marker returns one: no trial has been run.
 
 ### What AEI-1.3 is
 
-A plan and a readback, both data. `BenchmarkPlan` is the frozen running order: forty-eight trials, the
-eight cases three times in each of the two arms. The two trials of a pair sit next to each other, so
+A plan and a readback, both data. `BenchmarkPlan` is the frozen running order: forty-two trials, the
+seven cases three times in each of the two arms. The two trials of a pair sit next to each other, so
 warm and cold conditions are as alike as they can be, and which arm leads alternates by a rule fixed in
 the plan's seed rather than by whoever starts the run. Deriving the plan again from the same cohort and
 parameters gives the same order; a different seed gives the same work in another order, which a test
@@ -226,8 +234,13 @@ nothing in the code can produce it. The authorization is a record over an exact 
 order and an exact model, confirmed by:
 
 ```
-APPROVE BENCHMARK TRIALS 1cc9832c1b4f493957024f55ad234f2b931e052fca873f78219f9c0f8da5820a
+APPROVE BENCHMARK TRIALS c2803dec3b88e82bd8c4d7ce22dfb36a21851c04476d24dc80776fdd78d8789b
 ```
+
+That digest is revision 2's. Revision 1's phrase ended `1cc9832c…` and authorizes nothing now: taking L1
+out of the cohort changed the digest, which is exactly what re-freezing is supposed to do to an
+authorization written against the old one. A test reads this phrase back from the cohort on disk, so if
+the cohort is re-frozen again this page fails rather than leaving a line that would authorize nothing.
 
 An authorization for another cohort, another order or another model authorizes nothing here, and one
 granted after the host was read is refused: `BenchmarkPreflight` requires `GrantedUtc <= ReadUtc`, so the
@@ -294,10 +307,17 @@ a criterion with no accepted evaluator, a figure the harness does not measure, a
 recomputed, or a target not locked against that very report. Each keeps the marker unearned and each is
 named in the answer.
 
-Evaluated against the repository as it stands, it returns two: no trial has been run, and a criterion in
-the cohort — L1's — has no accepted evaluator. A test asserts exactly those two, so this tracker cannot say the
-milestone is nearer than the rule does. Tokens and repair attempts are carried now, so a clean paired baseline
-with every figure recorded would earn it. What is left is the trials themselves and a judge for L1.
+Evaluated against the repository as it stands, it returns one: no trial has been run. A test asserts
+exactly that one, so this tracker cannot say the milestone is nearer than the rule does. Tokens and
+repair attempts are carried, every criterion in the cohort has a judge, and a clean paired baseline with
+every figure recorded, reproduced and locked against a target would earn it.
+
+What is left is the trials. Two things are needed for them and neither is written here: the owner's
+phrase, and something that runs the plan. Nothing does today — `BenchmarkRun`, `BenchmarkEvidence`,
+`BenchmarkScoring` and `BenchmarkReport` record and score a trial, and `BenchmarkHostService` reads the
+host, but no endpoint, no store and no page drives the forty-two trials or keeps one once run. Whether
+that is code or a documented procedure the owner runs by hand is not settled; AEI-1.4 is not finished
+until it is.
 
 ### The controls that are in force
 

@@ -43,12 +43,12 @@ public sealed class BenchmarkPlanFreezeTests
                 row.GetProperty("arm").GetString()))
             .ToArray();
 
-        Assert.Equal(48, expected.Length);
+        Assert.Equal(42, expected.Length);
         var produced = plan.Trials
             .Select(trial => (trial.Order, (string?)trial.PairId, (string?)trial.Arm.ToString())).ToArray();
         Assert.Equal<IEnumerable<(int, string?, string?)>>(expected, produced);
 
-        // Eight cases, three repeats, two arms, and the same number of trials of each case in each arm.
+        // Seven cases, three repeats, two arms, and the same number of trials of each case in each arm.
         Assert.All(cohort.Cases, entry => Assert.All(cohort.Arms, arm => Assert.Equal(cohort.Repeats,
             plan.Trials.Count(trial => trial.CaseId == entry.CaseId && trial.Arm == arm))));
     }
