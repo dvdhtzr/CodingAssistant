@@ -111,7 +111,12 @@ test('the Observatory opens inside the shell, keeping the rail, inspector and se
     await page.getByRole('region', { name: 'Session log' }).waitFor();
     // The standalone bundle's topbar and project picker stay behind: the shell owns both.
     assert.equal(await page.getByRole('heading', { name: 'Agent Observatory' }).count(), 0);
-    assert.equal(await page.locator('.obs-pane select#observatory-project').count(), 0);
+    // By the selector the page actually uses: an id it never had would pass this
+    // whatever the shell drew.
+    assert.equal(
+      await page.locator('.obs-pane select[aria-labelledby="observatory-project-label"]').count(),
+      0,
+    );
     assert.deepEqual(writes, [], 'opening the Observatory dispatched work');
   });
 });
