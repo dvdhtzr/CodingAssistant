@@ -48,7 +48,9 @@ internal sealed class EfAtlasImportStore(IDbContextFactory<AppDbContext> context
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);
         var existing = await ListAsync(context, import.ProjectId, cancellation);
-        if (existing.FirstOrDefault(i => i.Owner == import.Owner && i.Repo == import.Repo && i.CommitSha == import.CommitSha) is { } same)
+        if (existing.FirstOrDefault(i => i.Origin == import.Origin && (import.Origin == AtlasImportOrigin.PinnedArtifact
+            ? i.ArtifactSha256 == import.ArtifactSha256
+            : i.Owner == import.Owner && i.Repo == import.Repo && i.CommitSha == import.CommitSha)) is { } same)
         {
             return same;
         }
@@ -78,10 +80,26 @@ internal sealed class EfAtlasImportStore(IDbContextFactory<AppDbContext> context
     {
         var rows = await context.AtlasImports.AsNoTracking().Where(i => i.ProjectId == projectId)
             .OrderByDescending(i => i.CreatedUtc).ThenByDescending(i => i.Id)
-            .Select(i => new { i.Id, i.Owner, i.Repo, i.CommitSha, i.SourceRevision, i.Coverage, i.FileCount, i.ExcludedFiles, i.CreatedUtc })
+            .Select(i => new
+            {
+                i.Id,
+                i.Owner,
+                i.Repo,
+                i.CommitSha,
+                i.Origin,
+                i.ArtifactSha256,
+                i.SourceRevision,
+                i.Coverage,
+                i.FileCount,
+                i.ExcludedFiles,
+                i.CreatedUtc,
+            })
             .ToListAsync(cancellation);
-        return [.. rows.Select(r => AtlasImport.Create(r.Id, projectId, new GitHubCommit(r.Owner, r.Repo, r.CommitSha), r.SourceRevision,
-            r.Coverage, r.FileCount, r.ExcludedFiles, "", r.CreatedUtc))];
+        return [.. rows.Select(r => r.Origin == AtlasImportOrigin.PinnedArtifact
+            ? AtlasImport.CreatePinned(r.Id, projectId, r.Repo, r.ArtifactSha256 ?? "", r.SourceRevision, r.Coverage,
+                r.FileCount, r.ExcludedFiles, "", r.CreatedUtc)
+            : AtlasImport.Create(r.Id, projectId, new GitHubCommit(r.Owner, r.Repo, r.CommitSha), r.SourceRevision,
+                r.Coverage, r.FileCount, r.ExcludedFiles, "", r.CreatedUtc))];
     }
 }
 
@@ -96,6 +114,8 @@ internal sealed class AtlasImportConfiguration : IEntityTypeConfiguration<AtlasI
         entity.Property(i => i.Owner).HasMaxLength(100).HasColumnName("owner");
         entity.Property(i => i.Repo).HasMaxLength(100).HasColumnName("repo");
         entity.Property(i => i.CommitSha).HasMaxLength(40).HasColumnName("commit_sha");
+        entity.Property(i => i.Origin).HasConversion<int>().HasColumnName("origin");
+        entity.Property(i => i.ArtifactSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("artifact_sha256");
         entity.Property(i => i.SourceRevision).HasMaxLength(Sha256Hex.Length).HasColumnName("source_revision");
         entity.Property(i => i.Coverage).HasMaxLength(120).HasColumnName("coverage");
         entity.Property(i => i.FileCount).HasColumnName("file_count");
@@ -103,7 +123,12 @@ internal sealed class AtlasImportConfiguration : IEntityTypeConfiguration<AtlasI
         entity.Property(i => i.GraphJson).HasMaxLength(AtlasImport.MaxGraphBytes).HasColumnName("graph_json");
         entity.Property(i => i.CreatedUtc).HasColumnName("created_utc");
         entity.Ignore(i => i.RepositoryUrl);
+        entity.Ignore(i => i.Label);
+
+        // The origin is part of what makes a snapshot the same one: a commit is identified by owner,
+        // repository and hash, and a pinned artifact by its digest alone.
         entity.HasIndex(i => new { i.ProjectId, i.Owner, i.Repo, i.CommitSha }).IsUnique();
+        entity.HasIndex(i => new { i.ProjectId, i.ArtifactSha256 }).IsUnique();
         entity.HasIndex(i => new { i.ProjectId, i.CreatedUtc });
         entity.HasOne<Project>().WithMany().HasForeignKey(i => i.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }

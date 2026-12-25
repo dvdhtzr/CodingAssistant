@@ -30,9 +30,15 @@ internal static class Aei1
     /// <summary>
     /// Why a trial was not run. A case the harness cannot start faithfully is recorded as such and
     /// never as a trial that produced nothing: the difference is the whole point of the readback.
+    ///
+    /// The frozen artifact itself can now be opened, pinned to the digest the cohort froze, through
+    /// <c>AtlasImportService.ImportPinnedAsync</c>. What is still missing is the rest of the trial: a
+    /// change case has to go through the project-change flow and a review case through the review flow,
+    /// and neither is driven here yet. The engineering pipeline is not the answer for either, because
+    /// it starts from nothing.
     /// </summary>
-    public const string NoStartingArtifact =
-        "the case starts from a frozen artifact and nothing can place one without forging a source lease";
+    public const string NoChangeFlow =
+        "the case starts from a frozen artifact, which can be opened, but its change or review flow is not driven yet";
 
     private static string FindRoot()
     {
@@ -200,7 +206,7 @@ internal sealed class Aei1TrialDriver(TestHost host, Aei1Schedule schedule, stri
         var subject = schedule.Cohort.Case(slot.CaseId);
         if (subject.StartingArtifactSha256 is not null)
         {
-            return Aei1TrialOutcome.Skipped(slot, Aei1.NoStartingArtifact);
+            return Aei1TrialOutcome.Skipped(slot, Aei1.NoChangeFlow);
         }
 
         var client = host.CreateAuthenticatedClient();

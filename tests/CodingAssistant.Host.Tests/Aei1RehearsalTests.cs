@@ -48,10 +48,10 @@ public sealed class Aei1RehearsalTests
     {
         var schedule = Schedule();
 
-        // Five of the seven cases start from a reviewed application, and nothing in the product can
-        // place one: every source write is bound to an inference lease, by design, so there is no
-        // honest way to seed one. Those trials are recorded as not run, with the reason, rather than
-        // run against an empty project and reported as trials that produced nothing.
+        // Five of the seven cases start from a reviewed application. The artifact itself can now be
+        // opened, pinned to the digest the cohort froze; what is not driven yet is the change or review
+        // flow that would turn it into a trial. Those trials are recorded as not run, with the reason,
+        // rather than run against an empty project and reported as trials that produced nothing.
         Assert.Equal(["Q1", "Q2", "R1", "R2", "R3"],
             schedule.Blocked.Select(slot => slot.CaseId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
         Assert.Equal(["J1", "J2"],
@@ -61,9 +61,9 @@ public sealed class Aei1RehearsalTests
         Assert.Equal(42, schedule.Blocked.Count + schedule.Runnable.Count);
 
         var slot = schedule.Blocked[0];
-        var skipped = Aei1TrialOutcome.Skipped(slot, Aei1.NoStartingArtifact);
+        var skipped = Aei1TrialOutcome.Skipped(slot, Aei1.NoChangeFlow);
         Assert.Null(skipped.Run);
-        Assert.Equal(Aei1.NoStartingArtifact, skipped.NotRun);
+        Assert.Equal(Aei1.NoChangeFlow, skipped.NotRun);
     }
 
     [Fact]

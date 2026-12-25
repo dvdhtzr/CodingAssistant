@@ -58,9 +58,16 @@ public static class AtlasImportEndpoints
         return api;
     }
 
+    /// <summary>
+    /// A repository import, as this endpoint group reports one. A pinned local artifact is not a
+    /// repository and is refused here rather than described as one with an empty address; the service
+    /// keeps it out of these listings, and this is the second stop if it ever reaches them.
+    /// </summary>
     internal static AtlasImportedRepository View(AtlasImport i) =>
-        new(i.Id, i.ProjectId.Value, i.RepositoryUrl, i.CommitSha, i.SourceRevision, i.Coverage, i.FileCount, i.ExcludedFiles,
-            i.CreatedUtc.UtcDateTime.ToString("O"));
+        i.RepositoryUrl is { } repository
+            ? new(i.Id, i.ProjectId.Value, repository, i.CommitSha, i.SourceRevision, i.Coverage, i.FileCount,
+                i.ExcludedFiles, i.CreatedUtc.UtcDateTime.ToString("O"))
+            : throw new DomainException(ErrorCode.NotFound);
 
     /// <summary>The stored graph, checked against its import and revision (v1 <c>Get</c>).</summary>
     private static AtlasImportedRepositoryGraph WithGraph(AtlasImport import)

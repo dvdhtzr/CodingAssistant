@@ -117,6 +117,11 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
 
+                    b.Property<string>("ArtifactSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("artifact_sha256");
+
                     b.Property<string>("CommitSha")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -148,6 +153,10 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("graph_json");
 
+                    b.Property<int>("Origin")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("origin");
+
                     b.Property<string>("Owner")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -173,6 +182,9 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnName("source_revision");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "ArtifactSha256")
+                        .IsUnique();
 
                     b.HasIndex("ProjectId", "CreatedUtc");
 
