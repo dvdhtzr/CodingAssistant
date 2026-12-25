@@ -1,5 +1,6 @@
 import {
   createContext,
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -13,19 +14,17 @@ import { readTeam } from './TeamPanel';
 import { readAssignments, readRun } from './Engineering';
 import { roleAssignments, currentMessages, floorRoles, type FloorRole } from './floorModel';
 import { useFloor } from './FloorWorkspace';
+import { useConsoleStream } from './consoleStream';
 import { stageTitle, statusTitle } from './journeyPresentation';
 import type { JourneyState } from './journeyModel';
 import type { ActivityState } from './activity';
-import type { Activity, Destination } from './model';
+import type { Destination } from './model';
 import {
   diagnosticReport,
   roleDisplayName,
   stationReading,
   stationsReadable,
-  streamFilters,
-  streamMatches,
   type StationReading,
-  type StreamFilter,
 } from './diagnosticsModel';
 import type { ProductSchemas } from './generated/product.generated';
 
@@ -118,51 +117,170 @@ function selectionLabel(selection: Selection): string | null {
       selection.message.toAgent
     );
   if (selection.kind === 'task') return 'Task · ' + selection.snapshot.task.id;
+  // Identifiers and states only: a node's own words stay on the page and out of the
+  // copied diagnostic block.
+  if (selection.kind === 'flow')
+    return selection.page + ' · ' + selection.node.kind + ' · ' + selection.node.state;
   return 'Plan item · ' + selection.taskId;
 }
 
+/** The rows the inspector is showing for the selected object, for the copied block.
+ *
+ * This mirrors what FlowSelection and RoleSelection draw rather than reaching for
+ * anything of its own: the copied block says what is on screen and no more. Objects the
+ * inspector describes through the floor panel instead contribute no rows here, so the
+ * block never gains detail the reader cannot see beside it.
+ *
+ * The node's own title is carried because a kind and a state alone do not say which
+ * object a report is about. It is an identifier, path or recorded name the page already
+ * drew; prose from a model or a source file never reaches a node, which the canary
+ * tests in page-flows.test.ts hold to. */
+function selectionFacts(
+  selection: Selection,
+  readings: Map<FloorRole, { state: string; detail: string }>,
+  model: (role: FloorRole) => string,
+): { label: string; value: string }[] {
+  if (!selection) return [];
+  if (selection.kind === 'flow') {
+    const { node, page } = selection;
+    const rows = [
+      { label: 'Page', value: page },
+      { label: 'Object', value: node.title },
+      { label: 'Kind', value: node.kind },
+      { label: 'State', value: node.state },
+    ];
+    if (!node.facts?.length && node.detail) rows.push({ label: 'Recorded', value: node.detail });
+    if (!node.facts?.length && node.meta) rows.push({ label: 'Reference', value: node.meta });
+    for (const fact of node.facts ?? []) rows.push({ label: fact.label, value: fact.value });
+    return rows;
+  }
+  if (selection.kind === 'role') {
+    const reading = readings.get(selection.role);
+    const rows = [
+      { label: 'Role', value: roleDisplayName[selection.role] },
+      { label: 'Recorded as', value: selection.role },
+      { label: 'State', value: reading?.state ?? 'UNAVAILABLE' },
+    ];
+    if (reading?.detail) rows.push({ label: 'Reading', value: reading.detail });
+    rows.push({ label: 'Model', value: model(selection.role) });
+    rows.push({
+      label: 'Talks to',
+      value:
+        selection.role === 'ProductOwner' ? 'Every role; it is the hub' : 'The Product Owner only',
+    });
+    return rows;
+  }
+  return [];
+}
+
+/** What the inspector says about a node selected on a page's flow canvas.
+ *
+ * Every line here is already drawn on the canvas; selecting a node moves it into the
+ * inspector rather than fetching anything, so this cannot reach saved content that the
+ * page itself is not showing. */
+function FlowSelection({ selection }: { selection: Extract<Selection, { kind: 'flow' }> }) {
+  const { node, page } = selection;
+  return (
+    <dl className="dx-state" aria-label="Selected node">
+      <dt>PAGE</dt>
+      <dd>{page}</dd>
+      <dt>OBJECT</dt>
+      <dd>{node.title}</dd>
+      <dt>KIND</dt>
+      <dd>{node.kind}</dd>
+      <dt>STATE</dt>
+      <dd>{node.state}</dd>
+      {/* What the node itself drew, for an object whose page derived nothing fuller.
+          Where there are saved facts they say the same thing and more, so these two
+          summary lines give way to them rather than repeating them. */}
+      {!node.facts?.length && node.detail && (
+        <>
+          <dt>RECORDED</dt>
+          <dd>{node.detail}</dd>
+        </>
+      )}
+      {!node.facts?.length && node.meta && (
+        <>
+          <dt>REFERENCE</dt>
+          <dd>{node.meta}</dd>
+        </>
+      )}
+      {/* The saved detail the page derived for this object: identifiers, states, hashes,
+          counts and timestamps. A long value wraps rather than being cut off. */}
+      {(node.facts ?? []).map((fact) => (
+        <Fragment key={fact.label}>
+          <dt>{fact.label}</dt>
+          <dd className={/sha256|digest|\bid\b/i.test(fact.label) ? 'digest' : undefined}>
+            {fact.value}
+          </dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
+/** What the inspector says about a role, wherever one is selected.
+ *
+ * It reports the reading the inspector already has for that role, so every page can
+ * describe a selected role without reading anything of its own. */
+function RoleSelection({
+  role,
+  reading,
+  model,
+}: {
+  role: FloorRole;
+  reading: { state: string; detail: string } | undefined;
+  model: string;
+}) {
+  return (
+    <dl className="dx-state" aria-label="Selected role">
+      <dt>ROLE</dt>
+      <dd>{roleDisplayName[role]}</dd>
+      <dt>RECORDED AS</dt>
+      <dd>{role}</dd>
+      <dt>STATE</dt>
+      <dd>{reading?.state ?? 'UNAVAILABLE'}</dd>
+      {reading?.detail && (
+        <>
+          <dt>READING</dt>
+          <dd>{reading.detail}</dd>
+        </>
+      )}
+      <dt>MODEL</dt>
+      <dd>{model}</dd>
+      <dt>TALKS TO</dt>
+      <dd>{role === 'ProductOwner' ? 'Every role; it is the hub' : 'The Product Owner only'}</dd>
+    </dl>
+  );
+}
+
+/** The inspector at the right of the shell: what is selected, and the saved state behind
+ * it. The event stream itself lives in the session log at the foot of the shell; both read
+ * one shared display state, so they can never disagree about what is on screen. */
 export function DiagnosticConsole({
   activity,
   route,
   status,
+  detail,
 }: {
   activity: ActivityState;
   route: Destination;
   status: Status | null;
+  /** Fuller evidence for the selected object, where the route has it to give. It belongs
+   * with the selection, inside this one inspector, rather than in a second one. */
+  detail?: ReactNode;
 }) {
   const { projectId } = useProjectScope();
   const { selection, select } = useFloor();
   const { journey } = useConsoleFacts();
   const project = useProjectRecord();
   const { readings, model, run } = useRoleReadings(activity, journey);
+  const stream = useConsoleStream();
   const [collapsed, setCollapsed] = useState(false);
-  const [filter, setFilter] = useState<StreamFilter>('All');
-  const [paused, setPaused] = useState(false);
-  const [frozen, setFrozen] = useState<ActivityState | null>(null);
-  const [held, setHeld] = useState<ActivityState | null>(null);
-  const [follow, setFollow] = useState(true);
   const [copied, setCopied] = useState('');
-  const log = useRef<HTMLDivElement>(null);
 
-  // Pause holds the display at the events already shown; the Host keeps working and the
-  // readback keeps running, so resuming reveals everything that arrived meanwhile.
-  useEffect(() => {
-    if (paused) setHeld((old) => old ?? activity);
-    else setHeld(null);
-  }, [paused, activity]);
-  const displayed = frozen ?? (paused ? (held ?? activity) : activity);
-  const scoped = displayed.projectId === projectId;
-  const rows = scoped ? displayed.feed.events.filter((e) => streamMatches(e, filter)) : [];
-  const behind = paused && held ? Math.max(0, activity.feed.cursor - held.feed.cursor) : 0;
-
-  useEffect(() => {
-    if (follow && !frozen && !paused && !collapsed && log.current)
-      log.current.scrollTop = log.current.scrollHeight;
-  }, [displayed.feed.cursor, filter, follow, frozen, paused, collapsed]);
-  const onScroll = useCallback(() => {
-    const el = log.current;
-    if (el) setFollow(el.scrollHeight - el.clientHeight - el.scrollTop < 20);
-  }, []);
+  const displayed = stream?.displayed ?? activity;
+  const connection = stream?.connection ?? activity.status.toUpperCase();
 
   const copy = async () => {
     const report = diagnosticReport({
@@ -185,17 +303,18 @@ export function DiagnosticConsole({
       connection: displayed === activity ? activity.status : 'Held display · ' + activity.status,
       checkedUtc: displayed.checkedUtc,
       omitted: displayed.feed.omitted,
-      frozen: !!frozen,
-      paused,
-      filter,
+      frozen: !!stream?.frozen,
+      paused: !!stream?.paused,
+      filter: stream?.filter ?? 'All',
       selection: selectionLabel(selection),
+      selectionFacts: selectionFacts(selection, readings, model),
       roles: floorRoles.map((role) => ({
         role: roleDisplayName[role],
         state: readings.get(role)?.state ?? 'UNAVAILABLE',
         detail: readings.get(role)?.detail ?? '',
         model: model(role),
       })),
-      events: rows,
+      events: stream?.rows ?? [],
     });
     try {
       await navigator.clipboard.writeText(report);
@@ -204,18 +323,6 @@ export function DiagnosticConsole({
       setCopied('The browser refused clipboard access. Nothing was copied.');
     }
   };
-
-  const connection = frozen
-    ? 'FROZEN'
-    : paused
-      ? 'PAUSED'
-      : activity.status === 'Live'
-        ? 'LIVE'
-        : activity.status === 'Degraded'
-          ? 'DEGRADED'
-          : activity.status === 'Stale'
-            ? 'STALE'
-            : activity.status.toUpperCase();
 
   return (
     <section
@@ -231,7 +338,7 @@ export function DiagnosticConsole({
             aria-expanded={!collapsed}
             onClick={() => setCollapsed((v) => !v)}
           >
-            <span aria-hidden="true">{collapsed ? '▸' : '▾'}</span> Diagnostics
+            <span aria-hidden="true">{collapsed ? '▸' : '▾'}</span> Inspector
           </button>
         </h2>
         <span className="dx-link" role="status">
@@ -295,96 +402,20 @@ export function DiagnosticConsole({
             })}
           </ul>
         </section>
-        <section className="dx-block dx-stream-block" aria-label="Event stream">
-          <div className="dx-stream-head">
-            <h3>Events</h3>
-            <div className="dx-filters" aria-label="Event filters">
-              {/* The labels name the filter, so a short visible word cannot collide with a
-                  navigation destination of the same name. */}
-              {streamFilters.map((f) => (
-                <button
-                  key={f}
-                  aria-label={'Show ' + f.toLowerCase() + ' events'}
-                  aria-pressed={f === filter}
-                  onClick={() => setFilter(f)}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
-            <div className="dx-controls">
-              <button
-                aria-label={paused ? 'Resume the event stream' : 'Pause the event stream'}
-                aria-pressed={paused}
-                disabled={!!frozen}
-                onClick={() => setPaused((v) => !v)}
-              >
-                {paused ? 'Resume' : 'Pause'}
-              </button>
-              <button
-                aria-label={frozen ? 'Release the frozen snapshot' : 'Freeze a snapshot'}
-                aria-pressed={!!frozen}
-                onClick={() => setFrozen((old) => (old ? null : displayed))}
-              >
-                {frozen ? 'Unfreeze' : 'Freeze'}
-              </button>
-              <button
-                aria-label="Scroll to the newest event"
-                disabled={!!frozen || paused}
-                onClick={() => {
-                  setFollow(true);
-                  if (log.current) log.current.scrollTop = log.current.scrollHeight;
-                }}
-              >
-                Latest
-              </button>
-            </div>
-          </div>
-          {behind > 0 && (
-            <p className="dx-note" role="status">
-              {behind} newer event{behind === 1 ? '' : 's'} held. The Host kept working.
-            </p>
-          )}
-          {frozen && <p className="dx-note">Frozen snapshot. Readback and Host work continue.</p>}
-          <div
-            className="dx-log"
-            ref={log}
-            onScroll={onScroll}
-            role="region"
-            aria-label="Saved activity events"
-            tabIndex={0}
-          >
-            {displayed.feed.omitted > 0 && (
-              <p className="dx-note">
-                {displayed.feed.omitted} earlier event
-                {displayed.feed.omitted === 1 ? '' : 's'} retained in Host history.
-              </p>
-            )}
-            {!rows.length && (
-              <p className="dx-note">
-                {!projectId
-                  ? 'Select a project.'
-                  : displayed.checkedUtc
-                    ? 'No matching saved events.'
-                    : 'Waiting for saved activity.'}
-              </p>
-            )}
-            {rows.map((event) => (
-              <StreamRow
-                key={event.sequence}
-                event={event}
-                onSelect={select}
-                selected={selection}
-              />
-            ))}
-          </div>
-        </section>
         <section className="dx-block" aria-label="Console context">
           <h3>Selection</h3>
           <p className="dx-note">
             {selectionLabel(selection) ??
-              'Nothing selected. Selecting a role, task or event here or on the page sets this context.'}
+              'Nothing selected. Selecting a role, task or event here, on the page or in the session log sets this context.'}
           </p>
+          {selection?.kind === 'flow' && <FlowSelection selection={selection} />}
+          {selection?.kind === 'role' && (
+            <RoleSelection
+              role={selection.role}
+              reading={readings.get(selection.role)}
+              model={model(selection.role)}
+            />
+          )}
           <div className="dx-actions">
             <button className="dx-copy" onClick={() => void copy()}>
               COPY DIAGNOSTICS
@@ -398,31 +429,9 @@ export function DiagnosticConsole({
             text, tokens or protected capture contents.
           </p>
         </section>
+        {/* Fuller evidence for the selection, below the controls so they stay in reach. */}
+        {detail}
       </div>
     </section>
-  );
-}
-
-function StreamRow({
-  event,
-  onSelect,
-  selected,
-}: {
-  event: Activity;
-  onSelect: ReturnType<typeof useFloor>['select'];
-  selected: ReturnType<typeof useFloor>['selection'];
-}) {
-  return (
-    <button
-      className="dx-event"
-      data-category={event.category}
-      aria-pressed={selected?.kind === 'event' && selected.event.sequence === event.sequence}
-      onClick={() => onSelect({ kind: 'event', event })}
-    >
-      <time dateTime={event.createdUtc}>{new Date(event.createdUtc).toLocaleTimeString()}</time>
-      <b>{event.actor}</b>
-      <span>{event.label}</span>
-      <small>#{event.sequence}</small>
-    </button>
   );
 }

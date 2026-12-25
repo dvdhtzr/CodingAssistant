@@ -144,6 +144,10 @@ export type DiagnosticInput = {
   paused: boolean;
   filter: StreamFilter;
   selection: string | null;
+  /** The rows the inspector draws for the selected object, as it drew them. Each one is
+      an identifier, state, count, hash or timestamp the page already derived; the
+      inspector reads nothing of its own, so this cannot carry more than the page shows. */
+  selectionFacts: readonly { label: string; value: string }[];
   roles: readonly { role: string; state: string; detail: string; model: string }[];
   events: readonly Activity[];
 };
@@ -177,6 +181,9 @@ export function diagnosticReport(input: DiagnosticInput): string {
     line('Active role', input.activeRole),
     line('Selection', input.selection),
     '',
+    ...(input.selectionFacts.length
+      ? ['--- SELECTED OBJECT ---', ...input.selectionFacts.map((f) => line(f.label, f.value)), '']
+      : []),
     '--- HOST ---',
     line('Local-only', input.hostLocalOnly),
     line('Execution enabled', input.hostExecutionEnabled),

@@ -148,12 +148,20 @@ export function ProjectCapabilities({
   mutationBlocked,
   onBusy,
   onChanged,
-}: { project: string } & WorkspaceBoundary) {
+  onGrants,
+}: {
+  project: string;
+  /** Told the saved grants as they are read, so a surrounding shell can draw them. The
+   * standalone page passes no handler. */
+  onGrants?: (grants: readonly Grant[], readable: boolean) => void;
+} & WorkspaceBoundary) {
   const getJson = transport?.read ?? standaloneRead;
   const post = transport?.write ?? standaloneWrite;
   const release = useRef<((uncertain: boolean) => void) | null>(null);
   const outcome = useRef<((signal: AbortSignal) => Promise<unknown>) | null>(null);
   const [grants, setGrants] = useState<Grant[]>([]);
+  const report = useRef(onGrants);
+  report.current = onGrants;
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [confirmation, setConfirmation] = useState('');
   const [result, setResult] = useState<Result | null>(null);
@@ -182,10 +190,12 @@ export function ProjectCapabilities({
       .then((items) => {
         if (!c.signal.aborted) {
           setGrants(items);
+          report.current?.(items, true);
           setLoaded(true);
         }
       })
       .catch(() => {
+        report.current?.([], false);
         if (!c.signal.aborted)
           setMessage(
             'MCP fixture readback unavailable. Check local feature availability and refresh.',

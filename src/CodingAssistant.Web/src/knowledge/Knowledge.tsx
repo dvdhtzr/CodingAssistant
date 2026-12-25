@@ -136,7 +136,16 @@ export function ProjectKnowledge({
   onChanged,
   onMcp,
   initialRole,
-}: { project: string; onMcp?: () => void; initialRole?: RoleOperation } & WorkspaceBoundary) {
+  onRetrieval,
+}: {
+  project: string;
+  onMcp?: () => void;
+  initialRole?: RoleOperation;
+  /** Told what the last search selected, so a surrounding shell can draw it. The page
+   * keeps the passages themselves; only what the host recorded about the search goes
+   * out. The standalone page passes no handler. */
+  onRetrieval?: (result: SearchResult | null, readable: boolean) => void;
+} & WorkspaceBoundary) {
   const getJson = transport?.read ?? standaloneRead;
   const post = transport?.write ?? standaloneWrite;
   const release = useRef<((uncertain: boolean) => void) | null>(null);
@@ -595,6 +604,7 @@ export function ProjectKnowledge({
         const result = await post<SearchResult>(project, exact.operation, body, c.signal);
         if (!c.signal.aborted) {
           setSearch(result);
+          onRetrieval?.(result, true);
           setMessage('Search completed using selected current indexes.');
         }
       } else if (exact.operation === 'architecture/recommend') {
@@ -627,6 +637,8 @@ export function ProjectKnowledge({
       if (!c.signal.aborted && outcome.current) await outcome.current(c.signal);
     } catch {
       unconfirmed = true;
+      // A search that failed is not a search that found nothing.
+      if (exact.operation === 'search') onRetrieval?.(null, false);
       if (!c.signal.aborted) {
         setMessage(
           'Operation refused, interrupted or response unavailable. Refresh durable state before another request.',

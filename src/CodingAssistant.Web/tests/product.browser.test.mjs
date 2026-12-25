@@ -341,14 +341,16 @@ test(
       assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('view'), 'journey');
       await page.getByRole('button', { name: 'History', exact: true }).click();
       const history = page.getByRole('main', { name: 'Project workroom' });
-      await history.getByText('Saved activity Fixture B', { exact: true }).waitFor();
+      // The saved ledger list, not the event topology above it, which draws the same labels.
+      const entry = (label) => history.getByRole('button', { name: label, exact: true });
+      await entry('Saved activity Fixture B').waitFor();
       const inspector = page.getByRole('complementary', { name: 'Contextual inspector' });
-      await history.getByText('Saved activity Fixture B', { exact: true }).click();
+      await entry('Saved activity Fixture B').click();
       await inspector.getByRole('heading', { name: 'Saved activity Fixture B' }).waitFor();
       await chooseProject('Fixture A');
       await page.getByRole('heading', { name: 'Fixture A', exact: true }).waitFor();
       await page.getByRole('button', { name: 'History', exact: true }).click();
-      await history.getByText('Saved activity Fixture A', { exact: true }).waitFor();
+      await entry('Saved activity Fixture A').waitFor();
       assert.equal(
         await inspector.getByRole('heading', { name: 'Saved activity Fixture B' }).count(),
         0,
@@ -360,7 +362,9 @@ test(
         .getByRole('button', { name: /ProductOwner SpecificationHandoff.*SolutionArchitect/ })
         .click();
       await inspector.getByRole('heading', { name: 'Recorded specification handoff' }).waitFor();
-      assert.equal(await inspector.getByText('SolutionArchitect', { exact: true }).count(), 1);
+      // Scoped to the selected object's own evidence inside the one inspector.
+      const evidence = inspector.getByRole('region', { name: 'Selected evidence' });
+      assert.equal(await evidence.getByText('SolutionArchitect', { exact: true }).count(), 1);
       assert.equal(writes.length, 0);
       await chooseProject('Fixture B');
       await page.getByRole('heading', { name: 'Fixture B', exact: true }).waitFor();
@@ -1377,8 +1381,12 @@ test(
       await work.getByRole('button', { name: /^Implementation work/ }).click();
       assert.equal(await work.getByRole('button', { name: 'Implement tool Running' }).count(), 0);
       await work.getByRole('button', { name: /^Implementation work/ }).click();
+      // Hiding the floor's side panel hides the floor's own panels. The inspector is the
+      // shell's, not the floor's, so it stays put and keeps its own control.
       await page.getByRole('button', { name: 'Hide side panel' }).click();
-      assert.equal(await inspector.count(), 0);
+      assert.equal(await work.count(), 0);
+      assert.equal(await collaboration.count(), 0);
+      assert.equal(await inspector.count(), 1);
       await floor.locator('.ef-station').first().click();
       await inspector.getByRole('heading', { name: 'Product Owner', exact: true }).waitFor();
       await work.getByRole('button', { name: 'Implement tool Running' }).click();
@@ -1670,10 +1678,14 @@ test(
       assert.equal(await resources.getAttribute('aria-expanded'), 'false');
       await resources.click();
       assert.equal(await resources.getAttribute('aria-expanded'), 'true');
-      assert.equal(
-        await page.getByRole('link', { name: /Workflow Explorer/ }).getAttribute('href'),
-        '/observatory?project=' + A + '&view=workflow',
+      // The Observatory is a destination in this shell now, not a second bundle in a new
+      // tab. Opening it keeps the navigation rail and the diagnostic console in place.
+      await page.getByRole('button', { name: 'Inference Observatory', exact: true }).click();
+      await page.waitForFunction(
+        () => location.hash.endsWith('view=observatory') && !!document.querySelector('.obs-pane'),
       );
+      await page.getByRole('navigation', { name: 'Project workspace' }).waitFor();
+      await page.getByRole('region', { name: 'Diagnostic console' }).waitFor();
       assert.deepEqual(writes, []);
     });
   },

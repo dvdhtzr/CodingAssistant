@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('../../CodingAssistant.Host/wwwroot/product/', import.meta.url));
+const wwwroot = fileURLToPath(new URL('../../CodingAssistant.Host/wwwroot/', import.meta.url));
+const root = join(wwwroot, 'product/');
 export const A = 'a'.repeat(32);
 const time = '2026-12-12T00:00:00Z';
 const specHash = '1'.repeat(64),
@@ -879,15 +880,29 @@ export async function serve() {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://127.0.0.1').pathname;
     const asset = /^\/product\/assets\/([A-Za-z0-9_-]+\.(?:js|css))$/.exec(path);
+    // The standalone Observatory is the other built bundle, served from its own folder
+    // exactly as the Host serves it. It is the page that keeps its own page-level CSS,
+    // so a test has to be able to open it, not only the pane embedded in the shell.
+    const obs = /^\/observatory\/(?:index\.html)?$/.test(path)
+      ? join(wwwroot, 'observatory', 'index.html')
+      : /^\/observatory\/assets\/([A-Za-z0-9_-]+\.(?:js|css))$/.exec(path);
     const name = path === '/' ? 'product.html' : asset ? join('assets', asset[1]) : null;
-    if (!name) return void res.writeHead(404).end();
+    const file =
+      typeof obs === 'string'
+        ? obs
+        : obs
+          ? join(wwwroot, 'observatory', 'assets', obs[1])
+          : name
+            ? join(root, name)
+            : null;
+    if (!file) return void res.writeHead(404).end();
     try {
-      const body = await readFile(join(root, name));
+      const body = await readFile(file);
       res
         .writeHead(200, {
-          'Content-Type': name.endsWith('.js')
+          'Content-Type': file.endsWith('.js')
             ? 'text/javascript'
-            : name.endsWith('.css')
+            : file.endsWith('.css')
               ? 'text/css'
               : 'text/html',
           'Cache-Control': 'no-store',

@@ -3034,3 +3034,395 @@ summary:focus-visible,
 .ef-workspace details.project-details {
   border-radius: 3px;
 }
+
+/* --- Session log region -------------------------------------------------
+   The fourth region of the shell: full width across the foot, stable on every
+   route. The grid keeps the three columns above it and gives the log its own
+   row, so a route change never moves the rail, the inspector or the log. */
+.dx-workspace[data-log='on'] {
+  /* 1fr, not minmax(0, 1fr): the centre row must grow with its content, or a tall
+     page is painted behind the session log instead of pushing it down. */
+  grid-template-rows: 1fr auto;
+}
+.dx-session-region {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.dx-session {
+  font-size: 12px;
+}
+.dx-session-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 5px 10px;
+  background:
+    linear-gradient(var(--dx-scan) 50%, transparent 50%) 0 0 / 100% 3px,
+    var(--surface);
+  border-bottom: 1px solid var(--dx-rule);
+}
+.dx-session-head h2 {
+  margin: 0;
+  font-size: 12px;
+}
+.dx-session-head .dx-filters {
+  margin-left: auto;
+}
+.dx-session-head .dx-controls {
+  width: auto;
+  margin-top: 0;
+}
+.dx-session-body {
+  padding: 0 10px 8px;
+}
+.dx-session .dx-log {
+  height: clamp(120px, 22vh, 300px);
+}
+/* A collapsed log keeps its head, its connection state and its controls visible:
+   no state text may disappear when the owner folds the region away. */
+.dx-session[data-collapsed='true'] .dx-session-body {
+  display: none;
+}
+@media (max-width: 1050px) {
+  .dx-workspace[data-log='on'] {
+    grid-template-rows: 1fr auto auto;
+  }
+  .dx-session-region {
+    grid-row: auto;
+  }
+}
+@media (max-width: 700px) {
+  .dx-session .dx-log {
+    height: clamp(110px, 30vh, 240px);
+  }
+}
+
+/* --- Overview topology --------------------------------------------------
+   A diagram, not a card deck: the hub holds the centre and every spoke hangs
+   off it. The edge layer is decorative, because the node text and the link
+   summary below state the same facts in words. */
+.dx-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.dx-topology {
+  position: relative;
+  /* The edge layer stretches with the box (preserveAspectRatio="none") and the nodes
+     are placed in per cent, so the canvas is free to pick a readable height. */
+  height: clamp(320px, 38vh, 470px);
+  width: 100%;
+  margin: 10px 0;
+  border: 1px solid var(--dx-rule);
+  background:
+    linear-gradient(var(--dx-scan) 1px, transparent 1px) 0 0 / 100% 26px,
+    var(--dx-well);
+}
+.dx-edges {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.dx-edge {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+}
+.dx-edge-back {
+  stroke-dasharray: 5 4;
+}
+.dx-arrow-out,
+.dx-arrow-back {
+  fill: var(--line);
+}
+/* An edge is lit only where saved state records real coordination. */
+.dx-edges g[data-live='true'] .dx-edge-out {
+  stroke: var(--dx-cyan);
+  stroke-width: 2;
+}
+.dx-edges g[data-live='true'] .dx-edge-back {
+  stroke: var(--muted);
+}
+.dx-edges g[data-state='BLOCKED'] .dx-edge-out {
+  stroke: var(--dx-red);
+}
+.dx-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 28%;
+  min-width: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 7px 9px;
+  border: 1px solid var(--dx-rule);
+  border-radius: 2px;
+  background: var(--surface);
+  font-family: var(--dx-mono);
+  font-size: 11px;
+  overflow: hidden;
+}
+.dx-node-hub {
+  width: 30%;
+  border-width: 2px;
+  border-color: var(--muted);
+}
+.dx-node[aria-pressed='true'] {
+  border-color: var(--dx-cyan);
+  box-shadow: 0 0 0 1px var(--dx-cyan);
+}
+.dx-node[data-engaged='true'] {
+  border-color: var(--dx-cyan);
+}
+.dx-node[data-state='BLOCKED'] {
+  border-color: var(--dx-red);
+}
+.dx-node[data-state='COMPLETE'] {
+  border-color: var(--dx-green);
+}
+.dx-node-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+.dx-node-role {
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dx-node-kind,
+.dx-node-model {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.dx-node-state {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+.dx-node-glyph {
+  font-size: 11px;
+}
+.dx-node[data-state='ACTIVE'] .dx-node-state,
+.dx-node[data-state='REVIEWING'] .dx-node-state {
+  color: var(--dx-cyan);
+}
+.dx-node[data-state='WAITING'] .dx-node-state {
+  color: var(--dx-amber);
+}
+.dx-node[data-state='BLOCKED'] .dx-node-state {
+  color: var(--dx-red);
+}
+.dx-node[data-state='COMPLETE'] .dx-node-state {
+  color: var(--dx-green);
+}
+.dx-node-detail,
+.dx-node-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dx-link-list {
+  margin: 6px 0;
+  padding-left: 18px;
+  font-family: var(--dx-mono);
+  font-size: 11px;
+}
+.dx-link-list li {
+  margin: 2px 0;
+}
+/* Below this width a diagram cannot stay readable, so the same nodes become a
+   list. Nothing is hidden: the edge summary already says every link in words. */
+@media (max-width: 900px) {
+  .dx-topology {
+    height: auto;
+    position: static;
+    display: grid;
+    gap: 6px;
+    padding: 8px;
+  }
+  .dx-edges {
+    display: none;
+  }
+  .dx-node,
+  .dx-node-hub {
+    position: static;
+    transform: none;
+    width: 100%;
+  }
+}
+
+/* --- Page flow canvas ---------------------------------------------------
+   The console canvas the page centres share. Node positions are set inline
+   because they are computed from the saved state; every colour is here. */
+.dx-flow {
+  position: relative;
+  width: 100%;
+  margin: 8px 0 12px;
+  padding-top: 20px;
+  border: 1px solid var(--dx-rule);
+  background:
+    linear-gradient(var(--dx-scan) 1px, transparent 1px) 0 0 / 100% 26px,
+    var(--dx-well);
+}
+.dx-flow-empty {
+  margin: 8px 0 12px;
+  padding: 14px;
+  border: 1px dashed var(--dx-rule);
+  background: var(--dx-well);
+}
+.dx-flow-edges {
+  position: absolute;
+  inset: 20px 0 0;
+  width: 100%;
+  height: calc(100% - 20px);
+}
+.dx-flow-edge {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+.dx-flow-edge-back {
+  stroke-dasharray: 4 4;
+}
+.dx-flow-head {
+  fill: var(--line);
+}
+.dx-flow-edge[data-live='true'] {
+  stroke: var(--dx-cyan);
+  stroke-width: 2;
+}
+.dx-flow-column-title {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  margin: 0;
+  font-family: var(--dx-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.dx-flow-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 6px 8px;
+  border: 1px solid var(--dx-rule);
+  border-radius: 2px;
+  background: var(--surface);
+  font-family: var(--dx-mono);
+  font-size: 10.5px;
+  overflow: hidden;
+}
+.dx-flow-node[aria-pressed='true'] {
+  border-color: var(--dx-cyan);
+  box-shadow: 0 0 0 1px var(--dx-cyan);
+}
+.dx-flow-node[data-state='ACTIVE'] {
+  border-color: var(--dx-cyan);
+}
+.dx-flow-node[data-state='BLOCKED'] {
+  border-color: var(--dx-red);
+}
+.dx-flow-node[data-state='COMPLETE'] {
+  border-color: var(--dx-green);
+}
+.dx-flow-node-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+.dx-flow-node-title {
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dx-flow-node-kind,
+.dx-flow-node-meta {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.dx-flow-node-state {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+}
+.dx-flow-node[data-state='ACTIVE'] .dx-flow-node-state {
+  color: var(--dx-cyan);
+}
+.dx-flow-node[data-state='WAITING'] .dx-flow-node-state {
+  color: var(--dx-amber);
+}
+.dx-flow-node[data-state='BLOCKED'] .dx-flow-node-state {
+  color: var(--dx-red);
+}
+.dx-flow-node[data-state='COMPLETE'] .dx-flow-node-state {
+  color: var(--dx-green);
+}
+.dx-flow-node-detail,
+.dx-flow-node-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dx-flow-foot {
+  position: absolute;
+  left: 8px;
+  bottom: 4px;
+  margin: 0;
+  font-size: 10px;
+}
+.dx-flow-summary {
+  margin: 0 0 12px;
+}
+.dx-flow-summary .dx-link-list b {
+  color: var(--text);
+}
+/* A computed diagram cannot stay readable here, so the words take over. The summary
+   carries every node and every edge, so nothing is lost by hiding the canvas. */
+@media (max-width: 900px) {
+  .dx-flow {
+    display: none;
+  }
+}
+@media (min-width: 901px) {
+  .dx-flow-summary {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

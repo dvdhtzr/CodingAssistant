@@ -203,6 +203,7 @@ const input = (over: Partial<DiagnosticInput> = {}): DiagnosticInput => ({
   paused: false,
   filter: 'All',
   selection: 'Event · #7',
+  selectionFacts: [],
   roles: [
     {
       role: 'Software Engineer',
@@ -281,4 +282,40 @@ test('no raw prompt, response or payload can reach the report, because none is r
     'SECRET-SOURCE',
   ])
     assert.ok(!report.includes(secret), 'leaked: ' + secret);
+});
+
+test('the selected object contributes the rows the inspector is showing, and only those', () => {
+  const facts = [
+    { label: 'Page', value: 'Quality & Delivery' },
+    { label: 'Object', value: 'src/Splitter/Bill.cs' },
+    { label: 'Kind', value: 'review' },
+    { label: 'State', value: 'ACTIVE' },
+    { label: 'Review id', value: 'f'.repeat(32) },
+    { label: 'Source sha256', value: '9'.repeat(64) },
+  ];
+  const report = diagnosticReport(input({ selectionFacts: facts }));
+  assert.ok(report.includes('--- SELECTED OBJECT ---'));
+  for (const fact of facts)
+    assert.ok(report.includes(fact.label + ': ' + fact.value), 'missing: ' + fact.label);
+  // The section is the object's own, so it stays out of the roles and events below it.
+  const section = report.split('--- SELECTED OBJECT ---')[1].split('--- HOST ---')[0];
+  assert.equal(section.trim().split('\n').length, facts.length);
+  // With nothing selected there is no empty heading to read past.
+  assert.ok(!diagnosticReport(input()).includes('SELECTED OBJECT'));
+});
+
+test('a selected object cannot carry prose into the report, only what the page derived', () => {
+  // The canary is what a model or a source file would contribute. page-flows.test.ts holds
+  // the same line at the canvas; this holds it at the clipboard, where the text leaves the
+  // application.
+  const report = diagnosticReport(
+    input({
+      selectionFacts: [
+        { label: 'Object', value: 'src/Splitter/Bill.cs' },
+        { label: 'Task state', value: 'Completed' },
+      ],
+    }),
+  );
+  assert.doesNotMatch(report, /CANARY-MODEL-PROSE/);
+  assert.ok(report.includes('Object: src/Splitter/Bill.cs'));
 });

@@ -1,3 +1,4 @@
+import type { FlowNode } from './flowModel.ts';
 import {
   createContext,
   useContext,
@@ -49,7 +50,10 @@ type Selection =
   | { kind: 'event'; event: Activity }
   | { kind: 'handoff'; message: Message; proposal: boolean }
   | { kind: 'task'; snapshot: TaskInspection }
-  | { kind: 'plan'; plan: Plan; taskId: string };
+  | { kind: 'plan'; plan: Plan; taskId: string }
+  // A node on a page's flow canvas. It carries only what the canvas already draws, so
+  // selecting one can never bring anything new into the inspector.
+  | { kind: 'flow'; node: FlowNode; page: string };
 type FloorContextValue = {
   selection: Selection | null;
   selectionVersion: number;
@@ -384,8 +388,9 @@ function CollaborationPanel({
     </AccordionPanel>
   );
 }
-/** The column to the right of the floor: work, collaboration and the inspector, each collapsible.
- * History uses the same column with the inspector alone. */
+/** The floor's own panels, above the shell's inspector: the implementation work and the
+ * coordinator-mediated collaboration, each collapsible. The selected object is described
+ * by the shell's one inspector, not here, so the floor raises no second inspector. */
 export function FloorSide({
   activity,
   observatoryEnabled = false,
@@ -416,10 +421,7 @@ export function FloorSide({
         </svg>
       </button>
       {!collapsed && (
-        <>
-          {panels && <FloorPanels activity={activity} observatoryEnabled={observatoryEnabled} />}
-          <FloorInspector activity={activity} observatoryEnabled={observatoryEnabled} />
-        </>
+        <>{panels && <FloorPanels activity={activity} observatoryEnabled={observatoryEnabled} />}</>
       )}
     </div>
   );
@@ -443,7 +445,7 @@ function FloorPanels({
     </>
   );
 }
-function FloorInspector({
+export function FloorDetail({
   activity,
   observatoryEnabled,
 }: {
@@ -474,8 +476,8 @@ function FloorInspector({
     selection?.kind === 'role' ? team.value?.find((r) => r.role === selection.role) : null;
   const inspectTask = (snapshot: TaskInspection) => select({ kind: 'task', snapshot });
   return (
-    <aside className="ef-inspector" aria-label="Contextual inspector" data-open={!collapsed}>
-      <AccordionPanel panel="inspector" title="Inspector">
+    <section className="ef-inspector" data-open={!collapsed}>
+      <AccordionPanel panel="inspector" title="Selected evidence">
         {selection && (
           <button className="ef-clear" onClick={clear}>
             Clear selection
@@ -688,7 +690,7 @@ function FloorInspector({
         )}
         <ProjectDeliveryInspection selected={selection !== null} />
       </AccordionPanel>
-    </aside>
+    </section>
   );
 }
 export function EngineeringTerminal({ activity }: { activity: ActivityState }) {

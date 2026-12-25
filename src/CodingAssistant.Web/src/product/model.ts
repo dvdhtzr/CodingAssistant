@@ -163,7 +163,9 @@ export type Destination =
   | 'quality'
   | 'activity'
   | 'knowledge'
-  | 'mcp';
+  | 'mcp'
+  | 'observatory'
+  | 'coordination';
 export const primaryDestinations = [
   { id: 'home', label: 'Overview', name: 'Overview', glyph: '⌂' },
   { id: 'conversation', label: 'Product Owner', name: 'Product Owner', glyph: '◫' },
@@ -176,6 +178,12 @@ export const resourceDestinations = [
   { id: 'floor', name: 'Engineering Floor' },
   { id: 'knowledge', name: 'Knowledge' },
   { id: 'mcp', name: 'Capabilities (MCP)' },
+] as const satisfies readonly { id: Destination; name: string }[];
+/** Observatory destinations, now rendered in the shell instead of a second bundle.
+ * The Host still serves the standalone /observatory route unchanged. */
+export const observeDestinations = [
+  { id: 'observatory', name: 'Inference Observatory' },
+  { id: 'coordination', name: 'Repair coordination' },
 ] as const satisfies readonly { id: Destination; name: string }[];
 const destinations = new Set<Destination>([
   'journey',
@@ -191,6 +199,8 @@ const destinations = new Set<Destination>([
   'activity',
   'knowledge',
   'mcp',
+  'observatory',
+  'coordination',
 ]);
 export type Navigation = { projectId: string; destination: Destination };
 export function readNavigation(hash: string): Navigation {
