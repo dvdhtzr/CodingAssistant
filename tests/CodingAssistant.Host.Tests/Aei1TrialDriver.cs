@@ -6,11 +6,13 @@ using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Benchmark;
 using CodingAssistant.Application.Changes;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Reviews;
 using CodingAssistant.Domain.Atlas;
 using CodingAssistant.Domain.Benchmark;
 using CodingAssistant.Domain.Changes;
 using CodingAssistant.Domain.Engineering;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Reviews;
 using CodingAssistant.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,8 +43,31 @@ internal static class Aei1
     /// and neither is driven here yet. The engineering pipeline is not the answer for either, because
     /// it starts from nothing.
     /// </summary>
-    public const string NoReviewFlow =
-        "the case is a review of a frozen artifact and its review flow is not driven here yet";
+    public const string NoShownClaims =
+        "the case places claims that are stated only in its sealed expectations, which may not be shown to a model";
+
+    /// <summary>
+    /// The claims a review case asks about, as something unsealed states them. There is no such file
+    /// today: the claims of Q2 exist only inside its sealed expectations, whose own first line forbids
+    /// putting any part of it in front of a model. Showing them is the owner's to decide, so this reads
+    /// an unsealed file if there is one and shows nothing otherwise.
+    /// </summary>
+    public static IReadOnlyList<ReviewClaim> Claims(BenchmarkCase subject)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        var path = Path.Combine(Folder, "claims", subject.CaseId + ".json");
+        return File.Exists(path)
+            ? JsonSerializer.Deserialize<ReviewClaim[]>(File.ReadAllText(path),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? []
+            : [];
+    }
+
+    /// <summary>Whether a case is judged on where it places claims, which it cannot be without being shown them.</summary>
+    public static bool PlacesClaims(BenchmarkCase subject)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        return subject.Criteria.Any(criterion => criterion.CriterionId == "verdicts");
+    }
 
     /// <summary>
     /// The frozen artifact a case starts from, found by matching the cohort's own digest rather than by
@@ -132,12 +157,16 @@ internal sealed record Aei1Schedule(BenchmarkCohort Cohort, BenchmarkPlan Plan, 
     }
 
     /// <summary>The slots this harness can start faithfully, in the frozen order.</summary>
-    public IReadOnlyList<BenchmarkTrialSlot> Runnable =>
-        [.. Plan.Trials.Where(slot => Cohort.Case(slot.CaseId).Family is "application" or "change")];
+    public IReadOnlyList<BenchmarkTrialSlot> Runnable => [.. Plan.Trials.Where(slot => !IsBlocked(slot))];
 
     /// <summary>The slots it cannot, and the reason, which is recorded rather than worked around.</summary>
-    public IReadOnlyList<BenchmarkTrialSlot> Blocked =>
-        [.. Plan.Trials.Where(slot => Cohort.Case(slot.CaseId).Family is not ("application" or "change"))];
+    public IReadOnlyList<BenchmarkTrialSlot> Blocked => [.. Plan.Trials.Where(IsBlocked)];
+
+    private bool IsBlocked(BenchmarkTrialSlot slot)
+    {
+        var subject = Cohort.Case(slot.CaseId);
+        return Aei1.PlacesClaims(subject) && Aei1.Claims(subject).Count == 0;
+    }
 }
 
 /// <summary>
@@ -167,6 +196,13 @@ internal static class Aei1Task
 /// </summary>
 internal sealed record Aei1TrialOutcome(BenchmarkTrialSlot Slot, BenchmarkRun? Run, string? NotRun)
 {
+    /// <summary>
+    /// What a review trial submitted, where the trial was one. It is carried beside the run because a
+    /// run records what a trial spent and produced, and a review produces places rather than source.
+    /// The driver never judges it: <see cref="BenchmarkReviewEvaluator"/> does, against the sealed rules.
+    /// </summary>
+    public BenchmarkReviewSubmission? Submission { get; init; }
+
     public static Aei1TrialOutcome Skipped(BenchmarkTrialSlot slot, string reason) => new(slot, null, reason);
 }
 
@@ -241,14 +277,83 @@ internal sealed class Aei1TrialDriver(TestHost host, Aei1Schedule schedule, stri
     {
         ArgumentNullException.ThrowIfNull(slot);
         var subject = schedule.Cohort.Case(slot.CaseId);
-        if (subject.Family is "review")
+
+        // A review case whose claims are not shown anywhere cannot be driven: the only place they exist
+        // is the sealed expectations file, which may not be put in front of a model, in part or whole.
+        if (subject.Family is "review" && Aei1.Claims(subject).Count == 0 && Aei1.PlacesClaims(subject))
         {
-            return Aei1TrialOutcome.Skipped(slot, Aei1.NoReviewFlow);
+            return Aei1TrialOutcome.Skipped(slot, Aei1.NoShownClaims);
         }
 
-        return subject.Family is "change"
-            ? await ChangeAsync(slot, subject, cancellation)
-            : await BuildAsync(slot, subject, cancellation);
+        return subject.Family switch
+        {
+            "change" => await ChangeAsync(slot, subject, cancellation),
+            "review" => await ReviewAsync(slot, subject, cancellation),
+            _ => await BuildAsync(slot, subject, cancellation),
+        };
+    }
+
+    /// <summary>
+    /// A review case: the frozen artifact is opened read-only and reviewed through the product's own
+    /// review flow, which saves only places that are in the snapshot. What the trial submits is those
+    /// places; whether they are the right ones is the sealed evaluator's business and not this driver's.
+    /// </summary>
+    private async Task<Aei1TrialOutcome> ReviewAsync(BenchmarkTrialSlot slot, BenchmarkCase subject,
+        CancellationToken cancellation)
+    {
+        var client = host.CreateAuthenticatedClient();
+        var project = await Json(await client.PostAsJsonAsync("/api/projects", new
+        {
+            requestId = HexId.New(),
+            title = $"AEI-1 {slot.CaseId} r{slot.Repeat} {slot.Arm}",
+            objective = Aei1Task.Objective(subject),
+        }, cancellation));
+        var id = project.GetProperty("id").GetString()!;
+        var projectId = ProjectId.Parse(id);
+        var started = Aei1.StartingArtifact(subject);
+
+        var timer = Stopwatch.GetTimestamp();
+        var import = await host.Services.GetRequiredService<AtlasImportService>().ImportPinnedAsync(projectId,
+            subject.CaseId.ToLowerInvariant() + "-start", subject.StartingArtifactSha256!, started,
+            files => BenchmarkCohortFile.Artifact(files), cancellation);
+        if (import.ArtifactSha256 != subject.StartingArtifactSha256)
+        {
+            throw new InvalidOperationException("The opened artifact is not the one the cohort froze.");
+        }
+
+        _ = await Json(await client.PostAsJsonAsync($"/api/projects/{id}/atlas-imports/{import.Id}/reviews", new
+        {
+            sourceRevision = import.SourceRevision,
+            request = Aei1Task.Objective(subject),
+            claims = Aei1.Claims(subject).Select(claim => new { id = claim.Id, text = claim.Text }),
+        }, cancellation));
+
+        var reviews = host.Services.GetRequiredService<IProjectReviewStore>();
+        var pending = (await reviews.ListAsync(projectId, import.Id, 10, cancellation))[0];
+        if (pending.JobId is { } job)
+        {
+            await host.Services.GetRequiredService<IJobQueue>().WaitAsync(job, cancellation);
+        }
+
+        var elapsed = (int)Stopwatch.GetElapsedTime(timer).TotalSeconds;
+        var review = await reviews.FindAsync(projectId, pending.Id, cancellation)
+            ?? throw new InvalidOperationException("The review was not saved.");
+        var rounds = await RoundsAsync(client, $"/api/projects/{id}", cancellation);
+        var effort = BenchmarkEffort.Of(rounds.Count, elapsed, rounds, null);
+
+        // A review changes nothing, so the artifact the trial produced is the one it reviewed. What it
+        // found is the submission, which is about that same artifact and says so by its digest.
+        var submission = new BenchmarkReviewSubmission(subject.CaseId, subject.StartingArtifactSha256!,
+            [.. review.Findings.Select(finding => new BenchmarkFinding(finding.Path, finding.Symbol))],
+            [.. review.Verdicts.Select(verdict => new BenchmarkClaimVerdict(verdict.ClaimId,
+                Enum.Parse<BenchmarkVerdict>(verdict.Verdict.ToString()),
+                verdict.Path is null ? null : subject.StartingArtifactSha256))]).Require();
+
+        var run = new BenchmarkRun(HexId.New(), schedule.Cohort.Digest(), schedule.Cohort.Revision, slot.CaseId,
+            slot.Arm, slot.Repeat, slot.Order, modelDigest, subject.StartingArtifactSha256!, id,
+            effort.InferenceCalls, effort.ElapsedSeconds, null, effort.PromptTokens, effort.CompletionTokens,
+            effort.RepairAttempts);
+        return new Aei1TrialOutcome(slot, run.Require(schedule.Cohort), null) { Submission = submission };
     }
 
     /// <summary>

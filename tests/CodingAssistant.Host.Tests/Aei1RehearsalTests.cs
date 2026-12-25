@@ -46,27 +46,49 @@ public sealed class Aei1RehearsalTests
     }
 
     [Fact]
-    public void A_review_case_is_not_run_and_says_why()
+    public void Only_a_case_whose_claims_are_shown_nowhere_is_not_run_and_it_says_why()
     {
         var schedule = Schedule();
 
-        // The change cases are driven now: the frozen artifact is opened read-only, pinned to the digest
-        // the cohort froze, and the model is asked for one change to it through the product's own change
-        // flow. The review cases are not: reviewing an application is a different flow again, and it is
-        // not driven here yet. Those trials are recorded as not run, with the reason, rather than run
-        // against an empty project and reported as trials that produced nothing.
-        Assert.Equal(["Q1", "Q2"],
+        // Q2 is judged on where it places three claims, and those claims are written down in exactly one
+        // place: its sealed expectations file, whose own first line forbids putting any part of it in
+        // front of a model. Nothing unsealed states them, so the case cannot be put to a model at all.
+        // Showing them is the owner's to decide, and until it is decided those six trials are recorded
+        // as not run, with that reason, rather than run with the claims left out and reported as a case
+        // that placed none of them.
+        Assert.Equal(["Q2"],
             schedule.Blocked.Select(slot => slot.CaseId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
-        Assert.Equal(["J1", "J2", "R1", "R2", "R3"],
+        Assert.Equal(["J1", "J2", "Q1", "R1", "R2", "R3"],
             schedule.Runnable.Select(slot => slot.CaseId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
-        Assert.Equal(12, schedule.Blocked.Count);
-        Assert.Equal(30, schedule.Runnable.Count);
+        Assert.Equal(6, schedule.Blocked.Count);
+        Assert.Equal(36, schedule.Runnable.Count);
         Assert.Equal(42, schedule.Blocked.Count + schedule.Runnable.Count);
 
         var slot = schedule.Blocked[0];
-        var skipped = Aei1TrialOutcome.Skipped(slot, Aei1.NoReviewFlow);
+        var skipped = Aei1TrialOutcome.Skipped(slot, Aei1.NoShownClaims);
         Assert.Null(skipped.Run);
-        Assert.Equal(Aei1.NoReviewFlow, skipped.NotRun);
+        Assert.Equal(Aei1.NoShownClaims, skipped.NotRun);
+    }
+
+    [Fact]
+    public void No_part_of_a_sealed_file_is_ever_what_a_case_shows()
+    {
+        var schedule = Schedule();
+
+        // The claims a case shows come from an unsealed file or from nowhere. This is the test that
+        // keeps it that way if such a file is ever added: every claim it states must be absent from
+        // every sealed expectations file, or it is a sealed value being read back out through the
+        // front door.
+        var sealedText = string.Concat(Directory.GetFiles(Path.Combine(Aei1.Folder, "expectations"), "*.json")
+            .Select(File.ReadAllText));
+
+        foreach (var subject in schedule.Cohort.Cases)
+        {
+            foreach (var claim in Aei1.Claims(subject))
+            {
+                Assert.DoesNotContain(claim.Text, sealedText, StringComparison.Ordinal);
+            }
+        }
     }
 
     [Fact]

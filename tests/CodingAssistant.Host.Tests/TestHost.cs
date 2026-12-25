@@ -442,6 +442,8 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     /// <summary>Answers about a requested change, one for each model call.</summary>
     public ConcurrentQueue<string> ChangeReplies { get; } = new();
 
+    public ConcurrentQueue<string> ReviewReplies { get; } = new();
+
     public string LeadReply { get; set; } = """{"disposition":"Approved","summary":"No static concerns were found.","findings":[]}""";
 
     /// <summary>The Lead answer to a recheck, which asks for verdicts. Null means the Lead answers with <see cref="LeadReply"/>.</summary>
@@ -464,6 +466,7 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         AgentPurpose.TechnicalLead => new TechnicalLeadRouted(this),
         AgentPurpose.ProjectGuide => new GuideRouted(this),
         AgentPurpose.ProjectChange => new Fixed(this, ChangeReplies.TryDequeue(out var answer) ? answer : "{}"),
+        AgentPurpose.ProjectReview => new Fixed(this, ReviewReplies.TryDequeue(out var reviewed) ? reviewed : "{}"),
         AgentPurpose.WebTestList => new GatedFixed(this, WebTestReply, WebTestGate),
         _ => this,
     };

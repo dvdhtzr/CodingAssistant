@@ -36,6 +36,7 @@ public sealed class JobResumeRuleTests(TestHost host) : IClassFixture<TestHost>
             .Select(h => h.Kind).Order(StringComparer.Ordinal);
 
         Assert.Equal(["atlas.guide", "coordination.planning", "coordination.repair-proposal", "engineering.repair",
-            "project-change.propose", "repository.clean-up", "repository.run", "web-tests.propose", "web-tests.run"], refused);
+            "project-change.propose", "project-review.report", "repository.clean-up", "repository.run",
+            "web-tests.propose", "web-tests.run"], refused);
     }
 }

@@ -46,8 +46,18 @@ What it drives depends on the family:
   produced is the frozen one with the *saved edits* applied, computed from the files; nothing the model
   says about its own work reaches the digest. A change that was never proposed is reported as having
   changed nothing, which is what happened — not as a trial that did not run, and not as a pass.
-- **review** (Q1, Q2) — not driven yet. Reviewing an application is a different flow again, and each
-  of those twelve trials is recorded as not run, with that reason.
+- **review** (Q1) — the frozen artifact is opened the same way and reviewed through the project-review
+  flow, which saves only places that are in the snapshot: the file has to be one of its files and the
+  symbol has to occur in that file. What the trial submits is those places. A review that names code the
+  snapshot does not hold is sent back to the model and, if it is never corrected, saves nothing — so the
+  submission is empty rather than a statement about code that does not exist.
+- **review** (Q2) — not driven. Q2 is judged on where it places three claims, and those claims are
+  written down in exactly one place: `expectations/Q2.json`, whose own first line forbids putting any
+  part of it in front of a model. Nothing unsealed states them. Running Q2 with the claims left out
+  would record a case that placed none of them, which is not what happened, so its six trials are
+  recorded as not run with that reason. Whether the claim texts may be shown — the expected verdicts
+  staying sealed either way — is the owner's to decide; a `claims/Q2.json` would then be read, and
+  `Aei1RehearsalTests` checks that nothing in such a file appears in any sealed file.
 
 The fixture a case starts from is found by matching the cohort's own digest, never by a name written
 down twice: a second mapping is a second thing that can disagree with the frozen cohort.
