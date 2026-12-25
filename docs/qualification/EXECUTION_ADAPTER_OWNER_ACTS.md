@@ -17,7 +17,7 @@ execution profile.
 | Blocker | Decided by | State |
 |---|---|---|
 | `DURABLE_OWNER_EXECUTION_AUTHORIZATION_REQUIRED` | `GeneratedExecutionAuthorization` | **Built.** An exact phrase over one digest covering the artifact, scope, review binding, plan, profile, version and both pinned image digests; granted before the host reads it back; expiring; spent on one attempt. |
-| `HOST_PROVENANCE_NOT_ESTABLISHED` | `VerificationHostProvenance` | **Built.** A receipt counts only if it answers a challenge this host reserved before the run, for the attempt and subject this host computed, recorded after the reservation and not in the future, under the pinned images, with no network, nothing pulled, all ten security cases passed and the container confirmed removed. |
+| `HOST_PROVENANCE_NOT_ESTABLISHED` | `VerificationHostProvenance` | **Built.** A receipt counts only if it answers a challenge this host reserved before the run, for the attempt and subject this host computed, recorded after the reservation and not in the future, under the pinned images, with no network, nothing pulled, the ten security cases passed **by name**, and the container confirmed removed. |
 | `EXECUTION_ADAPTER_NOT_QUALIFIED` | **the owner** | **Open, by design.** Not decided by code. |
 
 `GeneratedVerificationAdmission` composes the first two and then throws
@@ -59,15 +59,20 @@ one that would run.
 
 Honest statement of the remainder, in order:
 
-1. **A guest that runs the generated artifact's three independent tests in the real profile.** The
-   candidate lifecycle exists and fails closed (`tools/m4/static_web_candidate_dispatch.mjs`), and the
-   Chromium checks exist for trusted fixtures
-   (`tools/m4/windows_chromium_sandbox_guest.mjs`). What is missing is the path that reconstructs an
-   exact generated artifact into a disposable snapshot and runs those checks over it, emitting a receipt
-   in the shape `VerificationReceipt` expects.
-2. **The challenge, end to end.** The host reserves an attempt with a value only it knows; the guest
-   must echo that value in its receipt. Without this a report is a document, not evidence about a run
-   here. The reservation journal to build on is `tools/m4/static_web_pilot_attempt_journal.mjs`.
+1. ~~A guest that runs the generated artifact's three independent tests in the real profile.~~
+   **Built:** `tools/m4/generated_artifact_guest.mjs`, with its host bundler
+   `tools/m4/generated_artifact_bundle.mjs`. It reconstructs the artifact from the host's sealed
+   payload, refuses anything that is not byte-for-byte what was sealed, runs the ten security cases
+   first and serves nothing at all unless every one passed, then runs `javascript_syntax`,
+   `local_assets_linked` and `browser_rendered`, and prints a receipt echoing the host's binding. The
+   reviewed security probe and the three checks are reused through the bundler's export rewrite, so
+   there is one implementation of each and not a second set that resembles it. It claims no teardown:
+   whether the container is gone is the host's to observe.
+2. **The host dispatch.** Reserve the attempt, build the payload, start one disposable rootless
+   container per attempt with `--network=none` and no pull, read the one receipt line, and confirm
+   removal in a `finally` or record `CLEANUP_UNCONFIRMED` — the discipline
+   `DockerRepositoryRunner` already follows. The reservation journal to build on is
+   `tools/m4/static_web_pilot_attempt_journal.mjs`.
 3. **Crash reconciliation with no auto-replay.** An attempt interrupted between reservation and receipt
    must be reconciled as unfinished and must never be retried on its own. The authorization is already
    spent in that case, which is the intended cost: the owner says yes again.
@@ -122,6 +127,27 @@ conditions were proved while the stop was there.
 
 `SourceSmokeConsent.RequireClosed` is a separate, third stop on the source-smoke path and is **not**
 part of these two acts.
+
+### Checking the guest without running generated code
+
+The guest only ever exists as a bundle, so that is what its tests load: built, inlined, and imported as
+a data URL, with fixed fixtures written in the test file. Nothing starts a container, pulls an image or
+reads generated source.
+
+```powershell
+node --test tests/m4/test_m4_generated_artifact_guest.mjs
+```
+
+```powershell
+node --test tests/m4/test_m4_generated_zip_smoke.mjs
+```
+
+```powershell
+node --test tests/m4/test_m4_aet8_trusted_qualification.mjs
+```
+
+Expect 9/9, 89/89 and 13/13. The first proves the order that matters: with one security case failing,
+the three checks come back **absent rather than false**, and no part of the artifact was read.
 
 ## What this does not do
 

@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using CodingAssistant.Domain.Execution;
 namespace CodingAssistant.Architecture.Tests;
 
 /// <summary>
@@ -35,6 +37,30 @@ public sealed class GeneratedExecutionClosureTests
         var stop = admission.IndexOf("throw new DomainException(ErrorCode.EvaluationExecutionAdapterNotQualified);",
             StringComparison.Ordinal);
         Assert.True(checks > 0 && stop > checks, "The admission must check everything and then refuse.");
+    }
+
+    [Fact]
+    public void The_security_cases_the_host_requires_are_the_ones_the_guest_runs()
+    {
+        // The names live on both sides: in the domain, because the host decides what a pass means, and
+        // in the guest, because it is what actually probes them. Two lists are two things that can
+        // disagree, and the one that mattered would be whichever the attempt used -- so this fails the
+        // moment they stop matching, rather than at the moment a case quietly stopped being required.
+        var guest = Read("tools/m4/windows_aet8_trusted_guest.mjs");
+        var declared = guest[guest.IndexOf("export const SECURITY_CASES=Object.freeze([", StringComparison.Ordinal)..];
+        declared = declared[..declared.IndexOf("]);", StringComparison.Ordinal)];
+        var inGuest = Regex.Matches(declared, "'([a-z0-9_]+)'").Select(match => match.Groups[1].Value).ToArray();
+
+        Assert.Equal(10, inGuest.Length);
+        Assert.Equal(
+            VerificationHostProvenance.RequiredSecurityCases.Order(StringComparer.Ordinal),
+            inGuest.Order(StringComparer.Ordinal));
+
+        // And the guest that observes a generated artifact gets them from that same list, rather than
+        // declaring a set of its own that merely looks like it.
+        var artifactGuest = Read("tools/m4/generated_artifact_guest.mjs");
+        Assert.Contains("import {security} from './windows_aet8_trusted_guest.mjs';", artifactGuest,
+            StringComparison.Ordinal);
     }
 
     [Fact]

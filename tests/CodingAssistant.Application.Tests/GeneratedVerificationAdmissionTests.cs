@@ -43,8 +43,7 @@ public sealed class GeneratedVerificationAdmissionTests
         reserved = reservation?.Invoke(reserved) ?? reserved;
         var answered = new VerificationReceipt(reserved.AttemptId, reserved.ChallengeSha256, reserved.SubjectSha256,
             about.ToolchainImageDigest, about.EvaluatorImageDigest, ContainerRemoved: true, NetworkDisabled: true,
-            ImagePulled: false, VerificationHostProvenance.RequiredSecurityCases,
-            VerificationHostProvenance.RequiredSecurityCases, Recorded,
+            ImagePulled: false, VerificationHostProvenance.RequiredSecurityCases, Recorded,
             new Dictionary<string, bool> { ["browser_rendered"] = true });
 
         return new GeneratedVerificationAttempt(about, authorization?.Invoke(granted) ?? granted,
@@ -104,8 +103,20 @@ public sealed class GeneratedVerificationAdmissionTests
 
         // The security cases run before anything else is reached. Nine of ten is not nine tenths of a
         // containment; it is an escape that was not closed.
-        Assert.Equal(unestablished, Refused(Attempt(receipt: receipt => receipt with { SecurityCasesPassed = 9 })));
-        Assert.Equal(unestablished, Refused(Attempt(receipt: receipt => receipt with { SecurityCasesRequired = 1 })));
+        // Nine of the ten, and nine plus one that was run twice: a count cannot tell these from ten.
+        var nine = VerificationHostProvenance.RequiredSecurityCases.Where(name => name != "git_remote_denied").ToArray();
+        Assert.Equal(unestablished, Refused(Attempt(receipt: receipt => receipt with { SecurityCasesPassed = nine })));
+        // Ten entries, nine cases: exactly what a count cannot tell apart from a real pass.
+        string[] nineWithARepeat = [.. nine, "credentials_denied"];
+        Assert.Equal(10, nineWithARepeat.Length);
+        Assert.Equal(unestablished,
+            Refused(Attempt(receipt: receipt => receipt with { SecurityCasesPassed = nineWithARepeat })));
+        Assert.Equal(unestablished,
+            Refused(Attempt(receipt: receipt => receipt with { SecurityCasesPassed = Array.Empty<string>() })));
+        Assert.Equal(unestablished, Refused(Attempt(receipt: receipt => receipt with
+        {
+            SecurityCasesPassed = [.. nine, "a_case_nobody_runs"],
+        })));
 
         // And a container that cannot be confirmed removed leaves a host that is no longer known clean.
         Assert.Equal(unestablished, Refused(Attempt(receipt: receipt => receipt with { ContainerRemoved = false })));
