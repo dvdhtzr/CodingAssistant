@@ -117,6 +117,11 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
 
+                    b.Property<string>("ArtifactSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("artifact_sha256");
+
                     b.Property<string>("CommitSha")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -148,6 +153,10 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("graph_json");
 
+                    b.Property<int>("Origin")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("origin");
+
                     b.Property<string>("Owner")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -173,6 +182,9 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnName("source_revision");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "ArtifactSha256")
+                        .IsUnique();
 
                     b.HasIndex("ProjectId", "CreatedUtc");
 
@@ -3880,6 +3892,111 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.ToTable("repair_rechecks", (string)null);
                 });
 
+            modelBuilder.Entity("CodingAssistant.Domain.Reviews.ProjectReview", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ClaimsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("claims_json");
+
+                    b.Property<string>("CreatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("error_code");
+
+                    b.Property<string>("FindingsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("findings_json");
+
+                    b.Property<string>("ImportId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("import_id");
+
+                    b.Property<string>("JobId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("job_id");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("model");
+
+                    b.Property<string>("ModelDigest")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("model_digest");
+
+                    b.Property<string>("ProjectId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Request")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("request");
+
+                    b.Property<string>("SourceRevision")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("source_revision");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Summary")
+                        .HasMaxLength(600)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("summary");
+
+                    b.Property<string>("UpdatedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_utc");
+
+                    b.Property<string>("VerdictsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("verdicts_json");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_project_reviews_active")
+                        .HasFilter("status = 'Running'");
+
+                    b.HasIndex("ImportId", "CreatedUtc")
+                        .HasDatabaseName("ix_project_reviews_recent");
+
+                    b.ToTable("project_reviews", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_project_reviews_status", "status IN ('Running','Reported','Failed','Interrupted')");
+                        });
+                });
+
             modelBuilder.Entity("CodingAssistant.Domain.Skills.SkillReviewEvent", b =>
                 {
                     b.Property<string>("ProjectId")
@@ -5185,6 +5302,21 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                     b.HasOne("CodingAssistant.Domain.Jobs.Job", null)
                         .WithMany()
                         .HasForeignKey("Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CodingAssistant.Domain.Projects.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Reviews.ProjectReview", b =>
+                {
+                    b.HasOne("CodingAssistant.Domain.Atlas.AtlasImport", null)
+                        .WithMany()
+                        .HasForeignKey("ImportId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

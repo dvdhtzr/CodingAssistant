@@ -156,6 +156,9 @@ public sealed record ErrorCode(string Code, ErrorCategory Category)
     public static readonly ErrorCode PilotAdmissionConfirmationRequired = new("PILOT_ADMISSION_CONFIRMATION_REQUIRED", ErrorCategory.Conflict);
     public static readonly ErrorCode EvaluationRuntimeUnqualified = new("EVALUATION_RUNTIME_UNQUALIFIED", ErrorCategory.Unavailable);
     public static readonly ErrorCode EvaluationExecutionAdapterNotQualified = new("EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED", ErrorCategory.Unavailable);
+    public static readonly ErrorCode GeneratedExecutionAuthorizationRequired = new("GENERATED_EXECUTION_AUTHORIZATION_REQUIRED", ErrorCategory.Conflict);
+    public static readonly ErrorCode GeneratedExecutionAuthorizationSpent = new("GENERATED_EXECUTION_AUTHORIZATION_SPENT", ErrorCategory.Conflict);
+    public static readonly ErrorCode VerificationHostProvenanceUnestablished = new("VERIFICATION_HOST_PROVENANCE_UNESTABLISHED", ErrorCategory.Conflict);
     public static readonly ErrorCode ExecutionUnavailable = new("EXECUTION_UNAVAILABLE", ErrorCategory.Unavailable);
     public static readonly ErrorCode ModelOutputRejected = new("MODEL_OUTPUT_REJECTED", ErrorCategory.Provider);
     public static readonly ErrorCode ModelOutputTruncated = new("MODEL_OUTPUT_TRUNCATED", ErrorCategory.Provider);

@@ -31,6 +31,13 @@ public sealed record AtlasImportBuild(IReadOnlyList<(string Path, string Sha256,
 public interface IAtlasImportBuilder
 {
     AtlasImportBuild Build(string importId, byte[] archive, string label);
+
+    /// <summary>
+    /// The same parse and index over files that are already in hand, such as a frozen local snapshot.
+    /// It goes through the one archive parser rather than beside it, so a pinned snapshot is read under
+    /// exactly the rules a downloaded one is: no symlinks, no traversal, the same limits.
+    /// </summary>
+    AtlasImportBuild BuildPinned(string importId, IReadOnlyList<(string Path, string Content)> files, string label);
 }
 
 /// <summary>Owner of <c>atlas_imports</c> and <c>atlas_import_files</c>.</summary>
@@ -63,10 +70,69 @@ public sealed class AtlasImportService(
     IAtlasImportBuilder builder,
     TimeProvider clock)
 {
+    /// <summary>
+    /// This project's repository imports. A pinned local snapshot is deliberately not among them: the
+    /// Code Atlas features here are about public commits, and a snapshot that has no repository would
+    /// have to be described as one to appear in this list.
+    /// </summary>
     public async Task<IReadOnlyList<AtlasImport>> ListAsync(ProjectId projectId, CancellationToken cancellation)
     {
         _ = await projects.GetAsync(projectId, cancellation);
-        return await store.ListAsync(projectId, cancellation);
+        return [.. (await store.ListAsync(projectId, cancellation))
+            .Where(import => import.Origin == AtlasImportOrigin.GitHubCommit)];
+    }
+
+    /// <summary>This project's pinned local snapshots, which carry no repository and no commit.</summary>
+    public async Task<IReadOnlyList<AtlasImport>> PinnedAsync(ProjectId projectId, CancellationToken cancellation)
+    {
+        _ = await projects.GetAsync(projectId, cancellation);
+        return [.. (await store.ListAsync(projectId, cancellation))
+            .Where(import => import.Origin == AtlasImportOrigin.PinnedArtifact)];
+    }
+
+    /// <summary>
+    /// Opens one frozen local snapshot, read-only, pinned by its own artifact digest. The caller says
+    /// what the digest is and this refuses to save anything else under it, so a snapshot cannot be
+    /// opened as an artifact it is not. Nothing is extracted, built or run, and nothing about it is a
+    /// repository: it is source that came from outside and was not generated here.
+    /// </summary>
+    public async Task<AtlasImport> ImportPinnedAsync(ProjectId projectId, string label, string artifactSha256,
+        IReadOnlyList<(string Path, string Content)> files, Func<IReadOnlyList<(string Path, string Content)>, string> digest,
+        CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(digest);
+        _ = await projects.GetAsync(projectId, cancellation);
+        if (label is not { Length: > 0 and <= 100 } || !Sha256Hex.IsValid(artifactSha256) || files.Count == 0)
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        // The digest is checked against the files, not taken on trust. A snapshot saved under a digest
+        // that is not its own would bind every later reading of it to the wrong artifact.
+        if (!string.Equals(digest(files), artifactSha256, StringComparison.Ordinal))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        var existing = await store.ListAsync(projectId, cancellation);
+        if (existing.FirstOrDefault(import => import.ArtifactSha256 == artifactSha256) is { } same)
+        {
+            return same; // Idempotent: the same pinned artifact is never parsed twice.
+        }
+
+        if (existing.Count >= AtlasImport.MaxPerProject)
+        {
+            throw new DomainException(ErrorCode.AtlasImportLimit);
+        }
+
+        var id = HexId.New();
+        var build = builder.BuildPinned(id, files, label);
+        var import = AtlasImport.CreatePinned(id, projectId, label, artifactSha256, build.SourceRevision,
+            build.Coverage, build.Files.Count, build.ExcludedFiles, build.GraphJson, clock.GetUtcNow());
+        return await store.AddAsync(import,
+            [.. build.Files.Select(file => AtlasImportFile.Create(id, file.Path, file.Sha256, file.Content))],
+            cancellation);
     }
 
     /// <summary>One import of this project; another project's import ID is NOT_FOUND.</summary>
