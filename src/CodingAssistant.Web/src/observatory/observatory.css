@@ -13,6 +13,9 @@
   --obs-line: var(--line, #344358);
   --obs-line-soft: var(--line, #304052);
   --obs-line-strong: var(--line, #415066);
+  /* The box a control draws around itself, which is what says it is a control: the
+     other --obs-line-* rules outline panels and rows and stay as faint as they were. */
+  --obs-control-edge: var(--edge, #78889d);
   --obs-text: var(--text, #e3eaf3);
   --obs-muted: var(--muted, #a9b8ca);
   --obs-chosen: var(--hover, #253b50);
@@ -29,7 +32,7 @@
     font: inherit;
     color: inherit;
     background: var(--obs-control);
-    border: 1px solid var(--obs-line-strong);
+    border: 1px solid var(--obs-control-edge);
     border-radius: 4px;
     padding: 6px 8px;
   }

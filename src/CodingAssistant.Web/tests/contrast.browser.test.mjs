@@ -15,11 +15,13 @@
 //  - textContent, not innerText: innerText is empty inside a closed <details> and in some
 //    headless layouts. Anything with no box at all is genuinely not painted and is skipped.
 //
-// What is held to 3:1 here is the set of edges that carry a state, not every hairline.
-// --line and --dx-rule are the faint separators between blocks and that is what they are
-// for; where an edge is a second channel beside the glyph -- the step bars, the diagram's
-// node boxes, the station and role rules -- it has to be seen, including in its neutral
-// case, because the absence of a state colour is itself the message.
+// What is held to 3:1 here is the set of edges that carry a state and the box a control
+// draws around itself, not every hairline. --line and --dx-rule are the faint separators
+// between blocks and that is what they are for; where an edge is a second channel beside
+// the glyph -- the step bars, the diagram's node boxes, the station and role rules -- it
+// has to be seen, including in its neutral case, because the absence of a state colour is
+// itself the message. A control's box is what says it is a control, so it is held to the
+// same bar, unless the control's own fill already stands 3:1 clear of its surroundings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -43,6 +45,9 @@ const ROUTES = [
 // Edges that mean something: the stylesheet varies each of these by state.
 const STATE_EDGES =
   '.dx-node,.dx-flow-node,.dx-map .ef-station,.dx-roles li button,.flow-steps li,.ef-station';
+// Anything a pointer or a reader treats as a control, however it is tagged.
+const CONTROLS =
+  'button,input,textarea,select,summary,[role="button"],[role="tab"],[role="switch"]';
 
 const FEATURES = {
   knowledgeEnabled: true,
@@ -54,7 +59,7 @@ const FEATURES = {
 };
 
 // Runs in the page. Returns one row per painted text run and per state-carrying edge.
-function probe(stateEdges) {
+function probe({ stateEdges, controls }) {
   const px = (v) => parseFloat(v) || 0;
   const parse = (c) => {
     const m = String(c).match(/-?[\d.]+/g);
@@ -164,22 +169,41 @@ function probe(stateEdges) {
       }
     }
 
-    if (!el.matches(stateEdges)) continue;
+    const isEdge = el.matches(stateEdges);
+    const isControl = el.matches(controls);
+    if (!isEdge && !isControl) continue;
+
+    // A border is painted on what is behind the element, not on the element's own fill.
     const behind = el.parentElement ? backdrop(el.parentElement) : back;
+    const sides = [];
     for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
       if (px(s['border' + side + 'Width']) < 1) continue;
       if (s['border' + side + 'Style'] === 'none') continue;
       const col = parse(s['border' + side + 'Color']);
       if (!col || col.a === 0) continue;
-      add(
-        el,
-        'edge',
-        col.a < 1 ? over(col, behind) : col,
-        behind,
-        3,
-        'border-' + side.toLowerCase(),
-      );
+      sides.push({ side, col: col.a < 1 ? over(col, behind) : col });
     }
+
+    if (isEdge)
+      for (const { side, col } of sides)
+        add(el, 'edge', col, behind, 3, 'border-' + side.toLowerCase());
+
+    // A control that draws no box at all is identified by its text, which the text pass
+    // already measured; one that draws a box has to let that box be seen.
+    if (!isControl || !sides.length) continue;
+    const own = parse(s.backgroundColor);
+    const fill = own && own.a > 0 ? (own.a < 1 ? over(own, behind) : own) : null;
+    // Either the fill or one of the edges has to carry it; the fill alone is enough.
+    if (fill && ratio(fill, behind) >= 3) continue;
+    const seenBest = sides.reduce((a, b) => (ratio(a.col, behind) > ratio(b.col, behind) ? a : b));
+    add(
+      el,
+      'control',
+      seenBest.col,
+      behind,
+      3,
+      'border-' + seenBest.side.toLowerCase() + ', fill ' + (fill ? hex(fill) : 'none'),
+    );
   }
   return out;
 }
@@ -212,7 +236,10 @@ async function sweep(run) {
           theme,
           route + ' did not open in the ' + theme + ' theme',
         );
-        await run(await page.evaluate(probe, STATE_EDGES), theme + ' ' + route);
+        await run(
+          await page.evaluate(probe, { stateEdges: STATE_EDGES, controls: CONTROLS }),
+          theme + ' ' + route,
+        );
         await page.close();
       }
     }
@@ -255,6 +282,24 @@ test('every edge that carries a state clears 3:1, in both themes, on every route
   assert.ok(edges > 40, 'only ' + edges + ' state-carrying edges were measured');
 });
 
+test('the box a control draws around itself can be seen, in both themes', async () => {
+  // A button, a select or a text field is a box on a surface within 1.3:1 of its own
+  // fill, so the edge is the only thing that says it is a control at all.
+  let boxes = 0;
+  await sweep((rows, label) => {
+    const found = rows.filter((r) => r.kind === 'control');
+    boxes += found.length;
+    assert.equal(
+      report(
+        found.filter((r) => r.ratio < r.need),
+        label,
+      ),
+      label + ' falls short:\n',
+    );
+  });
+  assert.ok(boxes > 60, 'only ' + boxes + ' control boxes were measured');
+});
+
 test('the standalone Observatory keeps its own palette readable', async () => {
   // This page is the other built bundle. It loads none of the product's tokens, so every
   // colour it paints is the fallback half of var(--product-token, #fallback) and nothing
@@ -270,7 +315,7 @@ test('the standalone Observatory keeps its own palette readable', async () => {
     );
     await page.goto(url + 'observatory/');
     await page.getByRole('heading', { name: 'Agent Observatory' }).waitFor();
-    const rows = await page.evaluate(probe, STATE_EDGES);
+    const rows = await page.evaluate(probe, { stateEdges: STATE_EDGES, controls: CONTROLS });
     const text = rows.filter((r) => r.kind === 'text');
     assert.ok(text.length > 10, 'the standalone page painted only ' + text.length + ' text runs');
     assert.equal(
@@ -279,6 +324,17 @@ test('the standalone Observatory keeps its own palette readable', async () => {
         'standalone',
       ),
       'standalone falls short:\n',
+    );
+    // --obs-control-edge is the fallback half of its own token here. Nothing in the
+    // shell's palette reaches this page, so this is the only place it is measured.
+    const boxes = rows.filter((r) => r.kind === 'control');
+    assert.ok(boxes.length > 3, 'the standalone page drew only ' + boxes.length + ' control boxes');
+    assert.equal(
+      report(
+        boxes.filter((r) => r.ratio < r.need),
+        'standalone controls',
+      ),
+      'standalone controls falls short:\n',
     );
     // The shell is not loaded here, so these are the literals, read back from the page.
     const pane = await page.evaluate(() => {

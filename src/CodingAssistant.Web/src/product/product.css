@@ -16,10 +16,11 @@
   --danger: #f59a9a;
   --hover: #252d3b;
   --focus: #a9cfff;
-  /* A rule that has to be seen: the step bars and the diagram's node boxes carry a
-     state in their edge, so that edge clears 3:1 against every surface it is drawn
-     on. --line stays the faint separator between blocks. */
-  --edge: #5e6b7e;
+  /* A rule that has to be seen: the box a control draws around itself is what says it
+     is a control, and the step bars and the diagram's node boxes carry a state in their
+     edge. Both clear 3:1 against every surface they are drawn on. --line stays the faint
+     separator between blocks. */
+  --edge: #667386;
   background: var(--bg);
   color: var(--text);
 }
@@ -80,7 +81,7 @@ textarea:focus-visible {
 button {
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 6px;
   padding: 0.5rem 0.75rem;
   cursor: pointer;
@@ -300,7 +301,7 @@ label {
 input,
 textarea {
   width: 100%;
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   background: var(--bg);
   color: var(--text);
   border-radius: 7px;
@@ -906,7 +907,7 @@ select {
   font: inherit;
   color: var(--text);
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 6px;
   max-width: 100%;
   padding: 8px;
@@ -1179,7 +1180,7 @@ summary:focus-visible,
 }
 .project-details > summary {
   padding: 0.5rem 0.75rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 6px;
   background: var(--surface);
 }
@@ -2385,7 +2386,7 @@ summary:focus-visible,
   align-items: flex-start;
   padding: 8px 0;
   border: 0;
-  border-top: 4px solid var(--line);
+  border-top: 4px solid var(--edge);
   border-radius: 0;
   background: none;
   color: var(--muted);

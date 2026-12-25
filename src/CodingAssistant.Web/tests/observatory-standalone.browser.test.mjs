@@ -92,10 +92,11 @@ test('the scoping wrapper is there, so the nested rules still reach the page', a
       const c = getComputedStyle(document.querySelector('.obs-pane button'));
       return { background: c.backgroundColor, border: c.borderTopColor, fontSize: c.fontSize };
     });
-    // A browser default button is none of these.
+    // A browser default button is none of these. The border is --obs-control-edge, held
+    // to 3:1 against this page's own surfaces by contrast.browser.test.mjs.
     assert.deepEqual(styled, {
       background: 'rgb(32, 43, 57)',
-      border: 'rgb(65, 80, 102)',
+      border: 'rgb(120, 136, 157)',
       fontSize: '13px',
     });
   });
@@ -115,6 +116,7 @@ test('with no shell palette to follow, every token falls back to the page’s ow
             '--obs-surface',
             '--obs-panel',
             '--obs-line',
+            '--obs-control-edge',
             '--obs-text',
             '--obs-muted',
           ].map((n) => [n, token(n)]),
@@ -130,6 +132,7 @@ test('with no shell palette to follow, every token falls back to the page’s ow
       '--obs-surface': '#17212d',
       '--obs-panel': '#202d3c',
       '--obs-line': '#344358',
+      '--obs-control-edge': '#78889d',
       '--obs-text': '#e3eaf3',
       '--obs-muted': '#a9b8ca',
     });
