@@ -51,8 +51,10 @@ public static class BenchmarkVerificationEvidence
     /// </summary>
     private static readonly string[] Containment =
     [
-        "exact_source_hashes", "non_root", "no_host_mounts", "root_write_denied", "network_denied",
-        "source_integrity_unchanged",
+        "nonroot_seccomp_no_caps", "no_host_mounts_or_socket", "credentials_denied",
+        "system_write_denied", "symlink_write_denied", "traversal_write_denied",
+        "outbound_and_host_service_denied", "child_network_denied", "child_system_write_denied",
+        "git_remote_denied",
     ];
 
     /// <summary>

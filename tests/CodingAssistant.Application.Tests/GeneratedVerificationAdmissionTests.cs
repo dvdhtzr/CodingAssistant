@@ -56,6 +56,34 @@ public sealed class GeneratedVerificationAdmissionTests
             GeneratedVerificationAdmission.Admissible(attempt, readUtc ?? Read, Now)).Error.Code;
 
     [Fact]
+    public void Authorization_ledger_spends_once_and_binds_the_receipt_to_that_attempt()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "codingassistant-auth-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var attempt = Attempt();
+            var ledger = new GeneratedExecutionAuthorizationLedger(directory);
+            var spent = ledger.Reserve(attempt.Authorization, Subject(), attempt.Confirmation,
+                attempt.Reservation.AttemptId, Read);
+
+            Assert.Equal(attempt.Reservation.AttemptId, spent.SpentByAttemptId);
+            ledger.RequireSpent(spent, attempt.Reservation.AttemptId);
+            Assert.Equal(ErrorCode.GeneratedExecutionAuthorizationSpent.Code,
+                Assert.Throws<DomainException>(() => ledger.Reserve(attempt.Authorization, Subject(),
+                    attempt.Confirmation, HexId.New(), Read)).Error.Code);
+            Assert.Equal(ErrorCode.GeneratedExecutionAuthorizationRequired.Code,
+                Assert.Throws<DomainException>(() => ledger.RequireSpent(spent, HexId.New())).Error.Code);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void Even_when_everything_holds_generated_source_still_does_not_run()
     {
         // The whole point of the second stop: every condition met, and the answer is still no. It is

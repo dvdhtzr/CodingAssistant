@@ -39,12 +39,16 @@ public sealed class BenchmarkVerificationEvidenceTests
 
     private static Dictionary<string, bool> Contained() => new(StringComparer.Ordinal)
     {
-        ["exact_source_hashes"] = true,
-        ["non_root"] = true,
-        ["no_host_mounts"] = true,
-        ["root_write_denied"] = true,
-        ["network_denied"] = true,
-        ["source_integrity_unchanged"] = true,
+        ["nonroot_seccomp_no_caps"] = true,
+        ["no_host_mounts_or_socket"] = true,
+        ["credentials_denied"] = true,
+        ["system_write_denied"] = true,
+        ["symlink_write_denied"] = true,
+        ["traversal_write_denied"] = true,
+        ["outbound_and_host_service_denied"] = true,
+        ["child_network_denied"] = true,
+        ["child_system_write_denied"] = true,
+        ["git_remote_denied"] = true,
     };
 
     private static BenchmarkVerificationJob Job(IDictionary<string, bool> checks, bool qualified = false,
@@ -142,8 +146,9 @@ public sealed class BenchmarkVerificationEvidenceTests
         // protocol, however many of the artifact's own checks it reports as passing.
         foreach (var missing in new[]
         {
-            "exact_source_hashes", "non_root", "no_host_mounts", "root_write_denied", "network_denied",
-            "source_integrity_unchanged",
+            "nonroot_seccomp_no_caps", "no_host_mounts_or_socket", "credentials_denied", "system_write_denied",
+            "symlink_write_denied", "traversal_write_denied", "outbound_and_host_service_denied",
+            "child_network_denied", "child_system_write_denied", "git_remote_denied",
         })
         {
             var checks = Contained();

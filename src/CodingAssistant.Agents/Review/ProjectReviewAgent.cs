@@ -127,12 +127,50 @@ public sealed class ProjectReviewAgent(AgentPipeline pipeline) : IProjectReviewe
         }
 
         var text = new StringBuilder("CLAIMS TO PLACE (the owner's, one line each as id: text):\n");
+        const int maxMessageCharacters = 18_000;
+        const int maxTotalCharacters = 58_000;
+        var messages = new List<string>();
         foreach (var claim in call.Claims)
         {
-            text.Append(CultureInfo.InvariantCulture, $"{claim.Id}: {claim.Text}\n");
+            var line = string.Create(CultureInfo.InvariantCulture, $"{claim.Id}: {claim.Text}\n");
+            if (text.Length + line.Length > maxMessageCharacters)
+            {
+                if (text.Length > 0)
+                {
+                    messages.Add(text.ToString());
+                }
+                text.Clear();
+                text.Append("CLAIMS TO PLACE (continued):\n");
+            }
+
+            var available = maxMessageCharacters - text.Length;
+            if (available <= 0 || messages.Sum(message => message.Length) + text.Length >= maxTotalCharacters)
+            {
+                break;
+            }
+
+            if (line.Length > available)
+            {
+                line = line[..available];
+            }
+
+            if (messages.Sum(message => message.Length) + text.Length + line.Length > maxTotalCharacters)
+            {
+                line = line[..Math.Max(0, maxTotalCharacters - messages.Sum(message => message.Length) - text.Length)];
+            }
+
+            text.Append(line);
         }
 
-        yield return text.ToString();
+        if (text.Length > 0)
+        {
+            messages.Add(text.ToString());
+        }
+
+        foreach (var message in messages.Take(35))
+        {
+            yield return message;
+        }
     }
 
     private static AgentCall Call(ProjectReviewCall call, string part, string policy, JsonElement? schema,

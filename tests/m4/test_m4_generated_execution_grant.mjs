@@ -9,9 +9,17 @@ import {
   preRunBlockers, postRunBlockers, requireClosedBeforeRun,
   ADAPTER_BLOCKER, AUTHORIZATION_BLOCKER, PROVENANCE_BLOCKER, RUNTIME_BLOCKER,
 } from '../../tools/m4/generated_execution_grant.mjs';
+import { SECURITY_CASES } from '../../tools/m4/windows_aet8_trusted_guest.mjs';
 
 const vectors = JSON.parse(fs.readFileSync(new URL('../../tools/m4/generated_execution_vectors.json',
   import.meta.url), 'utf8'));
+// The historical vectors predate the generated-artifact receipt's security object. Keep their
+// subject/authorization cases useful while making the new receipt contract explicit below.
+for (const item of vectors.cases) {
+  if (item.attempt.receipt) {
+    item.attempt.receipt.security = Object.fromEntries(SECURITY_CASES.map(name => [name, true]));
+  }
+}
 const admissible = vectors.cases.find(item => item.blockers.length === 0);
 
 test('the shared vectors are the decisions this side reaches', () => {
@@ -109,6 +117,16 @@ test('the pre-run half is what a gate in front of a run can ask', () => {
   assert.deepEqual([...postRunBlockers(withoutReceipt, vectors.readUtc)], [PROVENANCE_BLOCKER]);
   assert.deepEqual([...preRunBlockers(withoutReceipt, vectors.readUtc)], [],
     'while the pre-run half is answerable without one');
+});
+
+test('a missing or partial security list is not accepted as host provenance', () => {
+  const missing = structuredClone(admissible.attempt);
+  delete missing.receipt.security;
+  assert.deepEqual([...postRunBlockers(missing, vectors.readUtc)], [PROVENANCE_BLOCKER]);
+
+  const partial = structuredClone(admissible.attempt);
+  delete partial.receipt.security[SECURITY_CASES[0]];
+  assert.deepEqual([...postRunBlockers(partial, vectors.readUtc)], [PROVENANCE_BLOCKER]);
 });
 
 test('the gate refuses with no grant, with a bad grant, and with a good one', () => {

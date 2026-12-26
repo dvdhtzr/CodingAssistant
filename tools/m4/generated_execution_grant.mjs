@@ -12,6 +12,7 @@
 // It starts nothing, creates no container and opens nothing. Every exported path that
 // could be mistaken for an admission ends in the same refusal the dispatch ends in.
 import { createHash } from 'node:crypto';
+import { SECURITY_CASES } from './windows_aet8_trusted_guest.mjs';
 
 const sha = value => createHash('sha256').update(value, 'utf8').digest('hex');
 const fail = code => { throw Error(code); };
@@ -93,7 +94,10 @@ export function postRunBlockers(attempt, readUtc) {
   const { subject, reservation, receipt } = attempt ?? {};
   const now = readTime(readUtc);
   const expected = subjectDigest(subject);
-  const wrong = !receipt || !reservation
+  const securityComplete = receipt?.security &&
+    Object.keys(receipt.security).length === SECURITY_CASES.length &&
+    SECURITY_CASES.every(name => receipt.security[name] === true);
+  const wrong = !receipt || !reservation || !securityComplete
     || receipt.attemptId !== reservation.attemptId
     || receipt.challengeSha256 !== reservation.challengeSha256
     || receipt.subjectSha256 !== expected
