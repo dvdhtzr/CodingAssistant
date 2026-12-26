@@ -17,6 +17,10 @@ The `AEI_*` files belong to the [AEI roadmap](AEI_ROADMAP.md), which is planned 
 The [documentation knowledge plan](DOCUMENTATION_KNOWLEDGE_PLAN.md) is also planned work: how agents
 would read official language documentation, and the decisions the owner made about it.
 
+The [RAG language-expert roadmap](RAG_LANGUAGE_EXPERT_ROADMAP.md) is the staged implementation plan for
+turning that foundation into governed, version-aware expertise for Python, C#, JavaScript/ECMAScript and
+Rust.
+
 ## Evidence
 
 [`milestones/`](milestones) and [`qualification/`](qualification) are dated records of what was tested, where and with what result. They describe the code of their time, including files that no longer exist.
