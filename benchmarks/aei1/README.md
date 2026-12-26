@@ -78,3 +78,11 @@ down twice: a second mapping is a second thing that can disagree with the frozen
 ordinary validation, so the loop, the order, the ledger, its resume and a whole change trial are
 checked before the owner's host is spent on anything. A rehearsal is never a baseline:
 `BenchmarkMarker.Evaluate` still refuses a model-free run with `NotActualModel`.
+
+## Current implementation hardening
+
+The review transport uses a dedicated 16,384-token Ollama context and prediction budget. Claim
+messages are bounded to 18,000 characters each, 58,000 characters total and 35 messages. Verification
+evidence is derived only from the actual guest receipt and requires the exact ten security cases.
+Generated execution remains gate-closed; one-use authorization spending is durable and bound to the
+reserved attempt.
