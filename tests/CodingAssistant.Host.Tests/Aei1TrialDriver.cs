@@ -521,13 +521,25 @@ internal sealed class Aei1TrialDriver(TestHost host, Aei1Schedule schedule, stri
         }
 
         var history = await Json(read);
-        var invocations = history.GetProperty("invocations").EnumerateArray().ToArray();
-        if (invocations.Length == 0)
+        var watermark = history.GetProperty("watermark").GetInt64();
+        var invocations = new List<JsonElement>();
+        AddInvocations(history, invocations);
+        var nextAfter = history.TryGetProperty("nextAfter", out var firstNext) &&
+            firstNext.ValueKind == JsonValueKind.Number ? firstNext.GetInt64() : (long?)null;
+        while (nextAfter is { } after)
+        {
+            using var page = await client.GetAsync(url + "/observatory/invocations?after=" + after, cancellation);
+            var next = await Json(page);
+            AddInvocations(next, invocations);
+            nextAfter = next.TryGetProperty("nextAfter", out var following) &&
+                following.ValueKind == JsonValueKind.Number ? following.GetInt64() : (long?)null;
+        }
+
+        if (invocations.Count == 0)
         {
             return [];
         }
 
-        var watermark = history.GetProperty("watermark").GetInt64();
         var rounds = new List<(int?, int?)>();
         foreach (var invocation in invocations)
         {
@@ -548,6 +560,14 @@ internal sealed class Aei1TrialDriver(TestHost host, Aei1Schedule schedule, stri
         }
 
         return rounds;
+
+        static void AddInvocations(JsonElement page, List<JsonElement> target)
+        {
+            if (page.TryGetProperty("invocations", out var entries) && entries.ValueKind == JsonValueKind.Array)
+            {
+                target.AddRange(entries.EnumerateArray());
+            }
+        }
 
         static int? Count(JsonElement completion, string field) =>
             completion.ValueKind == JsonValueKind.Object && completion.TryGetProperty(field, out var value) &&
