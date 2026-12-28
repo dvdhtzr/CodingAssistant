@@ -87,7 +87,7 @@ public sealed class KnowledgeCurationPersistenceTests(TestDatabase db) : IClassF
         return new(KnowledgeOrigin.AuthoritativeDocumentation, KnowledgeClaim.Reference, url,
             "3.13 @ " + Sha256Hex.Of(url).Value[..16], "PSF-2.0", today, today.AddDays(180),
             "Reference material for one version only.", [KnowledgePurpose.Implementation],
-            [new(read.Sequence, KnowledgeCuration.EvidenceDigest(read))]);
+            [new(read.Sequence, KnowledgeCuration.EvidenceDigest(read))], Sha256Hex.Of(url + " snapshot").Value);
     }
 
     [Fact]

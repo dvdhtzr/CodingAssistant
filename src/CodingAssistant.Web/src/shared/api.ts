@@ -2,9 +2,30 @@
 // The Observatory has a separate fixed-path, qualification-only consent mutation client.
 // No owner token, localStorage, cookies, query-string credentials or arbitrary external URL.
 export class ApiError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly errorCode: string | null = null,
+  ) {
     super('Request failed (' + status + ')');
   }
+}
+
+async function responseError(response: Response): Promise<ApiError> {
+  let code: string | null = null;
+  try {
+    const body: unknown = await response.json();
+    if (
+      body !== null &&
+      typeof body === 'object' &&
+      'error' in body &&
+      typeof body.error === 'string' &&
+      /^[A-Z0-9_]{3,80}$/.test(body.error)
+    )
+      code = body.error;
+  } catch {
+    // The status remains useful when the host returned no readable error envelope.
+  }
+  return new ApiError(response.status, code);
 }
 
 let session: { token: string; expires: number } | undefined;
@@ -56,7 +77,7 @@ export async function getJson<T>(path: string, signal: AbortSignal): Promise<T> 
       if (session?.token === token) session = undefined;
       continue;
     }
-    if (!response.ok) throw new ApiError(response.status);
+    if (!response.ok) throw await responseError(response);
     return (await response.json()) as T;
   }
   throw new ApiError(401);

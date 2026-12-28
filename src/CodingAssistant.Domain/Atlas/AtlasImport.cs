@@ -52,8 +52,25 @@ public sealed partial record GitHubCommit(string Owner, string Repo, string Comm
 }
 
 /// <summary>
-/// One imported public commit and its source graph (v1 <c>atlas_repository_imports</c>). Read-only evidence for
-/// the Code Atlas: nothing imported is built, run or trusted as instructions.
+/// Where an import's source came from. Both are read-only snapshots that were not generated here, which
+/// is why they share a table; what they are not is interchangeable. A pinned artifact has no repository
+/// and no commit, and the GitHub-facing features refuse it rather than describing it as a repository.
+/// </summary>
+public enum AtlasImportOrigin
+{
+    /// <summary>An exact public GitHub commit, downloaded and parsed.</summary>
+    GitHubCommit = 0,
+
+    /// <summary>
+    /// A local snapshot pinned by its own artifact digest, such as a frozen benchmark starting
+    /// artifact. It is opened read-only and is never a repository, a commit or generated source.
+    /// </summary>
+    PinnedArtifact = 1,
+}
+
+/// <summary>
+/// One imported snapshot and its source graph (v1 <c>atlas_repository_imports</c>). Read-only evidence
+/// for the Code Atlas: nothing imported is built, run or trusted as instructions.
 /// </summary>
 public sealed class AtlasImport
 {
@@ -94,7 +111,52 @@ public sealed class AtlasImport
 
     public DateTimeOffset CreatedUtc { get; private set; }
 
-    public string RepositoryUrl => "https://github.com/" + Owner + "/" + Repo;
+    /// <summary>What this snapshot is, which decides what may be said about it.</summary>
+    public AtlasImportOrigin Origin { get; private set; }
+
+    /// <summary>
+    /// The digest of the pinned artifact, for <see cref="AtlasImportOrigin.PinnedArtifact"/>, and null
+    /// otherwise. It is a separate column because a commit hash and an artifact digest are different
+    /// lengths and different claims, and one must never be read as the other.
+    /// </summary>
+    public string? ArtifactSha256 { get; private set; }
+
+    /// <summary>A short name for the snapshot: the repository, or the pinned artifact's label.</summary>
+    public string Label => Origin == AtlasImportOrigin.GitHubCommit ? Owner + "/" + Repo : Repo;
+
+    /// <summary>
+    /// The repository this came from, or null when it came from no repository. A pinned artifact
+    /// answers null rather than an address that would read as a public project it is not.
+    /// </summary>
+    public string? RepositoryUrl =>
+        Origin == AtlasImportOrigin.GitHubCommit ? "https://github.com/" + Owner + "/" + Repo : null;
+
+    /// <summary>
+    /// One local snapshot, pinned by its artifact digest. It carries no owner and no commit, because it
+    /// has neither; the digest is the whole of its identity.
+    /// </summary>
+    public static AtlasImport CreatePinned(string id, ProjectId projectId, string label, string artifactSha256,
+        string sourceRevision, string coverage, int fileCount, int excludedFiles, string graphJson,
+        DateTimeOffset now) =>
+        HexId.IsValid(id) && Sha256Hex.IsValid(artifactSha256) && label is { Length: > 0 and <= 100 } &&
+            System.Text.Encoding.UTF8.GetByteCount(graphJson) <= MaxGraphBytes
+            ? new()
+            {
+                Id = id,
+                ProjectId = projectId,
+                Origin = AtlasImportOrigin.PinnedArtifact,
+                Owner = "",
+                Repo = label,
+                CommitSha = "",
+                ArtifactSha256 = artifactSha256,
+                SourceRevision = sourceRevision,
+                Coverage = coverage,
+                FileCount = fileCount,
+                ExcludedFiles = excludedFiles,
+                GraphJson = graphJson,
+                CreatedUtc = now,
+            }
+            : throw new DomainException(ErrorCode.AtlasGraphSizeLimit);
 
     public static AtlasImport Create(string id, ProjectId projectId, GitHubCommit commit, string sourceRevision, string coverage,
         int fileCount, int excludedFiles, string graphJson, DateTimeOffset now) =>
@@ -106,6 +168,7 @@ public sealed class AtlasImport
                 Owner = commit.Owner,
                 Repo = commit.Repo,
                 CommitSha = commit.Commit,
+                Origin = AtlasImportOrigin.GitHubCommit,
                 SourceRevision = sourceRevision,
                 Coverage = coverage,
                 FileCount = fileCount,

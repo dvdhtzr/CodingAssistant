@@ -22,6 +22,9 @@ public sealed class DocumentationVersionTests
     [InlineData(DocumentationLanguage.JavaScript, "es2024", false)]
     [InlineData(DocumentationLanguage.JavaScript, "2024", false)]
     [InlineData(DocumentationLanguage.JavaScript, "5.1", false)]
+    [InlineData(DocumentationLanguage.TypeScript, "5.9", true)]
+    [InlineData(DocumentationLanguage.TypeScript, "5.9.3", true)]
+    [InlineData(DocumentationLanguage.TypeScript, "ES2024", false)]
     public void A_version_is_only_what_its_language_writes(DocumentationLanguage language, string version, bool valid)
     {
         Assert.Equal(valid, DocumentationVersion.IsValid(language, version));

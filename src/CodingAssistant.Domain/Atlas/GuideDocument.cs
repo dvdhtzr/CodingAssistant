@@ -17,15 +17,19 @@ public static class GuideDocument
     public static string Markdown(AtlasImport import, ProjectFacts facts, RunPlan run, ProjectGuide guide, GuideRunResult? result = null)
     {
         var text = new StringBuilder();
-        text.Append("# Guide to ").Append(Escape(import.Owner + "/" + import.Repo)).Append("\n\n")
+        text.Append("# Guide to ").Append(Escape(import.Label)).Append("\n\n")
             .Append(result is null ? "**Not built or run.** This guide describes saved source text only.\n\n"
                 : "**Tried in containers.** The result is below. The model wrote its sentences from the saved source text only.\n\n")
-            .Append("- Project: ").Append(import.RepositoryUrl).Append('\n')
-            .Append("- Commit: `").Append(import.CommitSha).Append("`\n")
+            .Append(import.RepositoryUrl is { } repository
+                ? "- Project: " + repository + "\n- Commit: `" + import.CommitSha + "`\n"
+
+                // A pinned snapshot has no repository and no commit. Saying so is the point: a guide
+                // that printed an empty address would read as a public project that does not exist.
+                : "- Pinned snapshot: " + Escape(import.Label) + "\n- Artifact: `" + import.ArtifactSha256 + "`\n")
             .Append("- Files read: ").Append(Number(import.FileCount)).Append("; left out: ").Append(Number(import.ExcludedFiles)).Append('\n')
             .Append("- Written by the local model ").Append(Escape(guide.Model)).Append(" on ")
             .Append(guide.UpdatedUtc.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)).Append(" UTC\n")
-            .Append("- Checked by the app: every file and line named in the guide exists in this commit. ")
+            .Append("- Checked by the app: every file and line named in the guide exists in this snapshot. ")
             .Append("Whether a sentence is right was not checked.\n");
         if (guide.Status != ProjectGuideStatus.Completed)
         {

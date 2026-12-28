@@ -35,7 +35,9 @@ public sealed record DocumentationProfile(
     string ParserVersion,
     string ChunkerVersion,
     int MaximumFetchBytes,
-    int MaximumPagesPerFetch)
+    int MaximumPagesPerFetch,
+    DocumentationFramework? Framework = null,
+    string? FrameworkVersion = null)
 {
     public const int MaximumPathPrefixes = 16;
     public const int MinimumFetchBytes = 4_096;
@@ -49,11 +51,29 @@ public sealed record DocumentationProfile(
     {
         if (!Slug(ProfileId, 60) || ProfileVersion is < 1 or > 999 || !Enum.IsDefined(Language) ||
             !Enum.IsDefined(Stability) || !ContentTypes.Contains(ContentType, StringComparer.Ordinal) ||
+            (Framework is null) != (FrameworkVersion is null) ||
             !Text(License, 120) || !Slug(ParserVersion, 40) || !Slug(ChunkerVersion, 40) ||
             MaximumFetchBytes is < MinimumFetchBytes or > LargestFetchBytes ||
             MaximumPagesPerFetch is < 1 or > 64 || !ValidHost() || !ValidVersions() || !ValidPrefixes())
         {
             throw new DomainException(ErrorCode.InvalidProfile);
+        }
+
+        if (Framework is not null && Language != ProjectFrameworkTarget.LanguageFor(Framework.Value))
+        {
+            throw new DomainException(ErrorCode.InvalidProfile);
+        }
+
+        if (Framework is not null)
+        {
+            try
+            {
+                new ProjectFrameworkTarget(Framework.Value, FrameworkVersion!).Require();
+            }
+            catch (DomainException)
+            {
+                throw new DomainException(ErrorCode.InvalidProfile);
+            }
         }
 
         _ = DocumentationTrust.Require(Authority);
@@ -85,6 +105,8 @@ public sealed record DocumentationProfile(
             ChunkerVersion,
             MaximumFetchBytes,
             MaximumPagesPerFetch,
+            Framework,
+            FrameworkVersion,
         }).Value;
     }
 

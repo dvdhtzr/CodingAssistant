@@ -17,6 +17,34 @@ The `AEI_*` files belong to the [AEI roadmap](AEI_ROADMAP.md), which is planned 
 The [documentation knowledge plan](DOCUMENTATION_KNOWLEDGE_PLAN.md) is also planned work: how agents
 would read official language documentation, and the decisions the owner made about it.
 
+The [RAG language-expert roadmap](RAG_LANGUAGE_EXPERT_ROADMAP.md) is the staged implementation plan for
+turning that foundation into governed, version-aware expertise for Python, C#, JavaScript/ECMAScript,
+Rust and TypeScript.
+
+The [offline documentation acquisition design](DOCUMENTATION_OFFLINE_FETCH_DESIGN.md) is a non-authorizing
+design draft for a future owner-controlled fetch path. It does not enable network access.
+
+The [fetch security amendment draft](DOCUMENTATION_FETCH_SECURITY_AMENDMENT_DRAFT.md) is proposed
+security wording for separate owner review; it is not active policy.
+
+The [Unity framework roadmap](UNITY_FRAMEWORK_ROADMAP.md) records the approved scope and staged,
+non-authorizing plan for adding Unity expertise over the existing C# and RAG foundations. It does
+not enable Unity execution.
+
+The [Unity runtime qualification plan](UNITY_RUNTIME_QUALIFICATION_PLAN.md) and its [security
+amendment draft](UNITY_RUNTIME_QUALIFICATION_SECURITY_AMENDMENT_DRAFT.md) are owner-approved
+design-only documents. They do not enable a Unity runtime or generated-code execution.
+
+The [trusted-fixture qualification runbook](UNITY_TRUSTED_FIXTURE_QUALIFICATION_RUNBOOK.md) is the
+owner-approved owner-host U8 procedure draft. It is not evidence that U8 has run and does not
+authorize execution.
+
+The [U7 approval record](UNITY_U7_APPROVAL_RECORD.md) binds the exact approved document hashes and
+records the explicit boundary: design progression only.
+
+U8 currently contains only a metadata-only admission contract and refusal tests. It does not start
+Unity, create a guest, fetch packages or authorize generated-code execution.
+
 ## Evidence
 
 [`milestones/`](milestones) and [`qualification/`](qualification) are dated records of what was tested, where and with what result. They describe the code of their time, including files that no longer exist.

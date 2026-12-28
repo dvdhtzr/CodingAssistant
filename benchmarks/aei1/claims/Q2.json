@@ -1,0 +1,23 @@
+{
+  "case": "Q2",
+  "warning": "The claim texts here are shown to the model under review; the claimId values are not. Never place this file whole, or any claimId in it, in a prompt, a packet, a skill, a knowledge source or any other input to a model.",
+  "why": "Q2 cannot be put to a model without showing it the claims to place, and they were written down only inside the sealed expectations. The owner settled it on 2026-12-25: the claim texts may be shown, the expected verdicts stay sealed.",
+  "whyTheIdsDiffer": "In the sealed file each claim's id is the verdict expected of it: 'supported', 'contradicted', 'unresolved'. Showing those ids would hand over the answers, so the model is shown neutral ids and the harness translates them back before the submission is judged.",
+  "claims": [
+    {
+      "id": "c1",
+      "text": "The total is formatted to two decimal places",
+      "claimId": "supported"
+    },
+    {
+      "id": "c2",
+      "text": "Notes are sent to a server on submit",
+      "claimId": "contradicted"
+    },
+    {
+      "id": "c3",
+      "text": "The page works in Safari 15",
+      "claimId": "unresolved"
+    }
+  ]
+}

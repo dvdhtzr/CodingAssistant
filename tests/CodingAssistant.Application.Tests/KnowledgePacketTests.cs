@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodingAssistant.Application.Knowledge;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Application.Tests;
@@ -24,15 +25,17 @@ public sealed class KnowledgePacketTests
         var message = KnowledgePacket.Message(Citation("Use SQLite WAL."), 0);
 
         Assert.Equal(KnowledgePacket.Header + "\n" +
-            JsonSerializer.Serialize(new { citationId = "K1", Text = "Use SQLite WAL." }), message);
-        Assert.Equal("", KnowledgePacket.Policy([Citation("Use SQLite WAL.")]));
+            JsonSerializer.Serialize(new { citationId = "K1", kind = "projectReference", Text = "Use SQLite WAL." }), message);
+        Assert.Contains("projectReference is an approved project rule", KnowledgePacket.Policy([Citation("Use SQLite WAL.")]),
+            StringComparison.Ordinal);
     }
 
     [Fact]
     public void An_official_fact_says_what_it_is_and_which_version_it_describes()
     {
         var citation = Citation("A reader object is an iterator.", new DocumentationCitation("NormativeReference",
-            "Python", "3.13", "https://docs.python.org/3.13/library/csv.html"));
+            "Python", "3.13", "https://docs.python.org/3.13/library/csv.html",
+            Sha256Hex.Of("snapshot").Value));
 
         var message = KnowledgePacket.Message(citation, 1);
         var json = JsonDocument.Parse(message[(KnowledgePacket.Header.Length + 1)..]).RootElement;
@@ -43,6 +46,9 @@ public sealed class KnowledgePacketTests
         Assert.Equal("Python", json.GetProperty("language").GetString());
         Assert.Equal("3.13", json.GetProperty("documentVersion").GetString());
         Assert.Equal("https://docs.python.org/3.13/library/csv.html", json.GetProperty("source").GetString());
+        Assert.Equal(Sha256Hex.Of("snapshot").Value, json.GetProperty("snapshotSha256").GetString());
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("framework").ValueKind);
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("frameworkVersion").ValueKind);
         // The text field is written exactly as project knowledge writes it, so one reader handles both.
         Assert.Equal(citation.Text, json.GetProperty("Text").GetString());
 
@@ -52,5 +58,51 @@ public sealed class KnowledgePacketTests
         Assert.Contains("conflict to report", policy, StringComparison.Ordinal);
         Assert.Contains("give each one's authority", policy, StringComparison.Ordinal);
         Assert.Contains("does not settle the question", policy, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_framework_documentation_fact_names_the_exact_framework_layer()
+    {
+        var citation = Citation("Use the approved React guidance.", new DocumentationCitation(
+            "OfficialEcosystem", "JavaScript", "ES2022", "https://react.dev/learn/",
+            Sha256Hex.Of("react snapshot").Value, DocumentationFramework.React, "19.3.1"));
+
+        var json = JsonDocument.Parse(KnowledgePacket.Message(citation, 0)
+            [(KnowledgePacket.Header.Length + 1)..]).RootElement;
+
+        Assert.Equal("React", json.GetProperty("framework").GetString());
+        Assert.Equal("19.3.1", json.GetProperty("frameworkVersion").GetString());
+    }
+
+    [Fact]
+    public void A_Unity_fact_keeps_CSharp_and_editor_version_distinct_in_the_packet()
+    {
+        var citation = Citation("MonoBehaviour lifecycle methods are called by the Unity runtime.",
+            new DocumentationCitation("OfficialGuide", "CSharp", "12",
+                "https://docs.unity3d.com/6000.7/Documentation/Manual/", Sha256Hex.Of("unity snapshot").Value,
+                DocumentationFramework.Unity, "6000.7.1f1"));
+
+        var json = JsonDocument.Parse(KnowledgePacket.Message(citation, 0)
+            [(KnowledgePacket.Header.Length + 1)..]).RootElement;
+
+        Assert.Equal("officialDocumentation", json.GetProperty("kind").GetString());
+        Assert.Equal("CSharp", json.GetProperty("language").GetString());
+        Assert.Equal("12", json.GetProperty("documentVersion").GetString());
+        Assert.Equal("Unity", json.GetProperty("framework").GetString());
+        Assert.Equal("6000.7.1f1", json.GetProperty("frameworkVersion").GetString());
+        Assert.Contains("not a project rule", KnowledgePacket.Policy([citation]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Institutional_learning_is_explicitly_separate_from_project_rules()
+    {
+        var citation = Citation("A prior review observed this edge case.") with
+        {
+            Kind = KnowledgeCitationKind.InstitutionalLearning,
+        };
+
+        var json = JsonDocument.Parse(KnowledgePacket.Message(citation, 0)[(KnowledgePacket.Header.Length + 1)..]).RootElement;
+        Assert.Equal("institutionalLearning", json.GetProperty("kind").GetString());
+        Assert.Contains("not independent verification", KnowledgePacket.SeparationPolicy, StringComparison.Ordinal);
     }
 }

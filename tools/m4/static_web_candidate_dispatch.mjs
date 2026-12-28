@@ -18,6 +18,7 @@ import {prepareReviewedCandidateTransport} from './static_web_candidate_transpor
 import {reservePilotAttempt,readPilotAttempt,readArchivedPilotAttempt} from './static_web_pilot_attempt_journal.mjs';
 import {parseCandidateObservations} from './static_web_candidate_observations.mjs';
 import {writePrivateEvidence} from './windows_docker_qualification.mjs';
+import {requireClosedBeforeRun} from './generated_execution_grant.mjs';
 const fail=code=>{throw Error(code);};
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const digest=x=>typeof x==='string'&&x.length===64&&/^[a-f0-9]{64}$/.test(x);
@@ -54,15 +55,27 @@ function reconstructReservedTransport(inputs,pilotInputs,selection,dispatchPins,
 export function prepareCandidateDispatch(inputs,pilotInputs,selection,dispatchPins,reservedDescriptor){
   return reconstructReservedTransport(inputs,pilotInputs,selection,dispatchPins,reservedDescriptor).descriptor;
 }
-function requireGeneratedExecutionGrant(){
+function requireGeneratedExecutionGrant(grant){
   // No injectable boolean, callback or environment variable can open
   // this gate. The later .NET consumed grant and Windows process owner
   // must be implemented and separately qualified first.
+  //
+  // The grant, where one is supplied, is now established here rather than
+  // nowhere: requireClosedBeforeRun checks the profile the registry pins and
+  // the owner's durable authorization over this exact subject, refuses with
+  // the first of those that is not answered, and otherwise refuses anyway
+  // with the code below. It checks only what a gate standing in front of a
+  // run can honestly ask; the receipt half needs a receipt, which needs a
+  // run, and is a separate call. With no grant -- every caller today -- it
+  // refuses with exactly this code and asks nothing, so no caller's outcome
+  // changes. The two acts that would open this are the owner's, and they are
+  // written out in docs/qualification/EXECUTION_ADAPTER_OWNER_ACTS.md.
+  requireClosedBeforeRun(grant,new Date().toISOString());
   fail('EVALUATION_EXECUTION_ADAPTER_NOT_QUALIFIED');
 }
-export async function dispatchReviewedCandidate(inputs,pilotInputs,selection,dispatchPins,reservedDescriptor,signal){
+export async function dispatchReviewedCandidate(inputs,pilotInputs,selection,dispatchPins,reservedDescriptor,signal,grant){
   const transport=reconstructReservedTransport(inputs,pilotInputs,selection,dispatchPins,reservedDescriptor);
-  requireGeneratedExecutionGrant();
+  requireGeneratedExecutionGrant(grant);
   // Intentionally unreachable until the closed grant gate is replaced
   // by a qualified host-owned admission and launch implementation.
   // The same lifecycle consumes the exact reconstructed data envelope.

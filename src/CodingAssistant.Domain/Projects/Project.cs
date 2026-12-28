@@ -1,3 +1,4 @@
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Domain.Projects;
@@ -34,6 +35,34 @@ public sealed class Project
 
     /// <summary>Optimistic-concurrency revision; increases on every change.</summary>
     public int Revision { get; private set; } = 1;
+
+    public ProjectLanguageTarget? LanguageTarget { get; private set; }
+    public string? LanguageTargetDigest { get; private set; }
+    public ProjectFrameworkTarget? FrameworkTarget { get; private set; }
+    public string? FrameworkTargetDigest { get; private set; }
+
+    public void SetLanguageTarget(ProjectLanguageTarget target, int expectedRevision)
+    {
+        if (expectedRevision != Revision)
+        {
+            throw new DomainException(ErrorCode.StaleRevision);
+        }
+        LanguageTarget = target.Require();
+        LanguageTargetDigest = LanguageTarget.Digest();
+        Revision++;
+    }
+
+    public void SetFrameworkTarget(ProjectFrameworkTarget target, int expectedRevision)
+    {
+        if (expectedRevision != Revision)
+            throw new DomainException(ErrorCode.StaleRevision);
+        var required = target.Require();
+        if (LanguageTarget?.Language != required.RequiredLanguage)
+            throw new DomainException(ErrorCode.InvalidInput);
+        FrameworkTarget = required;
+        FrameworkTargetDigest = required.Digest();
+        Revision++;
+    }
 
     public static Project Create(string? requestId, string? title, string? objective, DateTimeOffset now) =>
         new(ProjectId.New(), HexId.Require(requestId), CleanText(title, MaxTitleLength),

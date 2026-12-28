@@ -24,7 +24,8 @@ internal static class DocumentationEndpoints
     /// <param name="Limit">How many sources at most, up to what one selection may put behind a purpose.</param>
     public sealed record SelectionRequest(string Language, string Version, string Purpose, int Limit = 4);
 
-    public sealed record ProfileView(string ProfileId, string Language, string Authority, string Host,
+    public sealed record ProfileView(string ProfileId, int ProfileVersion, string ProfileSha256, string RegistrySha256,
+        string Language, string? Framework, string? FrameworkVersion, string Authority, string Host,
         IReadOnlyList<string> PathPrefixes, string MinimumVersion, string? MaximumVersion, string License,
         int MaximumPagesPerFetch);
 
@@ -133,9 +134,11 @@ internal static class DocumentationEndpoints
             ? purpose
             : throw new DomainException(ErrorCode.InvalidInput);
 
-    private static ProfileView View(DocumentationProfile profile) => new(profile.ProfileId,
-        profile.Language.ToString(), profile.Authority.ToString(), profile.Host, profile.PathPrefixes,
-        profile.MinimumVersion, profile.MaximumVersion, profile.License, profile.MaximumPagesPerFetch);
+    private static ProfileView View(DocumentationProfile profile) => new(profile.ProfileId, profile.ProfileVersion,
+        profile.Digest(), DocumentationSourceRegistry.Digest(), profile.Language.ToString(),
+        profile.Framework?.ToString(), profile.FrameworkVersion, profile.Authority.ToString(), profile.Host,
+        profile.PathPrefixes, profile.MinimumVersion, profile.MaximumVersion, profile.License,
+        profile.MaximumPagesPerFetch);
 
     /// <summary>The same check the other approval path makes: an exact, installed, local model.</summary>
     private static async Task<string> RequireInstalledAsync(IModelCatalog models, string model,

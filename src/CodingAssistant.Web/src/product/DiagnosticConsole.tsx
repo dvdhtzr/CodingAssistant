@@ -18,9 +18,10 @@ import { useConsoleStream } from './consoleStream';
 import { stageTitle, statusTitle } from './journeyPresentation';
 import type { JourneyState } from './journeyModel';
 import type { ActivityState } from './activity';
-import type { Destination } from './model';
+import { isKnowledgeActivity, type Destination } from './model';
 import {
   diagnosticReport,
+  knowledgeSummary,
   roleDisplayName,
   stationReading,
   stationsReadable,
@@ -288,10 +289,14 @@ export function DiagnosticConsole({
       route,
       projectId,
       projectTitle: project.value?.title ?? '',
+      projectObjective: project.value?.objective ?? null,
       runId: run.value?.run.id ?? null,
       runState: run.value?.run.state ?? null,
       runPhase: run.value?.run.phase ?? null,
+      runErrorCode: run.value?.run.errorCode ?? null,
       runModel: run.value?.run.model ?? null,
+      runCreatedUtc: run.value?.run.createdUtc ?? null,
+      runUpdatedUtc: run.value?.run.updatedUtc ?? null,
       planSha256: run.value?.run.planSha256 ?? null,
       specificationSha256: run.value?.run.specificationSha256 ?? null,
       architectureSha256: run.value?.run.architectureSha256 ?? null,
@@ -308,12 +313,40 @@ export function DiagnosticConsole({
       filter: stream?.filter ?? 'All',
       selection: selectionLabel(selection),
       selectionFacts: selectionFacts(selection, readings, model),
+      tasks:
+        run.value?.tasks.map((task) => ({
+          ordinal: Number(task.ordinal),
+          id: task.id,
+          title: task.title,
+          state: task.state,
+          summary: task.summary ?? null,
+          startedUtc: task.startedUtc ?? null,
+          completedUtc: task.completedUtc ?? null,
+        })) ?? [],
+      runEvents:
+        run.value?.events.map((event) => ({
+          sequence: Number(event.sequence),
+          kind: event.kind,
+          detail: event.detail,
+          createdUtc: event.createdUtc,
+        })) ?? [],
       roles: floorRoles.map((role) => ({
         role: roleDisplayName[role],
         state: readings.get(role)?.state ?? 'UNAVAILABLE',
         detail: readings.get(role)?.detail ?? '',
         model: model(role),
       })),
+      knowledgeEvents: displayed.feed.events
+        .filter((event) => isKnowledgeActivity(event.kind))
+        .slice(-50)
+        .map((event) => ({
+          sequence: event.sequence,
+          kind: event.kind,
+          referenceType: event.referenceType ?? null,
+          referenceId: event.referenceId ?? null,
+          createdUtc: event.createdUtc,
+          knowledge: event.knowledge,
+        })),
       events: stream?.rows ?? [],
     });
     try {
@@ -401,6 +434,27 @@ export function DiagnosticConsole({
               );
             })}
           </ul>
+        </section>
+        <section className="dx-block" aria-label="Knowledge diagnostics">
+          <h3>Knowledge diagnostics</h3>
+          {displayed.feed.events.some((event) => isKnowledgeActivity(event.kind)) ? (
+            <ul>
+              {displayed.feed.events
+                .filter((event) => isKnowledgeActivity(event.kind))
+                .slice(-8)
+                .map((event) => (
+                  <li key={event.sequence}>
+                    #{event.sequence} · {event.kind} · {event.referenceType ?? 'no reference'}
+                    {event.knowledge && knowledgeSummary(event.knowledge)
+                      ? ' · ' + knowledgeSummary(event.knowledge)
+                      : ''}
+                  </li>
+                ))}
+            </ul>
+          ) : (
+            <p>No host-recorded knowledge diagnostics in the current readback.</p>
+          )}
+          <p>Copy Diagnostics includes only bounded knowledge event metadata.</p>
         </section>
         <section className="dx-block" aria-label="Console context">
           <h3>Selection</h3>

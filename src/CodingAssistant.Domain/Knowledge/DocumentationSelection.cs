@@ -7,7 +7,8 @@ namespace CodingAssistant.Domain.Knowledge;
 /// </summary>
 public sealed record DocumentationCandidate(string SourceId, int Version, string ApprovalSha256, string Title,
     DocumentationReference Reference, DocumentationLanguage Language, DocumentationAuthority Authority,
-    DocumentationStability Stability, IReadOnlyList<KnowledgePurpose> Purposes);
+    DocumentationStability Stability, IReadOnlyList<KnowledgePurpose> Purposes,
+    DocumentationFramework? Framework = null, string? FrameworkVersion = null);
 
 /// <summary>A chosen source, and whether it describes the exact version the project targets.</summary>
 public sealed record DocumentationChoice(DocumentationCandidate Candidate, bool ExactVersion);
@@ -47,6 +48,8 @@ public static class DocumentationSelection
 
     public const string Inadmissible = "inadmissible-authority";
 
+    public const string OtherFramework = "other-framework";
+
     public const string OverBudget = "over-budget";
 
     /// <summary>
@@ -57,9 +60,22 @@ public static class DocumentationSelection
     /// standing in, so the packet can say so.
     /// </summary>
     public static DocumentationSelectionResult Select(DocumentationLanguage language, string? version,
-        KnowledgePurpose purpose, IReadOnlyList<DocumentationCandidate> candidates, int limit)
+        KnowledgePurpose purpose, IReadOnlyList<DocumentationCandidate> candidates, int limit,
+        DocumentationFramework? framework = null, string? frameworkVersion = null)
     {
         ArgumentNullException.ThrowIfNull(candidates);
+        if ((framework is null) != (frameworkVersion is null))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        if (framework is not null)
+        {
+            new ProjectFrameworkTarget(framework.Value, frameworkVersion!).Require();
+            if (language != ProjectFrameworkTarget.LanguageFor(framework.Value))
+                throw new DomainException(ErrorCode.InvalidInput);
+        }
+
         var target = DocumentationVersion.Require(language, version);
         if (!Enum.IsDefined(purpose) || limit is < 1 or > MaximumSelected ||
             candidates.Select(candidate => candidate.SourceId).Distinct(StringComparer.Ordinal).Count() !=
@@ -72,7 +88,7 @@ public static class DocumentationSelection
         var eligible = new List<DocumentationChoice>();
         foreach (var candidate in candidates.OrderBy(candidate => candidate.SourceId, StringComparer.Ordinal))
         {
-            if (Refusal(candidate, language, target, purpose) is { } reason)
+            if (Refusal(candidate, language, target, purpose, framework, frameworkVersion) is { } reason)
             {
                 skipped.Add(new DocumentationSkip(candidate.SourceId, reason));
                 continue;
@@ -100,11 +116,17 @@ public static class DocumentationSelection
 
     /// <summary>The one reason this candidate cannot be chosen, or null when it can.</summary>
     private static string? Refusal(DocumentationCandidate candidate, DocumentationLanguage language, string target,
-        KnowledgePurpose purpose)
+        KnowledgePurpose purpose, DocumentationFramework? framework, string? frameworkVersion)
     {
         if (candidate.Language != language)
         {
             return OtherLanguage;
+        }
+
+        if (framework is not null &&
+            (candidate.Framework != framework || candidate.FrameworkVersion != frameworkVersion))
+        {
+            return OtherFramework;
         }
 
         if (!DocumentationTrust.IsAdmissible(candidate.Authority))

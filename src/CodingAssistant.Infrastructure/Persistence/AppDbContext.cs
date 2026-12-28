@@ -25,6 +25,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 {
     public DbSet<Project> Projects => Set<Project>();
 
+    public DbSet<KnowledgeEvaluationReportRow> KnowledgeEvaluationReports => Set<KnowledgeEvaluationReportRow>();
+
+    public DbSet<KnowledgeEvaluationPairPlanRow> KnowledgeEvaluationPairPlans => Set<KnowledgeEvaluationPairPlanRow>();
+
     internal DbSet<KnowledgeSourceVersion> KnowledgeSources => Set<KnowledgeSourceVersion>();
 
     internal DbSet<McpCapabilityGrant> McpCapabilityGrants => Set<McpCapabilityGrant>();
@@ -135,6 +139,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Domain.Atlas.ProjectGuide> ProjectGuides => Set<Domain.Atlas.ProjectGuide>();
 
     public DbSet<Domain.Changes.ProjectChange> ProjectChanges => Set<Domain.Changes.ProjectChange>();
+
+    public DbSet<Domain.Reviews.ProjectReview> ProjectReviews => Set<Domain.Reviews.ProjectReview>();
 
     internal DbSet<Domain.Knowledge.StagedDocumentation> DocumentationStaging =>
         Set<Domain.Knowledge.StagedDocumentation>();

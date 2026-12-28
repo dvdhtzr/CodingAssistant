@@ -13,11 +13,13 @@ public sealed class DocumentationSelectionTests
         DocumentationAuthority authority = DocumentationAuthority.NormativeReference,
         DocumentationStability stability = DocumentationStability.Stable,
         DocumentationLanguage language = DocumentationLanguage.Python,
-        KnowledgePurpose purpose = KnowledgePurpose.Implementation) =>
+        KnowledgePurpose purpose = KnowledgePurpose.Implementation,
+        DocumentationFramework? framework = null, string? frameworkVersion = null) =>
         new(sourceId, 1, Sha256Hex.Of(sourceId).Value, "csv - Reader objects",
             new DocumentationReference("python-library-reference", 1, documentVersion,
-                Sha256Hex.Of(sourceId).Value[..16], "https://docs.python.org/" + documentVersion + "/library/csv.html"),
-            language, authority, stability, [purpose]);
+                Sha256Hex.Of(sourceId).Value[..16], "https://docs.python.org/" + documentVersion + "/library/csv.html",
+                Sha256Hex.Of(sourceId + " snapshot").Value),
+            language, authority, stability, [purpose], framework, frameworkVersion);
 
     [Fact]
     public void The_version_in_hand_comes_first_and_a_newer_document_is_refused()
@@ -101,6 +103,46 @@ public sealed class DocumentationSelectionTests
     }
 
     [Fact]
+    public void A_framework_target_requires_the_exact_approved_framework_profile()
+    {
+        var result = DocumentationSelection.Select(DocumentationLanguage.JavaScript, "ES2022",
+            KnowledgePurpose.Implementation,
+            [
+                Candidate("ecma", "ES2022", language: DocumentationLanguage.JavaScript),
+                Candidate("react", "ES2022", DocumentationAuthority.OfficialEcosystem,
+                    language: DocumentationLanguage.JavaScript, framework: DocumentationFramework.React,
+                    frameworkVersion: "19.3.1"),
+            ], 4, DocumentationFramework.React, "19.3.1");
+
+        Assert.Equal(["react"], result.Chosen.Select(choice => choice.Candidate.SourceId));
+        Assert.Equal(DocumentationSelection.OtherFramework,
+            Assert.Single(result.Skipped, skip => skip.SourceId == "ecma").Reason);
+    }
+
+    [Fact]
+    public void A_Unity_framework_target_selects_only_CSharp_Unity_documentation()
+    {
+        var result = DocumentationSelection.Select(DocumentationLanguage.CSharp, "12",
+            KnowledgePurpose.Implementation,
+            [
+                Candidate("csharp", "12", DocumentationAuthority.NormativeReference,
+                    language: DocumentationLanguage.CSharp),
+                Candidate("unity", "12", DocumentationAuthority.OfficialGuide,
+                    language: DocumentationLanguage.CSharp, framework: DocumentationFramework.Unity,
+                    frameworkVersion: "6000.7.1f1"),
+                Candidate("unity-other-editor", "12", DocumentationAuthority.OfficialGuide,
+                    language: DocumentationLanguage.CSharp, framework: DocumentationFramework.Unity,
+                    frameworkVersion: "6000.0.2f1"),
+            ], 4, DocumentationFramework.Unity, "6000.7.1f1");
+
+        Assert.Equal(["unity"], result.Chosen.Select(choice => choice.Candidate.SourceId));
+        Assert.Equal(DocumentationSelection.OtherFramework,
+            Assert.Single(result.Skipped, skip => skip.SourceId == "csharp").Reason);
+        Assert.Equal(DocumentationSelection.OtherFramework,
+            Assert.Single(result.Skipped, skip => skip.SourceId == "unity-other-editor").Reason);
+    }
+
+    [Fact]
     public void A_version_it_cannot_compare_or_a_purpose_it_does_not_know_is_refused_outright()
     {
         Assert.Throws<DomainException>(() => DocumentationSelection.Select(DocumentationLanguage.Python, "three",
@@ -133,6 +175,7 @@ public sealed class DocumentationSelectionTests
         Assert.Equal("3.13", reference.DocumentVersion);
         Assert.Equal(url, reference.Locator);
         Assert.Equal(snapshot.ContentSha256[..16], reference.ContentDigest);
+        Assert.Equal(snapshot.Digest(profile, Now), reference.SnapshotSha256);
     }
 
     [Fact]
@@ -143,7 +186,7 @@ public sealed class DocumentationSelectionTests
             KnowledgeClaim.Reference, "https://docs.python.org/3.13/library/csv.html", "3.13 @ " +
             Sha256Hex.Of("text").Value[..16] + " (python-library-reference v1)", "PSF-2.0", today,
             today.AddDays(180), "One version only.", [KnowledgePurpose.Implementation],
-            [new(1, Sha256Hex.Of("read").Value)]);
+            [new(1, Sha256Hex.Of("read").Value)], Sha256Hex.Of("snapshot").Value);
         Assert.Equal("python-library-reference", DocumentationApproval.Reference(documentation).ProfileId);
 
         foreach (var revision in new[]

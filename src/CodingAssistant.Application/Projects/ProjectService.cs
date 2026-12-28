@@ -1,10 +1,13 @@
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 
 namespace CodingAssistant.Application.Projects;
 
 public sealed record CreateProjectRequest(string? RequestId, string? Title, string? Objective);
+public sealed record SetProjectLanguageTargetRequest(int ExpectedRevision, ProjectLanguageTarget Target);
+public sealed record SetProjectFrameworkTargetRequest(int ExpectedRevision, ProjectFrameworkTarget Target);
 public sealed record ResetWorkflowRequest(string? RequestId, string? Scope, string? Confirmation);
 public enum WorkflowResetScope { Quality, Engineering, Plan, Architecture, Discovery, All }
 
@@ -17,6 +20,7 @@ public interface IProjectStore
 
     /// <summary>Adds the project; returns false if another create with the same request ID won.</summary>
     Task<bool> TryAddAsync(Project project, CancellationToken cancellation);
+    Task<Project> UpdateAsync(Project project, CancellationToken cancellation);
 
     /// <summary>Newest first.</summary>
     Task<IReadOnlyList<Project>> ListAsync(int limit, CancellationToken cancellation);
@@ -71,6 +75,22 @@ public sealed class ProjectService(IProjectStore projects, TimeProvider clock)
 
     public async Task<Project> GetAsync(ProjectId id, CancellationToken cancellation) =>
         await projects.FindAsync(id, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+
+    public async Task<Project> SetLanguageTargetAsync(ProjectId id, SetProjectLanguageTargetRequest request,
+        CancellationToken cancellation)
+    {
+        var project = await projects.FindAsync(id, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+        project.SetLanguageTarget(request.Target, request.ExpectedRevision);
+        return await projects.UpdateAsync(project, cancellation);
+    }
+
+    public async Task<Project> SetFrameworkTargetAsync(ProjectId id, SetProjectFrameworkTargetRequest request,
+        CancellationToken cancellation)
+    {
+        var project = await projects.FindAsync(id, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+        project.SetFrameworkTarget(request.Target, request.ExpectedRevision);
+        return await projects.UpdateAsync(project, cancellation);
+    }
 
     public Task<IReadOnlyList<Project>> ListAsync(int? limit, CancellationToken cancellation)
     {

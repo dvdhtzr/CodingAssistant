@@ -16,6 +16,12 @@ public sealed record RoleKnowledgeContext(ProjectId ProjectId, RoleKnowledgeScop
     /// <summary>Required only for existing source-producing and independent review contracts.</summary>
     public string? CanonicalSourceSha256 { get; init; }
 
+    /// <summary>Host-owned project language target bound into retrieval evidence.</summary>
+    public string? TargetDigest { get; init; }
+
+    /// <summary>Host-owned framework target bound into retrieval evidence when configured.</summary>
+    public string? FrameworkTargetDigest { get; init; }
+
     public string LeaseSourceSha256 => CanonicalSourceSha256 ?? Digest();
 
     private bool ValidReference()
@@ -50,14 +56,17 @@ public sealed record RoleKnowledgeContext(ProjectId ProjectId, RoleKnowledgeScop
         _ = ProjectId.Parse(ProjectId.Value);
         _ = HexId.Require(Search.QueryLeaseId);
         _ = KnowledgeRetrievalService.RoleQueryRequestId(Preview, HexId.Require(Search.RoleQueryNonce));
-        if (!ValidReference() ||
+        if (!Sha256Hex.IsValid(TargetDigest) ||
+            (FrameworkTargetDigest is not null && !Sha256Hex.IsValid(FrameworkTargetDigest)) || !ValidReference() ||
             Request.Confirmation != Preview.Confirmation || Search.QuerySha256 != Preview.QuerySha256 ||
             Search.Model != Preview.Model || Search.ModelDigest != Preview.ModelDigest ||
             Search.QuerySha256 != Sha256Hex.Of(Request.Query).Value ||
             Search.Citations.Count < 1 || Search.Citations.Count > Scope.MaximumResults ||
             Search.Citations.Sum(c => c.Text.Length) > Scope.CharacterBudget ||
             Search.Citations.Any(c => !Request.Sources.Any(s => s.SourceId == c.SourceId && s.Version == c.Version &&
-                s.ApprovalSha256 == c.ApprovalSha256) || Sha256Hex.Of(c.Text).Value != c.TextSha256) ||
+                s.ApprovalSha256 == c.ApprovalSha256) || Sha256Hex.Of(c.Text).Value != c.TextSha256 ||
+                (c.Documentation is not null) != (c.Kind == KnowledgeCitationKind.OfficialDocumentation) ||
+                !Enum.IsDefined(c.Kind)) ||
             Search.Citations.Select(c => (c.SourceId, c.Offset)).Distinct().Count() != Search.Citations.Count)
         {
             throw new DomainException(ErrorCode.SourceChanged);
@@ -71,6 +80,8 @@ public sealed record RoleKnowledgeContext(ProjectId ProjectId, RoleKnowledgeScop
             Preview.Confirmation,
             ReferenceId,
             CanonicalSourceSha256,
+            TargetDigest,
+            FrameworkTargetDigest,
             Search.QueryLeaseId,
             Search.RoleQueryNonce,
             Search.QuerySha256,
@@ -85,6 +96,7 @@ public sealed record RoleKnowledgeContext(ProjectId ProjectId, RoleKnowledgeScop
                 c.IndexSha256,
                 c.Offset,
                 c.TextSha256,
+                c.Kind,
             }),
         }).Value;
     }
@@ -177,6 +189,18 @@ public sealed record RoleKnowledgeEvidence(RoleKnowledgeContext Context, string 
                         LeaseId,
                         ResponseSha256,
                         Context.Scope.ModelDigest,
+                        diagnostics = Context.Search.Diagnostics is { } diagnostics ? new
+                        {
+                            diagnostics.RankingProtocol,
+                            diagnostics.Language,
+                            diagnostics.LanguageVersion,
+                            diagnostics.Framework,
+                            diagnostics.FrameworkVersion,
+                            diagnostics.SourceCount,
+                            diagnostics.CandidateCount,
+                            diagnostics.ResultCount,
+                            diagnostics.ContextCharacters,
+                        } : null,
                         count = Context.Search.Citations.Count,
                     }))),
         };
@@ -192,6 +216,7 @@ public sealed record RoleKnowledgeEvidence(RoleKnowledgeContext Context, string 
                         contextSha256 = digest,
                         Context.ReferenceId,
                         citationId = "K" + (i + 1),
+                        citation.Kind,
                         citation.SourceId,
                         citation.Version,
                         citation.ApprovalSha256,

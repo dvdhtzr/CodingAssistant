@@ -73,6 +73,7 @@ public static class KnowledgeJobWorkIdentity
             context.Scope.Purpose != grant.Purpose || context.Scope.WorkSha256 != workSha256 ||
             context.Scope.Model != grant.Model || context.Scope.ModelDigest != grant.ModelDigest ||
             context.ReferenceId != referenceId || context.CanonicalSourceSha256 != sourceSha256 ||
+            context.TargetDigest != grant.TargetDigest || context.FrameworkTargetDigest != grant.FrameworkTargetDigest ||
             context.Request.Query != grant.Query || context.Search.Model != grant.EmbeddingModel ||
             context.Search.ModelDigest != grant.EmbeddingDigest ||
             !context.Request.Sources.OrderBy(s => s.SourceId, StringComparer.Ordinal)

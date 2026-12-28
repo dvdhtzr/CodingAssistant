@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using CodingAssistant.Application.Knowledge;
+using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Capabilities;
@@ -208,6 +209,69 @@ public sealed class StorageTests
     }
 }
 
+public sealed class KnowledgeEvaluationPersistenceTests
+{
+    [Fact]
+    public async Task Evaluation_report_is_durable_idempotent_and_digest_bound()
+    {
+        await using var db = new TestDatabase();
+        await db.InitializeAsync();
+        var corpus = KnowledgeEvaluationCorpusCatalog.LoadFrozenLanguageExpertCorpus();
+        var scores = corpus.Cases.Select(subject => KnowledgeEvaluationScoring.Score(subject,
+            subject.RelevantChunkKeys.Count == 0
+                ? []
+                : [new KnowledgeEvaluationHit(subject.RelevantChunkKeys[0], subject.Language, subject.Version,
+                    subject.Authority, 100, subject.Framework, subject.FrameworkVersion)])).ToArray();
+        var report = KnowledgeEvaluationReport.Compose(corpus, scores, new string('a', 32),
+            DateTimeOffset.UtcNow);
+        var store = db.Get<IKnowledgeEvaluationStore>();
+
+        var first = await store.SaveAsync(report, CancellationToken.None);
+        var repeated = await store.SaveAsync(report, CancellationToken.None);
+        var read = await store.FindAsync(report.ReportId, CancellationToken.None);
+
+        Assert.Equal(report.Digest(), first.Digest());
+        Assert.Equal(first.Digest(), repeated.Digest());
+        Assert.NotNull(read);
+        Assert.Equal(report.Digest(), read!.Digest());
+        Assert.Throws<DomainException>(() => store.SaveAsync(report with
+        {
+            Scores = scores.Select((score, index) => index == 0 ? score with { PrecisionAtK = .5d } : score).ToArray(),
+        }, CancellationToken.None).GetAwaiter().GetResult());
+    }
+}
+
+public sealed class KnowledgeEvaluationPairPlanPersistenceTests
+{
+    [Fact]
+    public async Task Pair_plan_approval_is_exact_idempotent_and_durable()
+    {
+        await using var db = new TestDatabase();
+        await db.InitializeAsync();
+        var corpus = KnowledgeEvaluationCorpusCatalog.LoadFrozenLanguageExpertCorpus();
+        var plan = new KnowledgeEvaluationPairPlan(new string('a', 32), corpus.Digest(), corpus.Revision,
+            new string('b', 64), "Use only approved documentation.", 4_000,
+            corpus.Cases.Select(subject => subject.CaseId).ToArray()).Require(corpus);
+        var store = db.Get<IKnowledgeEvaluationPairPlanStore>();
+
+        var draft = await store.SaveDraftAsync(plan, CancellationToken.None);
+        Assert.Equal("Draft", draft.State);
+        await Assert.ThrowsAsync<DomainException>(() => store.ApproveAsync(plan.PlanId, "wrong",
+            DateTimeOffset.UtcNow, CancellationToken.None));
+        var approved = await store.ApproveAsync(plan.PlanId, plan.Confirmation(),
+            DateTimeOffset.UtcNow, CancellationToken.None);
+        var repeated = await store.ApproveAsync(plan.PlanId, "ignored after approval",
+            DateTimeOffset.UtcNow, CancellationToken.None);
+        var read = await store.FindAsync(plan.PlanId, CancellationToken.None);
+
+        Assert.Equal("Approved", approved.State);
+        Assert.Equal(approved.Plan.Digest(), repeated.Plan.Digest());
+        Assert.NotNull(read);
+        Assert.Equal("Approved", read!.State);
+        Assert.NotNull(read.ApprovedUtc);
+    }
+}
+
 public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -396,6 +460,7 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
                 context.Add(import);
                 context.Add(Domain.Atlas.ProjectGuide.Start(import, "qwen3.5:9b", null, now));
                 context.Add(Domain.Changes.ProjectChange.Start(import, "Show the date of each note.", "qwen3.5:9b", null, now));
+                context.Add(Domain.Reviews.ProjectReview.Start(import, "Tell me what is wrong with the notes list.", [], "qwen3.5:9b", null, now));
                 // Stopped, because only one run of all projects may be going on.
                 var repositoryRun = Domain.Execution.RepositoryRun.Start(import, hash, "repository:example/Project",
                     [new("App", Domain.Execution.RepositoryTool.DotNet, "App.csproj", true, false)], now);
@@ -522,8 +587,10 @@ public sealed class SchemaTests(TestDatabase db) : IClassFixture<TestDatabase>
     // Every table with a foreign key to projects; new modules are covered automatically.
     private static IEnumerable<string> ProjectScopedTables(AppDbContext context) =>
         context.Model.GetEntityTypes()
-            .Where(entity => entity.GetForeignKeys().Any(key => key.PrincipalEntityType.ClrType == typeof(Project)))
-            .Select(entity => entity.GetTableName()!);
+            .Where(entity => !entity.IsOwned() && entity.GetTableName() != "projects" &&
+                entity.GetForeignKeys().Any(key => key.PrincipalEntityType.ClrType == typeof(Project)))
+            .Select(entity => entity.GetTableName()!)
+            .Distinct(StringComparer.Ordinal);
 }
 
 public sealed class JobStoreTests(TestDatabase db) : IClassFixture<TestDatabase>

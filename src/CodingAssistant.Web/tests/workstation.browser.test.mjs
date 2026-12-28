@@ -247,6 +247,50 @@ test('copy diagnostics writes identifiers and states, and no raw prompt or paylo
   });
 });
 
+test('copy diagnostics includes bounded knowledge event metadata', async () => {
+  await withPage(
+    async (page, url) => {
+      await page.addInitScript(() => {
+        window.__copied = [];
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: (text) => (window.__copied.push(text), Promise.resolve()) },
+        });
+      });
+      await page.goto(url('engineering'));
+      const inspector = page.getByRole('region', { name: 'Diagnostic console' });
+      await page
+        .getByRole('region', { name: 'Session log' })
+        .getByRole('log', { name: 'Saved activity events' })
+        .getByRole('button', { name: /Task started/ })
+        .waitFor();
+      await inspector.getByRole('button', { name: 'COPY DIAGNOSTICS' }).click();
+      const report = await page.evaluate(() => window.__copied[0]);
+      assert.ok(report.includes('--- KNOWLEDGE DIAGNOSTICS ---'));
+      assert.ok(report.includes('KnowledgeRetrievalRefused'));
+      assert.ok(report.includes('error-code APPROVAL_MISMATCH'));
+      assert.ok(!report.includes('RAW-PROMPT'));
+      assert.ok(!report.includes('RAW-PAYLOAD'));
+    },
+    {
+      activity: [
+        ...events,
+        {
+          sequence: 4,
+          actor: 'Host',
+          kind: 'KnowledgeRetrievalRefused',
+          category: 'Diagnostics',
+          label: 'Knowledge approval refused',
+          origin: 'HostObservation',
+          referenceType: 'error-code',
+          referenceId: 'APPROVAL_MISMATCH',
+          createdUtc: time,
+        },
+      ],
+    },
+  );
+});
+
 test('copy diagnostics carries the selected object, exactly as the inspector shows it', async () => {
   await withPage(async (page, url, writes) => {
     await page.addInitScript(() => {
@@ -272,7 +316,9 @@ test('copy diagnostics carries the selected object, exactly as the inspector sho
     const shown = await inspector.getByLabel('Selected node').innerText();
     await inspector.getByRole('button', { name: 'COPY DIAGNOSTICS' }).click();
     const report = await page.evaluate(() => window.__copied[window.__copied.length - 1]);
-    const section = report.split('--- SELECTED OBJECT ---')[1].split('--- HOST ---')[0];
+    const section = report
+      .split('--- SELECTED OBJECT ---')[1]
+      .split('--- ENGINEERING TASKS ---')[0];
     const rows = section.trim().split('\n');
     // The inspector draws term and value on their own lines; the block joins them.
     const drawn = shown.trim().split('\n');

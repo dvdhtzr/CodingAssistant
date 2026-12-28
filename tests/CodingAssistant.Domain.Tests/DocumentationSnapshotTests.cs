@@ -123,4 +123,31 @@ public sealed class DocumentationSnapshotTests
         Assert.False(snapshot.Matches(DocumentationLanguage.Rust, "3.13.1"));
         Assert.False(snapshot.Matches(DocumentationLanguage.Python, null));
     }
+
+    [Fact]
+    public void A_framework_snapshot_binds_the_exact_framework_profile()
+    {
+        var profile = ReactProfile;
+        var snapshot = ReactSnapshot(profile);
+
+        snapshot.Require(profile, Now);
+        Assert.True(snapshot.Digest(profile, Now).Length == Sha256Hex.Length);
+        Assert.Throws<DomainException>(() => (snapshot with { Framework = null, FrameworkVersion = null })
+            .Require(profile, Now));
+        Assert.Throws<DomainException>(() => snapshot.Require(Profile(), Now));
+    }
+
+    private static DocumentationSnapshot ReactSnapshot(DocumentationProfile profile) => new(
+        DocumentationLanguage.JavaScript, "ES2024", profile.ProfileId, profile.ProfileVersion,
+        profile.Digest(), "https://react.dev/reference/useEffect", "https://react.dev/reference/useEffect",
+        Retrieved, Sha256Hex.Of("react useEffect reference").Value, "19.3.1", ["useEffect"],
+        profile.Authority, profile.Stability, profile.License, DocumentationCacheStatus.Fetched,
+        profile.ParserVersion, profile.ChunkerVersion, profile.Framework, profile.FrameworkVersion);
+
+    private static DocumentationProfile ReactProfile => new DocumentationProfile(
+        "react-best-practices", 1, DocumentationLanguage.JavaScript, "ES2015", null,
+        DocumentationAuthority.OfficialEcosystem, DocumentationStability.Stable, "react.dev", false, 0,
+        ["/blog/", "/learn/", "/reference/"], "text/html", "React license terms",
+        DocumentationHtml.ParserVersion, DocumentationPage.ChunkerVersion, 524_288, 8,
+        DocumentationFramework.React, "19.3.1").Require();
 }

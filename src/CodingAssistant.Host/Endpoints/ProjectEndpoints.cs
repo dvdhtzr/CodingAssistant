@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Projects;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Host.Errors;
@@ -8,10 +9,14 @@ namespace CodingAssistant.Host.Endpoints;
 /// <summary>Project create/list/get/delete (v1 <c>/api/tasks</c>).</summary>
 public static class ProjectEndpoints
 {
-    public sealed record ProjectView(string Id, string Title, string Objective, DateTimeOffset CreatedUtc, int Revision)
+    public sealed record ProjectView(string Id, string Title, string Objective, DateTimeOffset CreatedUtc, int Revision,
+        ProjectLanguageTarget? LanguageTarget, string? LanguageTargetDigest,
+        ProjectFrameworkTarget? FrameworkTarget, string? FrameworkTargetDigest)
     {
         public static ProjectView From(Project project) =>
-            new(project.Id.Value, project.Title, project.Objective, project.CreatedUtc, project.Revision);
+            new(project.Id.Value, project.Title, project.Objective, project.CreatedUtc, project.Revision,
+                project.LanguageTarget, project.LanguageTargetDigest, project.FrameworkTarget,
+                project.FrameworkTargetDigest);
     }
 
     public sealed record ResetWorkflowResult(bool Reset, string? Scope);
@@ -38,6 +43,15 @@ public static class ProjectEndpoints
             .WithName("V9GetProject").Produces<ProjectView>()
             .Produces<ErrorResults.ErrorView>(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status401Unauthorized)
             .Produces<ErrorResults.ErrorView>(StatusCodes.Status404NotFound);
+
+        api.MapPut("/projects/{projectId}/language-target", async (string projectId,
+            SetProjectLanguageTargetRequest request, ProjectService projects, CancellationToken cancellation) =>
+            Results.Ok(ProjectView.From(await projects.SetLanguageTargetAsync(ProjectId.Parse(projectId), request, cancellation))));
+
+        api.MapPut("/projects/{projectId}/framework-target", async (string projectId,
+            SetProjectFrameworkTargetRequest request, ProjectService projects, CancellationToken cancellation) =>
+            Results.Ok(ProjectView.From(await projects.SetFrameworkTargetAsync(ProjectId.Parse(projectId), request,
+                cancellation))));
 
         api.MapDelete("/projects/{projectId}", async (string projectId, ProjectService projects,
             CancellationToken cancellation) =>

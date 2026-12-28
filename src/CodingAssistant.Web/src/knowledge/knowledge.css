@@ -53,6 +53,11 @@
   border-color: #f1cd8b !important;
 }
 
+.evaluation-readback {
+  border-left: 3px solid #7ab8ff;
+  padding-left: 0.75rem;
+}
+
 /* Documentation curation: the owner reads a pinned page, then approves what it yielded. */
 .documentation-curation pre {
   white-space: pre-wrap;

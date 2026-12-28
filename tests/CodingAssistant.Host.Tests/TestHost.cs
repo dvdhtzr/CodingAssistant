@@ -7,6 +7,7 @@ using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Infrastructure.Execution;
@@ -202,7 +203,11 @@ public sealed class TestHost : WebApplicationFactory<Program>
         var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
         var contexts = Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using var context = await contexts.CreateDbContextAsync();
-        return await context.Projects.AsNoTracking().SingleAsync(p => p.Id == new ProjectId(id!));
+        var project = await context.Projects.SingleAsync(p => p.Id == new ProjectId(id!));
+        project.SetLanguageTarget(new ProjectLanguageTarget(DocumentationLanguage.Python, "3.13", "CPython",
+            DocumentationStability.Stable), project.Revision);
+        await context.SaveChangesAsync();
+        return project;
     }
 
     protected override void Dispose(bool disposing)
@@ -442,6 +447,11 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
     /// <summary>Answers about a requested change, one for each model call.</summary>
     public ConcurrentQueue<string> ChangeReplies { get; } = new();
 
+    public ConcurrentQueue<string> ReviewReplies { get; } = new();
+
+    /// <summary>Everything a review call put in front of the model, so a test can check what it was shown.</summary>
+    public ConcurrentQueue<string> ReviewMessages { get; } = new();
+
     public string LeadReply { get; set; } = """{"disposition":"Approved","summary":"No static concerns were found.","findings":[]}""";
 
     /// <summary>The Lead answer to a recheck, which asks for verdicts. Null means the Lead answers with <see cref="LeadReply"/>.</summary>
@@ -464,6 +474,8 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
         AgentPurpose.TechnicalLead => new TechnicalLeadRouted(this),
         AgentPurpose.ProjectGuide => new GuideRouted(this),
         AgentPurpose.ProjectChange => new Fixed(this, ChangeReplies.TryDequeue(out var answer) ? answer : "{}"),
+        AgentPurpose.ProjectReview => new Recorded(this, ReviewMessages,
+            ReviewReplies.TryDequeue(out var reviewed) ? reviewed : "{}"),
         AgentPurpose.WebTestList => new GatedFixed(this, WebTestReply, WebTestGate),
         _ => this,
     };
@@ -670,6 +682,27 @@ public sealed class ScriptedChat : IChatClientFactory, IChatClient
             var assigned = owner.LeadFileReplies.FirstOrDefault(pair => messages.Any(message =>
                 message.Text?.StartsWith("ASSIGNED FILE (data): " + pair.Key + "\n", StringComparison.Ordinal) == true));
             return new ChatResponse(new ChatMessage(ChatRole.Assistant, recheck ?? assigned.Value ?? owner.LeadReply));
+        }
+
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>A fixed answer that also keeps what it was asked, for a test that checks the prompt itself.</summary>
+    private sealed class Recorded(ScriptedChat owner, ConcurrentQueue<string> asked, string answer) : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            owner.SystemPrompts.Enqueue(options?.Instructions ?? "");
+            asked.Enqueue((options?.Instructions ?? "") + "\n" + string.Join('\n', messages.Select(message => message.Text)));
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)));
         }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,

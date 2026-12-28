@@ -10,6 +10,7 @@ public enum DocumentationLanguage
     CSharp,
     JavaScript,
     Rust,
+    TypeScript,
 }
 
 /// <summary>

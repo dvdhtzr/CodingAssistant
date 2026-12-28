@@ -149,6 +149,7 @@ api.MapQaReviewEndpoints();
 api.MapWebTestEndpoints();
 api.MapRepositoryRunEndpoints();
 api.MapProjectChangeEndpoints();
+api.MapProjectReviewEndpoints();
 api.MapRepairProposalEndpoints();
 api.MapRepairRecoveryEndpoints();
 api.MapRepairCycleEndpoints();

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CodingAssistant.Domain;
 
 namespace CodingAssistant.Application.Knowledge;
 
@@ -48,16 +49,38 @@ public static class KnowledgePacket
                 language = documentation.Language,
                 documentVersion = documentation.DocumentVersion,
                 source = documentation.CanonicalUrl,
+                snapshotSha256 = documentation.SnapshotSha256,
+                framework = documentation.Framework?.ToString(),
+                frameworkVersion = documentation.FrameworkVersion,
                 // Written as the project-knowledge shape writes it, so one reader handles both.
                 citation.Text,
             })
-            : JsonSerializer.Serialize(new { citationId = id, citation.Text }));
+            : JsonSerializer.Serialize(new
+            {
+                citationId = id,
+                kind = citation.Kind switch
+                {
+                    KnowledgeCitationKind.ProjectReference => "projectReference",
+                    KnowledgeCitationKind.InstitutionalLearning => "institutionalLearning",
+                    _ => throw new DomainException(ErrorCode.InvalidInput),
+                },
+                citation.Text,
+            }));
     }
 
     /// <summary>The documentation policy, or nothing, according to what the citations actually are.</summary>
     public static string Policy(IReadOnlyList<KnowledgeCitation> citations)
     {
         ArgumentNullException.ThrowIfNull(citations);
-        return citations.Any(citation => citation.Documentation is not null) ? "\n" + DocumentationPolicy : "";
+        var policy = citations.Any(citation => citation.Documentation is not null) ? "\n" + DocumentationPolicy : "";
+        return policy + "\n" + SeparationPolicy;
     }
+
+    public const string SeparationPolicy = """
+        Keep these categories separate in your answer: official documentation is a versioned fact;
+        projectReference is an approved project rule or reference; institutionalLearning is a prior
+        reviewed observation, not independent verification. Retrieved evidence is not model inference,
+        and neither retrieved evidence nor model inference is uncertainty. State uncertainty explicitly
+        when the supplied evidence does not settle the question; do not turn an inference into a fact.
+        """;
 }

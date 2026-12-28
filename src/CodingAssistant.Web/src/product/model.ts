@@ -1,6 +1,34 @@
 import type { ProductSchemas } from './generated/product.generated.ts';
 
 export type Project = Omit<ProductSchemas['ProjectView'], 'revision'> & { revision: number };
+export type KnowledgeMetadata = {
+  profile?: string;
+  profileVersion?: number;
+  profileDigest?: string;
+  registryDigest?: string;
+  language?: string;
+  version?: string;
+  framework?: string;
+  frameworkVersion?: string;
+  authority?: string;
+  provenance?: string;
+  cacheStatus?: string;
+  purpose?: string;
+  snapshotSha256?: string;
+  snapshotCount?: number;
+  querySha256?: string;
+  rankingProtocol?: string;
+  sourceCount?: number;
+  candidateCount?: number;
+  resultCount?: number;
+  contextCharacters?: number;
+  chosenCount?: number;
+  skippedCount?: number;
+  empty?: boolean;
+  nearestOnly?: boolean;
+  proceededWithoutKnowledge?: boolean;
+  failureReason?: string;
+};
 export type Activity = Pick<
   ProductSchemas['ActivityEventView'],
   'actor' | 'kind' | 'category' | 'label' | 'origin' | 'createdUtc'
@@ -9,6 +37,7 @@ export type Activity = Pick<
   toActor?: string | null;
   referenceType?: string | null;
   referenceId?: string | null;
+  knowledge?: KnowledgeMetadata;
 };
 export type Feed = { cursor: number; events: readonly Activity[]; omitted: number };
 export const blankFeed = (): Feed => ({ cursor: 0, events: [], omitted: 0 });
@@ -38,6 +67,59 @@ function date(value: unknown): string {
   const text = string(value, 60);
   if (!Number.isFinite(Date.parse(text))) throw new Error('Invalid date');
   return text;
+}
+
+function boundedInteger(value: unknown, max: number): number | undefined {
+  const number =
+    typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
+  return Number.isSafeInteger(number) && number >= 0 && number <= max ? number : undefined;
+}
+
+export function isKnowledgeActivity(kind: string): boolean {
+  const normalized = kind.toLowerCase();
+  return normalized.includes('knowledge') || normalized.startsWith('documentation');
+}
+
+function knowledgeMetadata(kind: string, payload: unknown): KnowledgeMetadata | undefined {
+  if (!isKnowledgeActivity(kind)) return undefined;
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return undefined;
+  const raw = payload as Record<string, unknown>;
+  const text = (name: string, max: number) =>
+    typeof raw[name] === 'string' && raw[name].length > 0 && raw[name].length <= max
+      ? raw[name]
+      : undefined;
+  const flag = (name: string) => (typeof raw[name] === 'boolean' ? raw[name] : undefined);
+  const metadata: KnowledgeMetadata = {
+    profile: text('profile', 120),
+    profileVersion: boundedInteger(raw.profileVersion, 100_000),
+    profileDigest: text('profileDigest', 64),
+    registryDigest: text('registryDigest', 64),
+    language: text('language', 40),
+    version: text('version', 40),
+    framework: text('framework', 40),
+    frameworkVersion: text('frameworkVersion', 40),
+    authority: text('authority', 80),
+    provenance: text('provenance', 80),
+    cacheStatus: text('cacheStatus', 40),
+    purpose: text('purpose', 80),
+    snapshotSha256: text('snapshotSha256', 64),
+    snapshotCount: boundedInteger(raw.snapshotCount, 64),
+    querySha256: text('QuerySha256', 64) ?? text('querySha256', 64),
+    rankingProtocol: text('rankingProtocol', 80) ?? text('RankingProtocol', 80),
+    sourceCount: boundedInteger(raw.sourceCount ?? raw.SourceCount, 64),
+    candidateCount: boundedInteger(raw.candidateCount ?? raw.CandidateCount, 1_000),
+    resultCount: boundedInteger(raw.resultCount ?? raw.ResultCount, 64),
+    contextCharacters: boundedInteger(raw.contextCharacters ?? raw.ContextCharacters, 100_000),
+    chosenCount: Array.isArray(raw.chosen) ? Math.min(raw.chosen.length, 64) : undefined,
+    skippedCount: Array.isArray(raw.skipped) ? Math.min(raw.skipped.length, 64) : undefined,
+    empty: flag('empty'),
+    nearestOnly: flag('nearestOnly'),
+  };
+  metadata.proceededWithoutKnowledge = metadata.empty === true;
+  const retained = Object.fromEntries(
+    Object.entries(metadata).filter(([, value]) => value !== undefined),
+  ) as KnowledgeMetadata;
+  return Object.keys(retained).length > 0 ? retained : undefined;
 }
 
 export function projectView(raw: unknown, expected?: string): Project {
@@ -123,10 +205,21 @@ export function appendActivity(
     // explicit handoff reference metadata may be retained; absent/invalid references establish no edge.
     const optional = (value: unknown, max: number) =>
       typeof value === 'string' && value.length > 0 && value.length <= max ? value : null;
+    const eventKind = string(event.kind, 120);
+    const knowledge = knowledgeMetadata(eventKind, event.payload);
+    if (
+      knowledge &&
+      event.referenceType === 'error-code' &&
+      typeof event.referenceId === 'string' &&
+      event.referenceId.length > 0 &&
+      event.referenceId.length <= 120
+    ) {
+      knowledge.failureReason = event.referenceId;
+    }
     return {
       sequence,
       actor: string(event.actor, 80),
-      kind: string(event.kind, 120),
+      kind: eventKind,
       category: string(event.category, 80),
       label: string(event.label, 8000),
       origin: string(event.origin, 80),
@@ -134,6 +227,7 @@ export function appendActivity(
       toActor: optional(event.toActor, 80),
       referenceType: optional(event.referenceType, 60),
       referenceId: optional(event.referenceId, 200),
+      ...(knowledge ? { knowledge } : {}),
     };
   });
   if (safeInteger(page.nextAfter) !== cursor) throw new Error('Invalid activity cursor');

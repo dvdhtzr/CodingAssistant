@@ -1,0 +1,772 @@
+{
+  "comment": "Shared decision vectors. Both tools/m4/generated_execution_grant.mjs and the .NET GeneratedVerificationAdmission must reach these answers; a test on each side reads this file. No vector here admits execution: an empty blocker list still ends in EXECUTION_ADAPTER_NOT_QUALIFIED.",
+  "schemaVersion": 1,
+  "readUtc": "2026-12-25T12:00:00.000Z",
+  "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+  "cases": [
+    {
+      "name": "everything the host could establish is established",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T11:00:00.000Z",
+          "expiresUtc": "2026-12-25T13:00:00.000Z",
+          "spentByAttemptId": null
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": true,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T11:55:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": []
+    },
+    {
+      "name": "the authorization was already spent on another attempt",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T11:00:00.000Z",
+          "expiresUtc": "2026-12-25T13:00:00.000Z",
+          "spentByAttemptId": "b2c4b2c4b2c4b2c4b2c4b2c4b2c4b2c4"
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": true,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T11:55:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "DURABLE_OWNER_EXECUTION_AUTHORIZATION_REQUIRED"
+      ]
+    },
+    {
+      "name": "the phrase names a different subject",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T11:00:00.000Z",
+          "expiresUtc": "2026-12-25T13:00:00.000Z",
+          "spentByAttemptId": null
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION b689d048c691ecb41faac2794e8d2ead69afa42a2d06aad26af3002de6217bde",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": true,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T11:55:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "DURABLE_OWNER_EXECUTION_AUTHORIZATION_REQUIRED"
+      ]
+    },
+    {
+      "name": "the owner said yes after the host read it back",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T12:30:00.000Z",
+          "expiresUtc": "2026-12-25T13:30:00.000Z",
+          "spentByAttemptId": null
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": true,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T11:55:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "DURABLE_OWNER_EXECUTION_AUTHORIZATION_REQUIRED"
+      ]
+    },
+    {
+      "name": "the authorization has expired",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T09:00:00.000Z",
+          "expiresUtc": "2026-12-25T10:00:00.000Z",
+          "spentByAttemptId": null
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": true,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T11:55:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "DURABLE_OWNER_EXECUTION_AUTHORIZATION_REQUIRED"
+      ]
+    },
+    {
+      "name": "the profile is not qualified",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T11:00:00.000Z",
+          "expiresUtc": "2026-12-25T13:00:00.000Z",
+          "spentByAttemptId": null
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": true,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T11:55:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "UNQUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "EVALUATION_RUNTIME_UNQUALIFIED"
+      ]
+    },
+    {
+      "name": "the receipt answers a challenge this host did not reserve",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T11:00:00.000Z",
+          "expiresUtc": "2026-12-25T13:00:00.000Z",
+          "spentByAttemptId": null
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "00f064d50840520e8592533977d369ac8feb6606ca045cb850b5fd49f3990930",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": true,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T11:55:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "HOST_PROVENANCE_NOT_ESTABLISHED"
+      ]
+    },
+    {
+      "name": "the receipt is for another attempt",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T11:00:00.000Z",
+          "expiresUtc": "2026-12-25T13:00:00.000Z",
+          "spentByAttemptId": null
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "c5d6c5d6c5d6c5d6c5d6c5d6c5d6c5d6",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": true,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T11:55:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "HOST_PROVENANCE_NOT_ESTABLISHED"
+      ]
+    },
+    {
+      "name": "the run had a network",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T11:00:00.000Z",
+          "expiresUtc": "2026-12-25T13:00:00.000Z",
+          "spentByAttemptId": null
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": false,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T11:55:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "HOST_PROVENANCE_NOT_ESTABLISHED"
+      ]
+    },
+    {
+      "name": "an image was pulled",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T11:00:00.000Z",
+          "expiresUtc": "2026-12-25T13:00:00.000Z",
+          "spentByAttemptId": null
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": true,
+          "imagePulled": true,
+          "recordedAtUtc": "2026-12-25T11:55:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "HOST_PROVENANCE_NOT_ESTABLISHED"
+      ]
+    },
+    {
+      "name": "the container was not confirmed removed",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T11:00:00.000Z",
+          "expiresUtc": "2026-12-25T13:00:00.000Z",
+          "spentByAttemptId": null
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": false,
+          "networkDisabled": true,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T11:55:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "HOST_PROVENANCE_NOT_ESTABLISHED"
+      ]
+    },
+    {
+      "name": "the receipt predates the reservation it answers",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T11:00:00.000Z",
+          "expiresUtc": "2026-12-25T13:00:00.000Z",
+          "spentByAttemptId": null
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": true,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T11:40:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "HOST_PROVENANCE_NOT_ESTABLISHED"
+      ]
+    },
+    {
+      "name": "the receipt is dated in the future",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T11:00:00.000Z",
+          "expiresUtc": "2026-12-25T13:00:00.000Z",
+          "spentByAttemptId": null
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": true,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T13:30:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "HOST_PROVENANCE_NOT_ESTABLISHED"
+      ]
+    },
+    {
+      "name": "the guest refused and said why",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T11:00:00.000Z",
+          "expiresUtc": "2026-12-25T13:00:00.000Z",
+          "spentByAttemptId": null
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": true,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T11:55:00.000Z",
+          "reason": "SECURITY_CASES_FAILED"
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "HOST_PROVENANCE_NOT_ESTABLISHED"
+      ]
+    },
+    {
+      "name": "neither half is answered",
+      "attempt": {
+        "subject": {
+          "artifactSha256": "c7c5c1d70c5dec4416ab6158afd0b223ef40c29b1dc1f97ed9428b94d4cadb1c",
+          "scopeSha256": "5f161c9149882e0e10124bc5dd5c11f0fbe8ec452edd52bcec76b01e9252cb33",
+          "reviewBindingSha256": "21d8c4fd758066d5ae8618e6204a105467a735bf735d29b9b3073bb2d8d9afa0",
+          "planSha256": "64879f7d6b960a01909762d911a32d4582c20010c5641ee90278b644a9e3b525",
+          "profileId": "static-web",
+          "profileVersion": "0.1.0",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        },
+        "authorization": {
+          "authorizationId": "cbb82ebec6051b780ad26655ee48b5b4",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "grantedUtc": "2026-12-25T11:00:00.000Z",
+          "expiresUtc": "2026-12-25T13:00:00.000Z",
+          "spentByAttemptId": "b2c4b2c4b2c4b2c4b2c4b2c4b2c4b2c4"
+        },
+        "confirmation": "AUTHORIZE GENERATED VERIFICATION e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+        "reservation": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "reservedUtc": "2026-12-25T11:50:00.000Z"
+        },
+        "receipt": {
+          "attemptId": "a3f1a3f1a3f1a3f1a3f1a3f1a3f1a3f1",
+          "challengeSha256": "2dd00bd77e0222ced882665481a9c1d9f907309d16e05ed007a1ea63928477a9",
+          "subjectSha256": "e76a49e50021a2552f705226443fff45d76d5a98cd90855f6ddd9bc4182ce163",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "containerRemoved": true,
+          "networkDisabled": false,
+          "imagePulled": false,
+          "recordedAtUtc": "2026-12-25T11:55:00.000Z",
+          "reason": null
+        },
+        "profile": {
+          "profileId": "static-web",
+          "version": "0.1.0",
+          "qualificationStatus": "QUALIFIED",
+          "toolchainImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9",
+          "evaluatorImageDigest": "sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9"
+        }
+      },
+      "blockers": [
+        "DURABLE_OWNER_EXECUTION_AUTHORIZATION_REQUIRED",
+        "HOST_PROVENANCE_NOT_ESTABLISHED"
+      ]
+    }
+  ]
+}

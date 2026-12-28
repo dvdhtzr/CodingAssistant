@@ -1,12 +1,50 @@
 using CodingAssistant.Domain.Activity;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CodingAssistant.Infrastructure.Persistence;
+
+internal sealed class KnowledgeEvaluationReportConfiguration : IEntityTypeConfiguration<KnowledgeEvaluationReportRow>
+{
+    public void Configure(EntityTypeBuilder<KnowledgeEvaluationReportRow> entity)
+    {
+        entity.ToTable("knowledge_evaluation_reports");
+        entity.HasKey(row => row.ReportId);
+        entity.Property(row => row.ReportId).HasMaxLength(HexId.Length).HasColumnName("report_id");
+        entity.Property(row => row.CorpusId).HasMaxLength(80).HasColumnName("corpus_id");
+        entity.Property(row => row.CorpusRevision).HasColumnName("corpus_revision");
+        entity.Property(row => row.CorpusSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("corpus_sha256");
+        entity.Property(row => row.ReportSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("report_sha256");
+        entity.Property(row => row.ScoresJson).HasColumnName("scores_json");
+        entity.Property(row => row.RecordedUtc).HasColumnName("recorded_utc");
+        entity.HasIndex(row => new { row.CorpusId, row.CorpusRevision }).HasDatabaseName("ix_knowledge_evaluation_corpus");
+    }
+}
+
+internal sealed class KnowledgeEvaluationPairPlanConfiguration : IEntityTypeConfiguration<KnowledgeEvaluationPairPlanRow>
+{
+    public void Configure(EntityTypeBuilder<KnowledgeEvaluationPairPlanRow> entity)
+    {
+        entity.ToTable("knowledge_evaluation_pair_plans");
+        entity.HasKey(row => row.PlanId);
+        entity.Property(row => row.PlanId).HasMaxLength(HexId.Length).HasColumnName("plan_id");
+        entity.Property(row => row.CorpusSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("corpus_sha256");
+        entity.Property(row => row.CorpusRevision).HasColumnName("corpus_revision");
+        entity.Property(row => row.ModelDigest).HasMaxLength(Sha256Hex.Length).HasColumnName("model_digest");
+        entity.Property(row => row.Task).HasMaxLength(500).HasColumnName("task");
+        entity.Property(row => row.CharacterBudget).HasColumnName("character_budget");
+        entity.Property(row => row.CaseIdsJson).HasColumnName("case_ids_json");
+        entity.Property(row => row.PlanSha256).HasMaxLength(Sha256Hex.Length).HasColumnName("plan_sha256");
+        entity.Property(row => row.State).HasMaxLength(20).HasColumnName("state");
+        entity.Property(row => row.ApprovedUtc).HasColumnName("approved_utc");
+        entity.HasIndex(row => row.PlanSha256).IsUnique().HasDatabaseName("ux_knowledge_pair_plan_sha256");
+    }
+}
 
 internal sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
 {
@@ -21,6 +59,20 @@ internal sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         entity.Property(p => p.Objective).HasMaxLength(Project.MaxObjectiveLength).HasColumnName("objective");
         entity.Property(p => p.CreatedUtc).HasColumnName("created_utc");
         entity.Property(p => p.Revision).IsConcurrencyToken().HasColumnName("revision");
+        entity.OwnsOne(p => p.LanguageTarget, target =>
+        {
+            target.Property(x => x.Language).HasConversion<string>().HasColumnName("language");
+            target.Property(x => x.LanguageVersion).HasColumnName("language_version");
+            target.Property(x => x.RuntimeFamily).HasColumnName("runtime_family");
+            target.Property(x => x.Stability).HasConversion<string>().HasColumnName("stability");
+        });
+        entity.Property(p => p.LanguageTargetDigest).HasMaxLength(Sha256Hex.Length).HasColumnName("language_target_digest");
+        entity.OwnsOne(p => p.FrameworkTarget, target =>
+        {
+            target.Property(x => x.Framework).HasConversion<string>().IsRequired().HasColumnName("framework");
+            target.Property(x => x.FrameworkVersion).IsRequired().HasColumnName("framework_version");
+        });
+        entity.Property(p => p.FrameworkTargetDigest).HasMaxLength(Sha256Hex.Length).HasColumnName("framework_target_digest");
     }
 }
 

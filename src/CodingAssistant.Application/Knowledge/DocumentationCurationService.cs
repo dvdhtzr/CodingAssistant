@@ -48,7 +48,7 @@ public sealed class DocumentationCurationService(IDocumentationFetcher fetcher, 
             Actor: ActivityActor.HumanOwner,
             ReferenceType: "DocumentationProfile",
             ReferenceId: profile.ProfileId,
-            PayloadJson: Payload(profile, version, pages)));
+            PayloadJson: Payload(profile, version, pages, passages, now)));
 
         // The rows are built from the read event, so each passage can cite it as its evidence.
         var staged = await staging.StageAsync(projectId, read, (sequence, digest) =>
@@ -117,12 +117,23 @@ public sealed class DocumentationCurationService(IDocumentationFetcher fetcher, 
 
     /// <summary>Which profile, which version and which addresses were read. No page text.</summary>
     private static string Payload(DocumentationProfile profile, string version,
-        IReadOnlyList<DocumentationFetch> pages) =>
+        IReadOnlyList<DocumentationFetch> pages,
+        IReadOnlyList<(DocumentationSnapshot Snapshot, DocumentationExcerpt Excerpt)> passages,
+        DateTimeOffset now) =>
         JsonSerializer.Serialize(new
         {
             profile = profile.ProfileId,
             profileVersion = profile.ProfileVersion,
+            profileDigest = profile.Digest(),
+            registryDigest = DocumentationSourceRegistry.Digest(),
             language = profile.Language.ToString(),
+            framework = profile.Framework?.ToString(),
+            frameworkVersion = profile.FrameworkVersion,
+            authority = profile.Authority.ToString(),
+            provenance = "PinnedOfficialProfile",
+            cacheStatus = DocumentationCacheStatus.Fetched.ToString(),
+            snapshotCount = passages.Count,
+            snapshotSha256 = passages.Count == 1 ? passages[0].Snapshot.Digest(profile, now) : null,
             version,
             addresses = pages.Select(page => page.CanonicalUrl).ToArray(),
         });

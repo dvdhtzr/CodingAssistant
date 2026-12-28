@@ -89,6 +89,14 @@ public sealed class KnowledgeJobEndpointTests
         var pinned = Assert.Single(preview.GetProperty("grant").GetProperty("sources").EnumerateArray());
         Assert.Equal(pin.sourceId, pinned.GetProperty("sourceId").GetString());
         Assert.Equal(pin.approvalSha256, pinned.GetProperty("approvalSha256").GetString());
+        var selection = preview.GetProperty("documentationSelection");
+        Assert.Equal("Python", selection.GetProperty("language").GetString());
+        Assert.Equal("3.13", selection.GetProperty("version").GetString());
+        Assert.Equal("Implementation", selection.GetProperty("purpose").GetString());
+        Assert.Equal(JsonValueKind.Null, selection.GetProperty("framework").ValueKind);
+        Assert.Equal(JsonValueKind.Null, selection.GetProperty("frameworkVersion").ValueKind);
+        Assert.Equal(csv, Assert.Single(selection.GetProperty("chosen").EnumerateArray())
+            .GetProperty("canonicalUrl").GetString());
 
         // Both at once is not something to confirm: one origin for the pins, or the other.
         var both = engineering with

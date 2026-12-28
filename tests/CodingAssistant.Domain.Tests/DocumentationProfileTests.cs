@@ -43,6 +43,8 @@ public sealed class DocumentationProfileTests
         Profile() with { MaximumFetchBytes = 8_388_608 },
         Profile() with { MaximumPagesPerFetch = 0 },
         Profile() with { MaximumPagesPerFetch = 65 },
+        Profile() with { Framework = DocumentationFramework.React },
+        Profile() with { Framework = DocumentationFramework.React, FrameworkVersion = "18.3.0" },
     ];
 
     [Fact]
@@ -107,5 +109,45 @@ public sealed class DocumentationProfileTests
         Assert.Equal("3.13", profile.Segment("3.13.2"));
         Assert.Equal(ErrorCode.InvalidVersion,
             Assert.Throws<DomainException>(() => profile.RequireServed("3.14")).Error);
+    }
+
+    [Fact]
+    public void A_framework_profile_is_layered_on_javascript_and_binds_the_framework_version()
+    {
+        var profile = Profile() with
+        {
+            Language = DocumentationLanguage.JavaScript,
+            MinimumVersion = "ES2015",
+            Host = "react.dev",
+            PathPrefixes = ["/learn/"],
+            Framework = DocumentationFramework.React,
+            FrameworkVersion = "19.3.1",
+        };
+
+        Assert.Same(profile, profile.Require());
+        Assert.NotEqual(profile.Digest(), (profile with { FrameworkVersion = "19.3.2" }).Digest());
+        Assert.Throws<DomainException>(() => (profile with { Language = DocumentationLanguage.Python })
+            .Require());
+    }
+
+    [Fact]
+    public void A_unity_framework_profile_is_layered_on_csharp_and_binds_the_editor_version()
+    {
+        var profile = Profile() with
+        {
+            Language = DocumentationLanguage.CSharp,
+            MinimumVersion = "12",
+            Host = "docs.unity3d.com",
+            VersionInPath = false,
+            VersionPathComponents = 0,
+            PathPrefixes = ["/Manual/"],
+            Framework = DocumentationFramework.Unity,
+            FrameworkVersion = "6000.7.1f1",
+        };
+
+        Assert.Same(profile, profile.Require());
+        Assert.NotEqual(profile.Digest(), (profile with { FrameworkVersion = "6000.0.2f1" }).Digest());
+        Assert.Throws<DomainException>(() => (profile with { Language = DocumentationLanguage.JavaScript })
+            .Require());
     }
 }

@@ -93,4 +93,27 @@ public sealed class AtlasImportEndpointTests(TestHost host) : IClassFixture<Test
             HttpStatusCode.Conflict, "ATLAS_IMPORT_LIMIT");
         await Json(await ImportAsync(client, url, "https://github.com/example/Project", new string('1', 40))); // Still idempotent.
     }
+
+    [Fact]
+    public async Task Unity_static_profile_is_project_scoped_and_never_claims_runtime_verification()
+    {
+        var client = host.CreateAuthenticatedClient();
+        var project = await host.SeedProjectAsync("Unity static profile");
+        host.Archives.Served = FixtureArchiveDownloader.Build(
+            ("Unity-root/ProjectSettings/ProjectVersion.txt", "m_EditorVersion: 6000.7.1f1\n"),
+            ("Unity-root/Packages/manifest.json", "{\"dependencies\":{\"com.unity.textmeshpro\":\"3.0.6\"}}"),
+            ("Unity-root/Packages/packages-lock.json", "{\"dependencies\":{\"com.unity.textmeshpro\":{\"version\":\"3.0.6\",\"source\":\"registry\",\"hash\":\"abc\"}}}"),
+            ("Unity-root/Assets/Main.unity", "%YAML 1.1\n"));
+
+        var imported = await Json(await ImportAsync(client, $"/api/projects/{project.Id}",
+            "https://github.com/example/UnityProject", new string('c', 40)));
+        var report = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/projects/{project.Id}/atlas-imports/{imported.GetProperty("id").GetString()}/unity-static-profile", Token);
+
+        Assert.Equal("unity-static-v1", report.GetProperty("profileId").GetString());
+        Assert.Equal("6000.7.1f1", report.GetProperty("editorVersion").GetString());
+        Assert.Equal("NOT_RUNTIME_VERIFIED", report.GetProperty("verificationStatus").GetString());
+        Assert.False(report.GetProperty("executionAvailable").GetBoolean());
+        Assert.Single(report.GetProperty("packages").EnumerateArray());
+    }
 }

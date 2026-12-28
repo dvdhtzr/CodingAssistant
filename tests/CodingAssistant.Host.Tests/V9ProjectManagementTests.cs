@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Tests.Shared;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,6 +11,110 @@ namespace CodingAssistant.Host.Tests;
 
 public sealed class V9ProjectManagementTests
 {
+    [Fact]
+    public async Task React_framework_target_is_rejected_over_a_non_javascript_language_target()
+    {
+        using var host = new TestHost();
+        using var client = host.CreateAuthenticatedClient();
+        var cancellation = TestContext.Current.CancellationToken;
+        var project = await host.SeedProjectAsync();
+        var current = await client.GetFromJsonAsync<JsonElement>($"/api/projects/{project.Id}", cancellation);
+
+        var response = await client.PutAsJsonAsync($"/api/projects/{project.Id}/framework-target", new
+        {
+            expectedRevision = current.GetProperty("revision").GetInt32(),
+            target = new { framework = DocumentationFramework.React, frameworkVersion = "19.3.1" },
+        }, cancellation);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("{\"error\":\"INVALID_INPUT\"}",
+            await response.Content.ReadAsStringAsync(cancellation));
+    }
+
+    [Fact]
+    public async Task React_framework_target_is_persisted_only_over_a_javascript_target()
+    {
+        using var host = new TestHost();
+        using var client = host.CreateAuthenticatedClient();
+        var cancellation = TestContext.Current.CancellationToken;
+        var project = await host.SeedProjectAsync();
+        var current = await client.GetFromJsonAsync<JsonElement>($"/api/projects/{project.Id}", cancellation);
+        var revision = current.GetProperty("revision").GetInt32();
+
+        var language = await client.PutAsJsonAsync($"/api/projects/{project.Id}/language-target", new
+        {
+            expectedRevision = revision,
+            target = new
+            {
+                language = DocumentationLanguage.JavaScript,
+                languageVersion = "ES2024",
+                runtimeFamily = "Node",
+                stability = DocumentationStability.Stable,
+            },
+        }, cancellation);
+        Assert.True(language.IsSuccessStatusCode,
+            (await language.Content.ReadAsStringAsync(cancellation)) + "\n" + string.Join("\n", host.Logs.Entries));
+        var languageView = await language.Content.ReadFromJsonAsync<JsonElement>(cancellation);
+        Assert.Equal((int)DocumentationLanguage.JavaScript,
+            languageView.GetProperty("languageTarget").GetProperty("language").GetInt32());
+        var refreshed = await client.GetFromJsonAsync<JsonElement>($"/api/projects/{project.Id}", cancellation);
+        Assert.Equal((int)DocumentationLanguage.JavaScript,
+            refreshed.GetProperty("languageTarget").GetProperty("language").GetInt32());
+
+        var framework = await client.PutAsJsonAsync($"/api/projects/{project.Id}/framework-target", new
+        {
+            expectedRevision = languageView.GetProperty("revision").GetInt32(),
+            target = new { framework = DocumentationFramework.React, frameworkVersion = "19.3.1" },
+        }, cancellation);
+        Assert.True(framework.IsSuccessStatusCode,
+            (await framework.Content.ReadAsStringAsync(cancellation)) + "\n" + string.Join("\n", host.Logs.Entries));
+        var view = await framework.Content.ReadFromJsonAsync<JsonElement>(cancellation);
+
+        Assert.Equal((int)DocumentationFramework.React,
+            view.GetProperty("frameworkTarget").GetProperty("framework").GetInt32());
+        Assert.Equal("19.3.1", view.GetProperty("frameworkTarget").GetProperty("frameworkVersion").GetString());
+        Assert.Equal(64, view.GetProperty("frameworkTargetDigest").GetString()!.Length);
+    }
+
+    [Fact]
+    public async Task Unity_framework_target_is_persisted_only_over_a_CSharp_target()
+    {
+        using var host = new TestHost();
+        using var client = host.CreateAuthenticatedClient();
+        var cancellation = TestContext.Current.CancellationToken;
+        var project = await host.SeedProjectAsync();
+        var current = await client.GetFromJsonAsync<JsonElement>($"/api/projects/{project.Id}", cancellation);
+
+        var language = await client.PutAsJsonAsync($"/api/projects/{project.Id}/language-target", new
+        {
+            expectedRevision = current.GetProperty("revision").GetInt32(),
+            target = new
+            {
+                language = DocumentationLanguage.CSharp,
+                languageVersion = "12",
+                runtimeFamily = ".NET",
+                stability = DocumentationStability.Stable,
+            },
+        }, cancellation);
+        Assert.True(language.IsSuccessStatusCode,
+            (await language.Content.ReadAsStringAsync(cancellation)) + "\n" + string.Join("\n", host.Logs.Entries));
+        var languageView = await language.Content.ReadFromJsonAsync<JsonElement>(cancellation);
+
+        var framework = await client.PutAsJsonAsync($"/api/projects/{project.Id}/framework-target", new
+        {
+            expectedRevision = languageView.GetProperty("revision").GetInt32(),
+            target = new { framework = DocumentationFramework.Unity, frameworkVersion = "6000.7.1f1" },
+        }, cancellation);
+        Assert.True(framework.IsSuccessStatusCode,
+            (await framework.Content.ReadAsStringAsync(cancellation)) + "\n" + string.Join("\n", host.Logs.Entries));
+        var view = await framework.Content.ReadFromJsonAsync<JsonElement>(cancellation);
+
+        Assert.Equal((int)DocumentationFramework.Unity,
+            view.GetProperty("frameworkTarget").GetProperty("framework").GetInt32());
+        Assert.Equal("6000.7.1f1", view.GetProperty("frameworkTarget").GetProperty("frameworkVersion").GetString());
+        Assert.Equal(64, view.GetProperty("frameworkTargetDigest").GetString()!.Length);
+    }
+
     [Fact]
     public async Task Exact_project_crud_is_idempotent_scoped_and_rejects_busy_deletion()
     {

@@ -34,6 +34,9 @@ internal sealed class FakeProjectStore : IProjectStore
         return Task.FromResult(_projects.TryAdd(project.Id, project));
     }
 
+    public Task<Project> UpdateAsync(Project project, CancellationToken cancellation) =>
+        Task.FromResult(project);
+
     public Task<IReadOnlyList<Project>> ListAsync(int limit, CancellationToken cancellation) =>
         Task.FromResult<IReadOnlyList<Project>>([.. _projects.Values.OrderByDescending(p => p.CreatedUtc).Take(limit)]);
 

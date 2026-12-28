@@ -43,6 +43,9 @@ public enum AgentPurpose
 
     /// <summary>Exact edits to an imported commit, kept as a patch for the owner. Nothing applies or runs them.</summary>
     ProjectChange,
+
+    /// <summary>Where a review of a saved snapshot says things are. Read-only; never source-producing.</summary>
+    ProjectReview,
 }
 
 /// <summary>Host-only diagnostic operation identity; never a capability or authority.</summary>

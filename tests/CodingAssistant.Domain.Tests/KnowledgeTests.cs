@@ -84,4 +84,92 @@ public sealed class KnowledgeTests
         Assert.Throws<DomainException>(() => KnowledgeRanking.Rank(Project, Digest, [1f, 0f],
             [candidate with { Vector = [float.PositiveInfinity, 1f] }]));
     }
+
+    [Fact]
+    public void Hybrid_ranking_preserves_exact_identifiers_and_is_deterministic()
+    {
+        var identifier = Embed("ConfigureHttpClient timeout policy", [0.2f, 0.98f], new string('a', 32));
+        var semantic = Embed("Network request configuration", [1f, 0f], new string('b', 32));
+        var first = KnowledgeRanking.RankHybrid(Project, Digest, [1f, 0f], "ConfigureHttpClient",
+            [semantic, identifier], limit: 1);
+        var second = KnowledgeRanking.RankHybrid(Project, Digest, [1f, 0f], "ConfigureHttpClient",
+            [identifier, semantic], limit: 1);
+        Assert.Equal(identifier.Chunk, Assert.Single(first).Chunk);
+        Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public void Hybrid_ranking_normalizes_identifiers_and_prefers_source_diversity()
+    {
+        var first = Embed("ConfigureHttpClient timeout", [1f, 0f], new string('a', 32));
+        var other = Embed("HTTP client policy", [0.99f, 0.01f], new string('b', 32));
+        var result = KnowledgeRanking.RankHybrid(Project, Digest, [1f, 0f], "configure http client",
+            [first, other], limit: 2);
+        Assert.Equal(2, result.Count);
+        Assert.Equal(new[] { new string('a', 32), new string('b', 32) }, result.Select(x => x.Chunk.SourceId));
+    }
+
+    [Fact]
+    public void Hybrid_ranking_refuses_missing_or_mismatched_language_version_and_authority()
+    {
+        var candidate = Embed("Rust ownership", [1f, 0f], new string('c', 32));
+        Assert.Empty(KnowledgeRanking.RankHybrid(Project, Digest, [1f, 0f], "ownership", [candidate],
+            language: DocumentationLanguage.Rust, version: "1.83.0"));
+        var tagged = candidate with
+        {
+            Metadata = new KnowledgeRankingMetadata(DocumentationLanguage.Rust, "1.83.0",
+                DocumentationAuthority.NormativeReference),
+        };
+        Assert.Single(KnowledgeRanking.RankHybrid(Project, Digest, [1f, 0f], "ownership", [tagged],
+            language: DocumentationLanguage.Rust, version: "1.83.0",
+            authority: DocumentationAuthority.NormativeReference));
+        Assert.Empty(KnowledgeRanking.RankHybrid(Project, Digest, [1f, 0f], "ownership", [tagged],
+            language: DocumentationLanguage.Python, version: "3.13"));
+    }
+
+    [Fact]
+    public void Hybrid_ranking_filters_wrong_version_and_authority_even_when_only_one_is_requested()
+    {
+        var old = Embed("Rust ownership before edition", [1f, 0f], new string('a', 32)) with
+        {
+            Metadata = new KnowledgeRankingMetadata(DocumentationLanguage.Rust, "1.82.0",
+                DocumentationAuthority.NormativeReference),
+        };
+        var current = Embed("Rust ownership in the current edition", [1f, 0f], new string('b', 32)) with
+        {
+            Metadata = new KnowledgeRankingMetadata(DocumentationLanguage.Rust, "1.83.0",
+                DocumentationAuthority.NormativeReference),
+        };
+        var thirdParty = current with
+        {
+            Chunk = current.Chunk with { SourceId = new string('c', 32) },
+            Metadata = new KnowledgeRankingMetadata(DocumentationLanguage.Rust, "1.83.0",
+                DocumentationAuthority.ApprovedThirdParty),
+        };
+
+        var exact = KnowledgeRanking.RankHybrid(Project, Digest, [1f, 0f], "ownership",
+            [old, current], language: DocumentationLanguage.Rust, version: "1.83.0");
+        Assert.Equal(current.Chunk, Assert.Single(exact).Chunk);
+
+        var normative = KnowledgeRanking.RankHybrid(Project, Digest, [1f, 0f], "ownership",
+            [current, thirdParty], authority: DocumentationAuthority.NormativeReference);
+        Assert.Equal(current.Chunk, Assert.Single(normative).Chunk);
+    }
+
+    [Fact]
+    public void Hybrid_ranking_preserves_distinct_citation_chunks_and_stable_ties()
+    {
+        var first = Embed("The exact API signature is stable.", [1f, 0f], new string('a', 32));
+        var second = Embed("The exact API signature is stable.", [1f, 0f], new string('b', 32));
+        var ordered = KnowledgeRanking.RankHybrid(Project, Digest, [1f, 0f], "exact API signature",
+            [second, first], limit: 2);
+        var repeated = KnowledgeRanking.RankHybrid(Project, Digest, [1f, 0f], "exact API signature",
+            [first, second], limit: 2);
+
+        Assert.Equal(new[] { first.Chunk, second.Chunk }, ordered.Select(match => match.Chunk));
+        Assert.Equal(ordered, repeated);
+        Assert.Equal(new[] { first.Chunk.SourceId, second.Chunk.SourceId },
+            ordered.Select(match => match.Chunk.SourceId).Distinct(StringComparer.Ordinal));
+        Assert.All(ordered, match => Assert.Equal(Sha256Hex.Of(match.Chunk.Text).Value, match.Chunk.TextSha256));
+    }
 }

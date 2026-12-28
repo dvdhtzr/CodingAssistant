@@ -44,13 +44,24 @@ The owner authorized GitHub development pushes, PRs and merges in the current Ch
   qualified. The setting alone is refused: off is the state the program starts in and returns to.
 - Fetching is a curation act on the owner's click. No assignment, plan, run or agent can cause a
   fetch. An agent has no browsing, no HTTP, no address of its own and no network capability.
-- Two hosts are allowed today, and nothing else. `https://docs.python.org`, port 443, under the paths
+- Eight hosts are allowed today, and nothing else. `https://docs.python.org`, port 443, under the paths
   the pinned profiles declare — `/howto/`, `/library/`, `/reference/`, `/tutorial/`, `/installing/`,
   `/using/` and `/whatsnew/`, each below a two-part version segment. And `https://developer.mozilla.org`,
   port 443, under `/en-US/docs/Web/JavaScript/` and `/en-US/docs/Web/API/`, which carry no version
   segment. Every other host, scheme, port, path, query and fragment is refused before a connection is
   opened. One locale is allowed on MDN, so a translation of unknown currency is refused by the path
-  rules rather than by a judgement about its quality.
+  rules rather than by a judgement about its quality. `https://learn.microsoft.com`, port 443, is
+  limited to `/dotnet/csharp/language-reference/` and `/dotnet/csharp/`. `https://ecma-international.org`,
+  port 443, is limited to `/262/` and `/publications/standards/`. `https://doc.rust-lang.org`,
+  port 443, is limited to `/reference/` and `/book/`. `https://www.typescriptlang.org`, port 443, is
+  limited to `/docs/`; its unversioned handbook is fenced to the owner-selected TypeScript target and
+  never claims a page describes another release. These C#, ECMAScript, Rust and TypeScript profiles
+  carry their reviewed official authority and no caller may add another path or host. `https://react.dev`,
+  port 443, is limited to `/learn/`, `/reference/` and `/blog/`, and its profile is layered on the
+  owner-selected JavaScript target as React 19.3.1. `https://docs.unity3d.com`, port 443, is limited to
+  `/6000.7/Documentation/Manual/` and `/6000.7/Documentation/ScriptReference/`, and its profiles are
+  layered on the owner-selected C# target as Unity 6000.7.1f1. No caller may widen either framework
+  binding.
 - MDN is pinned as an approved third party, not as a specification. The normative reference for the
   language is ECMA-262 and Mozilla is not the standards body, so every JavaScript profile ranks below
   a normative Python reference, and a packet shows that rank beside the citation. It is pinned because

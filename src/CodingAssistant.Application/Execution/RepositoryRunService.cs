@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Atlas;
 using CodingAssistant.Domain.Execution;
 using CodingAssistant.Domain.Primitives;
 
@@ -22,6 +23,15 @@ public sealed class RepositoryRunService(IRepositoryRunStore store, ProjectGuide
     {
         var guide = await guides.ReadAsync(projectId, importId, cancellation);
         var import = guide.Import;
+
+        // A pinned local snapshot is not a repository the owner approved for running, and it has no
+        // owner, repository or commit to look one up by. The allow-list would refuse it anyway, since
+        // nothing matches an empty permission; refusing it here says so rather than relying on that.
+        if (import.Origin != AtlasImportOrigin.GitHubCommit)
+        {
+            throw new DomainException(ErrorCode.ExecutionUnavailable);
+        }
+
         return new RepositoryRunPage(import, runner.Allowed(import.Owner, import.Repo, import.CommitSha), runner.NotReady(),
             RepositoryTargets.Of(guide.Run), await store.ListAsync(projectId, importId, ShownRuns, cancellation));
     }

@@ -1,5 +1,6 @@
 using System.Text;
 using CodingAssistant.Application.Inference;
+using CodingAssistant.Application.Projects;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
@@ -8,7 +9,7 @@ namespace CodingAssistant.Application.Knowledge;
 
 /// <summary>Explicitly selected current, published project knowledge. No implicit corpus or provider fallback.</summary>
 public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IKnowledgeEmbedding embeddings,
-    IModelCatalog catalog, IRoleKnowledgeRetrievalStore? roleStore = null)
+    IModelCatalog catalog, IProjectStore projects, IRoleKnowledgeRetrievalStore? roleStore = null)
 {
     public const int MaximumQueryCharacters = 2_000;
     public const int MaximumSources = 16;
@@ -17,6 +18,7 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         CancellationToken cancellation)
     {
         var sources = await ReadAsync(projectId, request, cancellation);
+        _ = await TargetAsync(projectId, cancellation);
         return ComputePreview(projectId, request, sources);
     }
 
@@ -29,6 +31,7 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         scope.Require();
         await RequireRoleModelAsync(scope, cancellation);
         var sources = await ReadAsync(projectId, request, cancellation, scope);
+        _ = await TargetAsync(projectId, cancellation);
         return ComputePreview(projectId, request, sources, scope);
     }
 
@@ -46,6 +49,7 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         RoleKnowledgeScope? scope, Func<CancellationToken, Task>? requireWork, CancellationToken cancellation)
     {
         await RequireWorkAsync(cancellation);
+        var target = await TargetAsync(projectId, cancellation);
         var sources = await ReadAsync(projectId, request, cancellation, scope);
         var preview = ComputePreview(projectId, request, sources, scope);
         if (request.Confirmation != preview.Confirmation)
@@ -75,12 +79,16 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         var candidates = current.SelectMany(source =>
         {
             var chunks = KnowledgeChunker.Split(projectId, source.SourceId, source.Text);
+            var metadata = RankingMetadata(source);
             return chunks.Zip(source.ReadIndex(), (chunk, entry) =>
-                new EmbeddedKnowledgeChunk(chunk, source.ModelDigest, entry.Vector));
+                new EmbeddedKnowledgeChunk(chunk, source.ModelDigest, entry.Vector, metadata));
         }).ToArray();
         var byId = current.ToDictionary(s => s.SourceId, StringComparer.Ordinal);
-        var matches = KnowledgeRanking.Rank(projectId, preview.ModelDigest, result.Vector, candidates, request.Limit,
-            scope?.CharacterBudget ?? KnowledgeRanking.MaximumContextCharacters);
+        var documentationOnly = current.All(source => source.Origin == KnowledgeOrigin.AuthoritativeDocumentation);
+        var matches = KnowledgeRanking.RankHybrid(projectId, preview.ModelDigest, result.Vector, request.Query, candidates,
+            request.Limit, scope?.CharacterBudget ?? KnowledgeRanking.MaximumContextCharacters,
+            documentationOnly ? target.Language.Language : null,
+            documentationOnly ? target.Language.LanguageVersion : null);
         var citations = matches.Select(match =>
         {
             var source = byId[match.Chunk.SourceId];
@@ -88,13 +96,21 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
                 source.ApprovalSha256, source.IndexSha256!, match.Chunk.Offset, match.Chunk.TextSha256,
                 match.Chunk.Text, match.Similarity)
             {
+                Kind = CitationKind(source),
                 Documentation = Documentation(source),
             };
         }).ToArray();
         cancellation.ThrowIfCancellationRequested();
+        var filtered = documentationOnly;
+        var diagnostics = new KnowledgeRetrievalDiagnostics("hybrid-rrf-v1",
+            filtered ? target.Language.Language : null, filtered ? target.Language.LanguageVersion : null,
+            current.Count, candidates.Length, citations.Length, citations.Sum(citation => citation.Text.Length), filtered,
+            target.Framework?.Framework, target.Framework?.FrameworkVersion)
+            .Require();
         return new(preview.QuerySha256, preview.Model, preview.ModelDigest, result.LeaseId, citations)
         {
             RoleQueryNonce = scope is null ? null : nonce,
+            Diagnostics = diagnostics,
         };
 
         void RequireSame(IReadOnlyList<KnowledgeSourceVersion> selected)
@@ -127,6 +143,14 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         {
             throw new DomainException(ErrorCode.LocalModelUnavailable);
         }
+    }
+
+    private async Task<(ProjectLanguageTarget Language, ProjectFrameworkTarget? Framework)> TargetAsync(
+        ProjectId projectId, CancellationToken cancellation)
+    {
+        var project = await projects.FindAsync(projectId, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+        return ((project.LanguageTarget ?? throw new DomainException(ErrorCode.SourceChanged)).Require(),
+            project.FrameworkTarget?.Require());
     }
 
     private async Task<IReadOnlyList<KnowledgeSourceVersion>> ReadAsync(ProjectId projectId,
@@ -182,12 +206,31 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
             var reference = DocumentationApproval.Reference(KnowledgeCuration.Read(json));
             var profile = DocumentationSourceRegistry.Find(reference.ProfileId);
             return new DocumentationCitation(profile.Authority.ToString(), profile.Language.ToString(),
-                reference.DocumentVersion, reference.Locator);
+                reference.DocumentVersion, reference.Locator, reference.SnapshotSha256,
+                profile.Framework, profile.FrameworkVersion, profile.ProfileId, profile.Digest(),
+                DocumentationSourceRegistry.Digest());
         }
         catch (DomainException)
         {
             return null;
         }
+    }
+
+    private static KnowledgeCitationKind CitationKind(KnowledgeSourceVersion source) => source.Origin switch
+    {
+        KnowledgeOrigin.AuthoritativeDocumentation => KnowledgeCitationKind.OfficialDocumentation,
+        KnowledgeOrigin.InstitutionalLearning => KnowledgeCitationKind.InstitutionalLearning,
+        _ => KnowledgeCitationKind.ProjectReference,
+    };
+
+    private static KnowledgeRankingMetadata? RankingMetadata(KnowledgeSourceVersion source)
+    {
+        var documentation = Documentation(source);
+        return documentation is null ||
+            !Enum.TryParse<DocumentationLanguage>(documentation.Language, out var language) ||
+            !Enum.TryParse<DocumentationAuthority>(documentation.Authority, out var authority)
+            ? null
+            : new KnowledgeRankingMetadata(language, documentation.DocumentVersion, authority);
     }
 
     public static string RoleQueryRequestId(KnowledgeSearchPreview preview, string nonce)

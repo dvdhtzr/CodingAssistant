@@ -18,7 +18,7 @@ public sealed class KnowledgeCurationTests
         // One pointer, to the host read that produced the passage: the curation record requires exactly
         // one for this origin, so documentation with none, or with two, is not a provenance at all.
         [KnowledgePurpose.Requirements, KnowledgePurpose.Architecture],
-        [new(1, Sha256Hex.Of("read event").Value)]);
+        [new(1, Sha256Hex.Of("read event").Value)], Sha256Hex.Of("snapshot").Value);
 
     [Fact]
     public void Legacy_approval_is_unchanged_and_does_not_grant_new_roles()
@@ -76,6 +76,7 @@ public sealed class KnowledgeCurationTests
             source with { Locator = "https://user:password@example.com/" },
             source with { Locator = "https://example.com/?token=secret" },
             source with { Revision = "" },
+            source with { SnapshotSha256 = null },
             source with { License = "" },
             source with { Limitations = "" },
             source with { Claim = KnowledgeClaim.AcceptedDecision },

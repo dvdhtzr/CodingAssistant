@@ -1,5 +1,6 @@
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Knowledge;
+using CodingAssistant.Domain.Primitives;
 
 namespace CodingAssistant.Application.Knowledge;
 
@@ -32,6 +33,16 @@ public static class DocumentationSourceRegistry
     /// <summary>The profiles that serve one exact language version, strongest authority first.</summary>
     public static IReadOnlyList<DocumentationProfile> For(DocumentationLanguage language, string? version) =>
         [.. All.Where(profile => profile.Serves(language, version))
+            .Where(profile => profile.Framework is null)
+            .OrderBy(profile => DocumentationTrust.Rank(profile.Authority))
+            .ThenBy(profile => profile.ProfileId, StringComparer.Ordinal)];
+
+    /// <summary>Base language profiles plus the exact owner-reviewed framework layer.</summary>
+    public static IReadOnlyList<DocumentationProfile> For(DocumentationLanguage language, string? version,
+        DocumentationFramework framework, string frameworkVersion) =>
+        [.. All.Where(profile => profile.Serves(language, version) &&
+            (profile.Framework is null || (profile.Framework == framework &&
+                profile.FrameworkVersion == frameworkVersion)))
             .OrderBy(profile => DocumentationTrust.Rank(profile.Authority))
             .ThenBy(profile => profile.ProfileId, StringComparer.Ordinal)];
 
@@ -39,12 +50,25 @@ public static class DocumentationSourceRegistry
     public static IReadOnlyList<DocumentationLanguage> Languages() =>
         [.. All.Select(profile => profile.Language).Distinct().Order()];
 
+    /// <summary>
+    /// Digest of the complete reviewed registry. Consumers that freeze evaluation or retrieval
+    /// evidence must bind to this value so a profile change cannot silently change the policy being
+    /// measured.
+    /// </summary>
+    public static string Digest() => CanonicalJson.Hash(new
+    {
+        protocol = "codingassistant-documentation-source-registry-v1",
+        profiles = All.Select(profile => new { profile.ProfileId, digest = profile.Digest() }),
+    }).Value;
+
     private static IReadOnlyList<DocumentationProfile> Build()
     {
-        // Python and JavaScript. C# and Rust are added as entries, with no new retrieval code; see
-        // docs/DOCUMENTATION_KNOWLEDGE_PLAN.md.
+        // Repository-owned profiles only. Adding an entry changes the reviewed registry digest and
+        // therefore requires the same code review as changing retrieval policy.
         DocumentationProfile[] profiles =
         [
+            CSharp("csharp-language-reference", DocumentationAuthority.NormativeReference, ["/dotnet/csharp/"]),
+            Ecma("ecma-262", ["/262/", "/publications/standards/"]),
             Mdn("mdn-javascript-reference", ["/en-US/docs/Web/JavaScript/"]),
             Mdn("mdn-web-api", ["/en-US/docs/Web/API/"]),
             Python("python-howto", DocumentationAuthority.OfficialGuide, ["/howto/"]),
@@ -53,6 +77,12 @@ public static class DocumentationSourceRegistry
             Python("python-tutorial", DocumentationAuthority.OfficialGuide, ["/tutorial/"]),
             Python("python-using", DocumentationAuthority.OfficialEcosystem, ["/installing/", "/using/"]),
             Python("python-whatsnew", DocumentationAuthority.OfficialGuide, ["/whatsnew/"]),
+            React("react-best-practices", "19.3.1", ["/blog/", "/learn/", "/reference/"]),
+            Rust("rust-reference", DocumentationAuthority.NormativeReference, ["/reference/"]),
+            Rust("rust-book", DocumentationAuthority.OfficialGuide, ["/book/"]),
+            TypeScript("typescript-handbook", ["/docs/"]),
+            Unity("unity-manual", "/6000.7/Documentation/Manual/"),
+            Unity("unity-scripting-api", "/6000.7/Documentation/ScriptReference/"),
         ];
         var ordered = profiles.OrderBy(profile => profile.ProfileId, StringComparer.Ordinal).ToArray();
         if (ordered.Select(profile => profile.ProfileId).Distinct(StringComparer.Ordinal).Count() != ordered.Length)
@@ -124,4 +154,51 @@ public static class DocumentationSourceRegistry
         ChunkerVersion,
         MaximumFetchBytes: 524_288,
         MaximumPagesPerFetch: 8);
+
+    private static DocumentationProfile CSharp(string profileId, DocumentationAuthority authority,
+        IReadOnlyList<string> pathPrefixes) => new(
+            profileId, 1, DocumentationLanguage.CSharp, "12", null, authority, DocumentationStability.Stable,
+            "learn.microsoft.com", false, 0, pathPrefixes, "text/html", "Microsoft Learn Terms of Use",
+            ParserVersion, ChunkerVersion, 524_288, 8);
+
+    private static DocumentationProfile Ecma(string profileId, IReadOnlyList<string> pathPrefixes) => new(
+        profileId, 1, DocumentationLanguage.JavaScript, "ES2015", null,
+        DocumentationAuthority.NormativeReference, DocumentationStability.Stable, "ecma-international.org",
+        false, 0, pathPrefixes, "text/html", "Ecma International copyright and licensing terms",
+        ParserVersion, ChunkerVersion, 524_288, 8);
+
+    private static DocumentationProfile React(string profileId, string frameworkVersion,
+        IReadOnlyList<string> pathPrefixes) => new(
+        profileId, 1, DocumentationLanguage.JavaScript, "ES2015", null,
+        DocumentationAuthority.OfficialEcosystem, DocumentationStability.Stable, "react.dev",
+        false, 0, pathPrefixes, "text/html", "React license terms", ParserVersion, ChunkerVersion,
+        524_288, 8, DocumentationFramework.React, frameworkVersion);
+
+    private static DocumentationProfile Rust(string profileId, DocumentationAuthority authority,
+        IReadOnlyList<string> pathPrefixes) => new(
+            profileId, 1, DocumentationLanguage.Rust, "1.70", null, authority, DocumentationStability.Stable,
+            "doc.rust-lang.org", false, 0, pathPrefixes, "text/html", "Apache License 2.0 or MIT",
+            ParserVersion, ChunkerVersion, 524_288, 8);
+
+    /// <summary>
+    /// The official TypeScript handbook is not versioned in its URL. The target version therefore
+    /// fences which project may use this profile, but a passage never claims that the unversioned
+    /// page describes a different release. A versioned snapshot remains required before retrieval.
+    /// </summary>
+    private static DocumentationProfile TypeScript(string profileId, IReadOnlyList<string> pathPrefixes) => new(
+        profileId, 1, DocumentationLanguage.TypeScript, "4.0", null,
+        DocumentationAuthority.OfficialGuide, DocumentationStability.Stable, "www.typescriptlang.org",
+        false, 0, pathPrefixes, "text/html", "Apache License 2.0",
+        ParserVersion, ChunkerVersion, 524_288, 8);
+
+    /// <summary>
+    /// The first approved Unity documentation stream is the English Unity 6.7 Manual and Scripting
+    /// API. The stream is explicit in the path, while the framework target binds the exact stable
+    /// editor version used by the project. Package micro-sites are deliberately not included here.
+    /// </summary>
+    private static DocumentationProfile Unity(string profileId, string pathPrefix) => new(
+        profileId, 1, DocumentationLanguage.CSharp, "12", null,
+        DocumentationAuthority.OfficialGuide, DocumentationStability.Stable, "docs.unity3d.com",
+        false, 0, [pathPrefix], "text/html", "Unity Documentation Terms of Use",
+        ParserVersion, ChunkerVersion, 524_288, 8, DocumentationFramework.Unity, "6000.7.1f1");
 }

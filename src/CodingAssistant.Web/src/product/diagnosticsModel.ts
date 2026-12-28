@@ -1,6 +1,7 @@
 import type { Activity } from './model.ts';
 import type { JourneyStage, JourneyStatus } from './journeyModel.ts';
 import { floorRoles, hubRole, type FloorRole } from './floorModel.ts';
+import type { KnowledgeMetadata } from './model.ts';
 
 /** What the Overview map says about one role. Derived only from saved readback: an
  * unavailable readback is reported as unavailable, never as a quiet or idle role. */
@@ -125,10 +126,14 @@ export type DiagnosticInput = {
   route: string;
   projectId: string;
   projectTitle: string;
+  projectObjective: string | null;
   runId: string | null;
   runState: string | null;
   runPhase: string | null;
+  runErrorCode: string | null;
   runModel: string | null;
+  runCreatedUtc: string | null;
+  runUpdatedUtc: string | null;
   planSha256: string | null;
   specificationSha256: string | null;
   architectureSha256: string | null;
@@ -148,12 +153,65 @@ export type DiagnosticInput = {
       an identifier, state, count, hash or timestamp the page already derived; the
       inspector reads nothing of its own, so this cannot carry more than the page shows. */
   selectionFacts: readonly { label: string; value: string }[];
+  tasks: readonly {
+    ordinal: number;
+    id: string;
+    title: string;
+    state: string;
+    summary: string | null;
+    startedUtc: string | null;
+    completedUtc: string | null;
+  }[];
+  runEvents: readonly {
+    sequence: number;
+    kind: string;
+    detail: string;
+    createdUtc: string;
+  }[];
   roles: readonly { role: string; state: string; detail: string; model: string }[];
+  knowledgeEvents: readonly {
+    sequence: number;
+    kind: string;
+    referenceType: string | null;
+    referenceId: string | null;
+    createdUtc: string;
+    knowledge?: KnowledgeMetadata;
+  }[];
   events: readonly Activity[];
 };
 
 const line = (label: string, value: string | number | boolean | null) =>
   label + ': ' + (value === null || value === '' ? '—' : String(value));
+
+export function knowledgeSummary(metadata: KnowledgeMetadata | undefined): string {
+  if (!metadata) return '';
+  const rows: string[] = [];
+  if (metadata.profile) rows.push('profile ' + metadata.profile);
+  if (metadata.profileVersion !== undefined) rows.push('profile v' + metadata.profileVersion);
+  if (metadata.language && metadata.version) rows.push(metadata.language + ' ' + metadata.version);
+  if (metadata.framework)
+    rows.push(
+      'framework ' +
+        metadata.framework +
+        (metadata.frameworkVersion ? ' ' + metadata.frameworkVersion : ''),
+    );
+  if (metadata.authority) rows.push('authority ' + metadata.authority);
+  if (metadata.provenance) rows.push('provenance ' + metadata.provenance);
+  if (metadata.cacheStatus) rows.push('cache ' + metadata.cacheStatus);
+  if (metadata.snapshotSha256) rows.push('snapshot ' + metadata.snapshotSha256);
+  if (metadata.snapshotCount !== undefined) rows.push('snapshots ' + metadata.snapshotCount);
+  if (metadata.querySha256) rows.push('query ' + metadata.querySha256);
+  if (metadata.rankingProtocol) rows.push('ranking ' + metadata.rankingProtocol);
+  if (metadata.candidateCount !== undefined) rows.push('candidates ' + metadata.candidateCount);
+  if (metadata.resultCount !== undefined) rows.push('results ' + metadata.resultCount);
+  if (metadata.contextCharacters !== undefined)
+    rows.push('context ' + metadata.contextCharacters + ' chars');
+  if (metadata.chosenCount !== undefined) rows.push('selected ' + metadata.chosenCount);
+  if (metadata.skippedCount !== undefined) rows.push('skipped ' + metadata.skippedCount);
+  if (metadata.proceededWithoutKnowledge) rows.push('proceeded without knowledge');
+  if (metadata.failureReason) rows.push('failure ' + metadata.failureReason);
+  return rows.join(' · ');
+}
 
 /** A fixed, auditable text block. No field is included that is not named here. */
 export function diagnosticReport(input: DiagnosticInput): string {
@@ -165,12 +223,16 @@ export function diagnosticReport(input: DiagnosticInput): string {
     '--- PROJECT ---',
     line('Project', input.projectTitle),
     line('Project id', input.projectId),
+    line('Objective', input.projectObjective),
     '',
     '--- RUN ---',
     line('Run id', input.runId),
     line('Run state', input.runState),
     line('Run phase', input.runPhase),
+    line('Run error code', input.runErrorCode),
     line('Run model', input.runModel),
+    line('Run created', input.runCreatedUtc),
+    line('Run updated', input.runUpdatedUtc),
     line('Plan sha256', input.planSha256),
     line('Specification sha256', input.specificationSha256),
     line('Architecture sha256', input.architectureSha256),
@@ -184,6 +246,23 @@ export function diagnosticReport(input: DiagnosticInput): string {
     ...(input.selectionFacts.length
       ? ['--- SELECTED OBJECT ---', ...input.selectionFacts.map((f) => line(f.label, f.value)), '']
       : []),
+    '--- ENGINEERING TASKS ---',
+    ...(input.tasks.length
+      ? input.tasks.map(
+          (task) =>
+            `#${task.ordinal + 1} ${task.id} [${task.state}] ${task.title}` +
+            (task.summary ? ` · ${task.summary}` : '') +
+            ` · started ${task.startedUtc ?? '—'} · completed ${task.completedUtc ?? '—'}`,
+        )
+      : ['No engineering tasks in the current run.']),
+    '',
+    '--- RUN EVENTS (host-recorded) ---',
+    ...(input.runEvents.length
+      ? input.runEvents.map(
+          (event) => `#${event.sequence} ${event.createdUtc} ${event.kind} · ${event.detail}`,
+        )
+      : ['No run events in the current readback.']),
+    '',
     '--- HOST ---',
     line('Local-only', input.hostLocalOnly),
     line('Execution enabled', input.hostExecutionEnabled),
@@ -191,6 +270,18 @@ export function diagnosticReport(input: DiagnosticInput): string {
     line('Last read', input.checkedUtc),
     line('Display paused', input.paused),
     line('Display frozen', input.frozen),
+    '',
+    '--- KNOWLEDGE DIAGNOSTICS ---',
+    ...((input.knowledgeEvents ?? []).length
+      ? (input.knowledgeEvents ?? []).map(
+          (event) =>
+            `#${event.sequence} ${event.createdUtc} ${event.kind}` +
+            (event.referenceType && event.referenceId
+              ? ` · ${event.referenceType} ${event.referenceId}`
+              : '') +
+            (knowledgeSummary(event.knowledge) ? ' · ' + knowledgeSummary(event.knowledge) : ''),
+        )
+      : ['No host-recorded knowledge diagnostics in the current readback.']),
     '',
     '--- ROLES ---',
     ...input.roles.map((r) => `${r.role} [${r.state}] ${r.detail} · model ${r.model}`),

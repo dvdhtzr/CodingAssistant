@@ -76,7 +76,8 @@ public static class DocumentationPage
             var snapshot = new DocumentationSnapshot(profile.Language, languageVersion, profile.ProfileId,
                 profile.ProfileVersion, profile.Digest(), url, canonical, retrievedUtc, excerpt.TextSha256,
                 documentVersion, excerpt.HeadingPath, profile.Authority, profile.Stability, profile.License,
-                cacheStatus, profile.ParserVersion, profile.ChunkerVersion);
+                cacheStatus, profile.ParserVersion, profile.ChunkerVersion, profile.Framework,
+                profile.FrameworkVersion);
             snapshot.Require(profile, now);
             if (profile.ParserVersion != DocumentationHtml.ParserVersion ||
                 profile.ChunkerVersion != ChunkerVersion ||

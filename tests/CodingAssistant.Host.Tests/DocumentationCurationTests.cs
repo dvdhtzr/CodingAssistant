@@ -23,6 +23,7 @@ public sealed class DocumentationCurationTests
 {
     private const string Embedding = "nomic-embed-text:v1.5";
     private const string Csv = "https://docs.python.org/3.13/library/csv.html";
+    private const string ReactLearn = "https://react.dev/learn/";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -60,17 +61,29 @@ public sealed class DocumentationCurationTests
 
         Assert.Equal(DocumentationSourceRegistry.All.Count, profiles.GetArrayLength());
 
-        // Two hosts, each serving one language, so what the owner is offered can never present a
-        // JavaScript reference as a Python one or the other way round.
+        // Every host is pinned to an explicit language, so one reference cannot be presented as another.
         Assert.All(profiles.EnumerateArray(), profile =>
             Assert.Equal(profile.GetProperty("host").GetString() switch
             {
                 "docs.python.org" => "Python",
                 "developer.mozilla.org" => "JavaScript",
+                "learn.microsoft.com" => "CSharp",
+                "ecma-international.org" => "JavaScript",
+                "doc.rust-lang.org" => "Rust",
+                "react.dev" => "JavaScript",
+                "www.typescriptlang.org" => "TypeScript",
+                "docs.unity3d.com" => "CSharp",
                 _ => "an unpinned host",
             }, profile.GetProperty("language").GetString()));
         Assert.Contains(profiles.EnumerateArray(), profile =>
             profile.GetProperty("host").GetString() == "developer.mozilla.org");
+        var unity = Assert.Single(profiles.EnumerateArray(), profile =>
+            profile.GetProperty("profileId").GetString() == "unity-manual");
+        Assert.Equal("Unity", unity.GetProperty("framework").GetString());
+        Assert.Equal("6000.7.1f1", unity.GetProperty("frameworkVersion").GetString());
+        Assert.Equal(DocumentationSourceRegistry.Find("unity-manual").Digest(),
+            unity.GetProperty("profileSha256").GetString());
+        Assert.Equal(DocumentationSourceRegistry.Digest(), unity.GetProperty("registrySha256").GetString());
 
         // And the page is told MDN's rank, so the owner reads it before approving anything from it.
         Assert.All(profiles.EnumerateArray().Where(profile =>
@@ -92,6 +105,28 @@ public sealed class DocumentationCurationTests
         Assert.True(read.GetProperty("passagesStaged").GetInt32() > 0);
         Assert.Equal(1, read.GetProperty("pagesRead").GetInt32());
         Assert.True(read.GetProperty("readEventSequence").GetInt64() > 0);
+
+        // The read event binds the owner action to the reviewed registry and the exact profile. It
+        // carries identity only, never the page text, and keeps the optional framework layer explicit.
+        var activity = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/projects/{project.Id}/activity?afterSequence=0&limit=200", Token);
+        var readEvent = Assert.Single(activity.GetProperty("events").EnumerateArray(),
+            entry => entry.GetProperty("kind").GetString() == "DocumentationPagesRead");
+        var payload = readEvent.GetProperty("payload");
+        var profile = DocumentationSourceRegistry.Find("python-library-reference");
+        Assert.Equal(profile.ProfileId, payload.GetProperty("profile").GetString());
+        Assert.Equal(profile.ProfileVersion, payload.GetProperty("profileVersion").GetInt32());
+        Assert.Equal(profile.Digest(), payload.GetProperty("profileDigest").GetString());
+        Assert.Equal(DocumentationSourceRegistry.Digest(), payload.GetProperty("registryDigest").GetString());
+        Assert.Equal("Python", payload.GetProperty("language").GetString());
+        Assert.Equal("3.13", payload.GetProperty("version").GetString());
+        Assert.Equal(JsonValueKind.Null, payload.GetProperty("framework").ValueKind);
+        Assert.Equal(JsonValueKind.Null, payload.GetProperty("frameworkVersion").ValueKind);
+        Assert.Equal("NormativeReference", payload.GetProperty("authority").GetString());
+        Assert.Equal("PinnedOfficialProfile", payload.GetProperty("provenance").GetString());
+        Assert.Equal("Fetched", payload.GetProperty("cacheStatus").GetString());
+        Assert.True(payload.GetProperty("snapshotCount").GetInt32() > 0);
+        Assert.DoesNotContain("Reader objects", payload.GetRawText(), StringComparison.Ordinal);
 
         // Reading the same unchanged page again stages nothing new.
         var again = await Read(client, path, Csv);
@@ -159,6 +194,37 @@ public sealed class DocumentationCurationTests
             .GetProperty("allowance");
         Assert.Equal(1, after.GetProperty("authorized").GetInt32());
         Assert.Equal(48, after.GetProperty("maximumAuthorized").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_framework_profile_records_its_exact_framework_binding_in_the_read_event()
+    {
+        using var host = TestHost.Open(knowledgeEnabled: true, documentationFixture: true);
+        host.Documentation.Pages[ReactLearn] = DocumentationFixtures.Page(DocumentationFixtures.ArrayAt);
+        var project = await host.SeedProjectAsync();
+        using var client = host.CreateAuthenticatedClient();
+        var path = $"/api/projects/{project.Id}/knowledge/documentation";
+
+        var response = await client.PostAsJsonAsync(path + "/read", new
+        {
+            profileId = "react-best-practices",
+            version = "ES2022",
+            urls = new[] { ReactLearn },
+        }, Token);
+        response.EnsureSuccessStatusCode();
+
+        var activity = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/projects/{project.Id}/activity?afterSequence=0&limit=200", Token);
+        var readEvent = Assert.Single(activity.GetProperty("events").EnumerateArray(),
+            entry => entry.GetProperty("kind").GetString() == "DocumentationPagesRead");
+        var payload = readEvent.GetProperty("payload");
+        var profile = DocumentationSourceRegistry.Find("react-best-practices");
+        Assert.Equal(profile.Digest(), payload.GetProperty("profileDigest").GetString());
+        Assert.Equal(DocumentationSourceRegistry.Digest(), payload.GetProperty("registryDigest").GetString());
+        Assert.Equal("React", payload.GetProperty("framework").GetString());
+        Assert.Equal("19.3.1", payload.GetProperty("frameworkVersion").GetString());
+        Assert.Equal("ES2022", payload.GetProperty("version").GetString());
+        Assert.DoesNotContain("Reader objects", payload.GetRawText(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -271,6 +337,10 @@ public sealed class DocumentationCurationTests
         Assert.True(entry.GetProperty("exactVersion").GetBoolean());
         Assert.Equal("NormativeReference", entry.GetProperty("authority").GetString());
         Assert.Equal("3.13", entry.GetProperty("documentVersion").GetString());
+        Assert.Equal("python-library-reference", entry.GetProperty("profileId").GetString());
+        Assert.Equal(DocumentationSourceRegistry.Find("python-library-reference").Digest(),
+            entry.GetProperty("profileSha256").GetString());
+        Assert.Matches("^[a-f0-9]{64}$", entry.GetProperty("snapshotSha256").GetString());
         Assert.False(chosen.GetProperty("nearestOnly").GetBoolean());
 
         // A project on a later version is told that what it has describes an earlier one.

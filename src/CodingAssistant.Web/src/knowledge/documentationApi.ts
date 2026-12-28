@@ -3,7 +3,12 @@ import { route, type Call } from './documentationModel';
 
 export type DocumentationProfileView = {
   profileId: string;
+  profileVersion: number;
+  profileSha256: string;
+  registrySha256: string;
   language: string;
+  framework: string | null;
+  frameworkVersion: string | null;
   host: string;
   title: string;
   authority: string;

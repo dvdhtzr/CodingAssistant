@@ -33,7 +33,9 @@ public sealed record DocumentationSnapshot(
     string License,
     DocumentationCacheStatus CacheStatus,
     string ParserVersion,
-    string ChunkerVersion)
+    string ChunkerVersion,
+    DocumentationFramework? Framework = null,
+    string? FrameworkVersion = null)
 {
     public const int MaximumMetadataBytes = 4_096;
     public const int MaximumHeadings = 8;
@@ -104,6 +106,8 @@ public sealed record DocumentationSnapshot(
             License,
             ParserVersion,
             ChunkerVersion,
+            Framework,
+            FrameworkVersion,
         }).Value;
     }
 
@@ -118,6 +122,8 @@ public sealed record DocumentationSnapshot(
         if (!Enum.IsDefined(Language) || !Enum.IsDefined(CacheStatus) || !Enum.IsDefined(Stability) ||
             Language != profile.Language || ProfileId != profile.ProfileId ||
             ProfileVersion != profile.ProfileVersion || ProfileSha256 != profile.Digest() ||
+            (Framework is null) != (FrameworkVersion is null) ||
+            Framework != profile.Framework || FrameworkVersion != profile.FrameworkVersion ||
             Authority != profile.Authority || Stability != profile.Stability ||
             License != profile.License || ParserVersion != profile.ParserVersion ||
             ChunkerVersion != profile.ChunkerVersion)

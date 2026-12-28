@@ -184,10 +184,14 @@ const input = (over: Partial<DiagnosticInput> = {}): DiagnosticInput => ({
   route: 'engineering',
   projectId: 'a'.repeat(32),
   projectTitle: 'A saved project',
+  projectObjective: 'Build a bounded local tool.',
   runId: 'b'.repeat(32),
   runState: 'Running',
   runPhase: 'Generating source',
+  runErrorCode: null,
   runModel: 'qwen2.5-coder:14b',
+  runCreatedUtc: '2026-12-23T10:00:00.000Z',
+  runUpdatedUtc: '2026-12-23T10:04:55.000Z',
   planSha256: 'c'.repeat(64),
   specificationSha256: 'd'.repeat(64),
   architectureSha256: 'e'.repeat(64),
@@ -204,6 +208,25 @@ const input = (over: Partial<DiagnosticInput> = {}): DiagnosticInput => ({
   filter: 'All',
   selection: 'Event · #7',
   selectionFacts: [],
+  tasks: [
+    {
+      ordinal: 0,
+      id: 'task-1',
+      title: 'Implement tool',
+      state: 'Running',
+      summary: null,
+      startedUtc: '2026-12-23T10:01:00.000Z',
+      completedUtc: null,
+    },
+  ],
+  runEvents: [
+    {
+      sequence: 1,
+      kind: 'EngineerOutputRejected',
+      detail: 'task-1: attempt 1/3, category FILE_SHAPE; no source saved for this attempt',
+      createdUtc: '2026-12-23T10:02:00.000Z',
+    },
+  ],
   roles: [
     {
       role: 'Software Engineer',
@@ -212,6 +235,7 @@ const input = (over: Partial<DiagnosticInput> = {}): DiagnosticInput => ({
       model: 'qwen2.5-coder:14b',
     },
   ],
+  knowledgeEvents: [],
   events: [event({ sequence: 7, toActor: 'TechnicalLead' })],
   ...over,
 });
@@ -229,6 +253,10 @@ test('the diagnostic report carries identifiers, states and evidence hashes', ()
     '#7 2026-12-23T10:00:00.000Z Host · Engineering · HostObservation · JobProgress · Task started → TechnicalLead',
     '12 earlier retained on the Host',
     'Execution enabled: false',
+    'Objective: Build a bounded local tool.',
+    'Run error code: —',
+    '#1 task-1 [Running] Implement tool',
+    'EngineerOutputRejected · task-1: attempt 1/3, category FILE_SHAPE',
   ])
     assert.ok(report.includes(expected), 'missing: ' + expected);
   assert.ok(diagnosticReport(input({ events: [] })).includes('No events shown.'));
@@ -284,6 +312,73 @@ test('no raw prompt, response or payload can reach the report, because none is r
     assert.ok(!report.includes(secret), 'leaked: ' + secret);
 });
 
+test('knowledge diagnostics copy bounded host evidence and no raw retrieval content', () => {
+  const report = diagnosticReport(
+    input({
+      knowledgeEvents: [
+        {
+          sequence: 41,
+          kind: 'RoleKnowledgeContextUsed',
+          referenceType: 'knowledge-context',
+          referenceId: 'a'.repeat(32),
+          createdUtc: '2026-12-23T10:03:00.000Z',
+        },
+        {
+          sequence: 42,
+          kind: 'KnowledgeRetrievalRefused',
+          referenceType: 'error-code',
+          referenceId: 'APPROVAL_MISMATCH',
+          createdUtc: '2026-12-23T10:03:01.000Z',
+        },
+      ],
+    }),
+  );
+  assert.ok(report.includes('--- KNOWLEDGE DIAGNOSTICS ---'));
+  assert.ok(report.includes('#41 2026-12-23T10:03:00.000Z RoleKnowledgeContextUsed'));
+  assert.ok(report.includes('error-code APPROVAL_MISMATCH'));
+  for (const secret of ['SECRET-PROMPT', 'SECRET-RESPONSE', 'SECRET-PAYLOAD', 'raw retrieval text'])
+    assert.ok(!report.includes(secret), 'leaked: ' + secret);
+});
+
+test('knowledge diagnostics include framework and bounded retrieval facts', () => {
+  const report = diagnosticReport(
+    input({
+      knowledgeEvents: [
+        {
+          sequence: 43,
+          kind: 'DocumentationSelectionRecorded',
+          referenceType: 'DocumentationSelection',
+          referenceId: 'Implementation',
+          createdUtc: '2026-12-27T17:00:00.000Z',
+          knowledge: {
+            language: 'JavaScript',
+            version: 'ES2022',
+            framework: 'React',
+            frameworkVersion: '19.3.1',
+            authority: 'NormativeReference',
+            provenance: 'ApprovedDocumentation',
+            cacheStatus: 'Fetched',
+            snapshotCount: 1,
+            snapshotSha256: 'a'.repeat(64),
+            failureReason: 'DOCUMENTATION_SELECTION_EMPTY',
+            chosenCount: 1,
+            skippedCount: 0,
+          },
+        },
+      ],
+    }),
+  );
+  assert.ok(report.includes('framework React 19.3.1'));
+  assert.ok(report.includes('authority NormativeReference'));
+  assert.ok(report.includes('provenance ApprovedDocumentation'));
+  assert.ok(report.includes('cache Fetched'));
+  assert.ok(report.includes('snapshots 1'));
+  assert.ok(report.includes('failure DOCUMENTATION_SELECTION_EMPTY'));
+  assert.ok(report.includes('selected 1'));
+  assert.ok(report.includes('skipped 0'));
+  assert.ok(!report.includes('RAW-SOURCE-TEXT'));
+});
+
 test('the selected object contributes the rows the inspector is showing, and only those', () => {
   const facts = [
     { label: 'Page', value: 'Quality & Delivery' },
@@ -298,7 +393,7 @@ test('the selected object contributes the rows the inspector is showing, and onl
   for (const fact of facts)
     assert.ok(report.includes(fact.label + ': ' + fact.value), 'missing: ' + fact.label);
   // The section is the object's own, so it stays out of the roles and events below it.
-  const section = report.split('--- SELECTED OBJECT ---')[1].split('--- HOST ---')[0];
+  const section = report.split('--- SELECTED OBJECT ---')[1].split('--- ENGINEERING TASKS ---')[0];
   assert.equal(section.trim().split('\n').length, facts.length);
   // With nothing selected there is no empty heading to read past.
   assert.ok(!diagnosticReport(input()).includes('SELECTED OBJECT'));

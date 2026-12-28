@@ -122,6 +122,19 @@ Five rules, five criteria:
 Each is exercised by a submission that passes and submissions that do not, against the real frozen
 cases, because a judge that has only ever said yes has not been tested.
 
+### Review transport and verification hardening, 2026-12-25
+
+ProjectReview now uses the 16,384-token Ollama context group with its dedicated prediction budget.
+Owner claim material is split into deterministic bounded messages: no message exceeds 18,000
+characters, the claim material is capped at 58,000 characters and at most 35 messages are sent.
+Oversized claim text is truncated before transport rather than producing an oversized request.
+
+Verification evidence now records only the containment checks observed in the actual guest receipt.
+The ten required security cases are complete and exact; missing, partial, duplicate-substituted or
+unknown cases are not evidence. Generated execution remains closed. A durable one-use authorization
+ledger binds spending to the exact subject and attempt, and a receipt from another attempt cannot
+consume or satisfy that approval.
+
 What no evaluator here judges is L1. Judging whether a mechanism was named on an unseen variant means
 reading free text, and a substring match dressed as a transfer measure would be worse than no measure.
 That is still the position, and since 2026-12-25 it is expressed by L1 being out of the cohort rather
