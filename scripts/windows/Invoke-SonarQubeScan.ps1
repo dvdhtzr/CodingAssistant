@@ -82,7 +82,7 @@ catch {
 finally {
     if ($begun) {
         try {
-            Invoke-Checked 'sonarscanner end' { & $scannerCommand end }
+            Invoke-Checked 'sonarscanner end' { & $scannerCommand end "/d:sonar.token=$env:SONAR_TOKEN" }
         }
         catch {
             if ($null -eq $failure) { $failure = $_ }
