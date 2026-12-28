@@ -7,22 +7,24 @@ namespace CodingAssistant.CodeAtlas;
 /// <summary>Part of <see cref="CodeAtlasJavaIndexer"/>: patterns, relations and comment/string masking.</summary>
 public static partial class CodeAtlasJavaIndexer
 {
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
+
     private static readonly Regex Package = new(
         @"^package\s+([A-Za-z_$][A-Za-z_$0-9]*(?:\.[A-Za-z_$][A-Za-z_$0-9]*)*)\s*;",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        RegexOptions.CultureInvariant | RegexOptions.Compiled, RegexTimeout);
     private static readonly Regex TypeDeclaration = new(
         @"^(?:(?:public|protected|private|abstract|static|final|sealed|non-sealed|strictfp)\s+)*(class|interface|enum|record)\s+([A-Za-z_$][A-Za-z_$0-9]*)\b",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        RegexOptions.CultureInvariant | RegexOptions.Compiled, RegexTimeout);
     private static readonly Regex NameBeforeParen = new(
         @"([A-Za-z_$][A-Za-z_$0-9]*)$",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        RegexOptions.CultureInvariant | RegexOptions.Compiled, RegexTimeout);
     private sealed record TypeScope(string Name, string Qualified,
         string Id, int Depth);
     // Explicit non-static, non-wildcard imports only. The name is matched
     // against packages/types actually declared in accepted Java files.
     private static readonly Regex TypeImport = new(
         @"^import\s+(?<type>[A-Za-z_$][A-Za-z_$0-9]*(?:\.[A-Za-z_$][A-Za-z_$0-9]*)+)\s*;\s*$",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        RegexOptions.CultureInvariant | RegexOptions.Compiled, RegexTimeout);
 
 
     // M8.15: only bare Java type names in a single-line class/interface
@@ -33,11 +35,11 @@ public static partial class CodeAtlasJavaIndexer
         @"^(?:extends\s+(?<base>" + SimpleName +
         @")\s*)?(?:implements\s+(?<interfaces>" + SimpleName +
         @"(?:\s*,\s*" + SimpleName + @")*))?\s*$",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, RegexTimeout);
     private static readonly Regex InterfaceRelations = new(
         @"^extends\s+(?<interfaces>" + SimpleName +
         @"(?:\s*,\s*" + SimpleName + @")*)\s*$",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, RegexTimeout);
 
     private sealed record TypeHead(string Path, string Package,
         string Name, string Kind, string Id, string Tail, int Line);

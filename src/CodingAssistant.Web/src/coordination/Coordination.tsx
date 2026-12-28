@@ -30,6 +30,7 @@ type Delivery = {
   verification: { staticReviewStatus: string };
   repairLineage: { state: string; openConcerns: number } | null;
 };
+const compareStrings = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 
 export function Coordination() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -169,7 +170,7 @@ export function AuthorizationWorkspace({ project }: { project: string }) {
       proposalSha256: proposal.proposalSha256,
       triageSha256: proposal.triageSha256,
       triageRevision: proposal.revision,
-      paths: [...paths].sort(),
+      paths: [...paths].sort(compareStrings),
       maxAdmissions: budget,
       allowInScopeAdditionalConcerns: additional,
     };

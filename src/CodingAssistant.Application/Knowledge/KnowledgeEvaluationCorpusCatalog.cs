@@ -8,7 +8,8 @@ namespace CodingAssistant.Application.Knowledge;
 
 public sealed record KnowledgeEvaluationCorpusManifest(string CorpusId, int Revision, string CorpusSha256,
     string RegistrySha256, int CaseCount, IReadOnlyList<string> Languages,
-    IReadOnlyList<KnowledgeEvaluationCaseKind> CaseKinds, IReadOnlyList<string> Frameworks);
+    IReadOnlyList<KnowledgeEvaluationCaseKind> CaseKinds, IReadOnlyList<string> Frameworks,
+    IReadOnlyList<string> Profiles);
 
 /// <summary>Loads the repository-owned retrieval evaluation corpus; it never fetches or mutates it.</summary>
 public static class KnowledgeEvaluationCorpusCatalog
@@ -51,12 +52,16 @@ public static class KnowledgeEvaluationCorpusCatalog
                 ? DocumentationSourceRegistry.For(subject.Language, subject.Version, framework,
                     subject.FrameworkVersion!)
                 : DocumentationSourceRegistry.For(subject.Language, subject.Version);
-            var applicable = subject.Framework is { } frameworkLayer
+            var applicable = subject.ProfileId is { } profileId
+                ? profiles.FirstOrDefault(profile => profile.ProfileId == profileId)
+                : subject.Framework is { } frameworkLayer
                 ? profiles.FirstOrDefault(profile => profile.Framework == frameworkLayer &&
                     profile.FrameworkVersion == subject.FrameworkVersion)
                 : profiles.FirstOrDefault(profile => profile.Framework is null &&
                     profile.Authority == subject.Authority);
-            if (applicable is null || applicable.Authority != subject.Authority)
+            if (applicable is null || applicable.Authority != subject.Authority ||
+                (subject.ProfileId is not null && (applicable.Language != subject.Language ||
+                    !applicable.Serves(subject.Language, subject.Version))))
                 throw new InvalidOperationException($"Evaluation case is not served by the reviewed registry: {subject.CaseId}");
         }
 
@@ -73,6 +78,9 @@ public static class KnowledgeEvaluationCorpusCatalog
             [.. corpus.Cases.Select(subject => subject.Kind).Distinct().Order()],
             [.. corpus.Cases.Where(subject => subject.Framework is not null)
                 .Select(subject => subject.Framework + "@" + subject.FrameworkVersion)
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+            [.. corpus.Cases.Where(subject => subject.ProfileId is not null)
+                .Select(subject => subject.ProfileId!)
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]);
     }
 

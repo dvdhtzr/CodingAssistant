@@ -14,6 +14,7 @@ import {
   type ImportedRepository,
 } from './importModel';
 import { graph, GraphView } from './AtlasWorkspace';
+const compareStrings = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 export const readImports = async (c: ProductClient, p: string, s: AbortSignal) =>
   imports(await c.advanced('V9AtlasImports', p, s), p);
 export function PublicAtlasImports({ onBusy }: { onBusy: (busy: boolean) => void }) {
@@ -184,7 +185,9 @@ function ImportedGraph({ selected }: { selected: ImportedRepository }) {
     [from, setFrom] = useState(''),
     [to, setTo] = useState(''),
     [trace, setTrace] = useState<{ from: string; to: string } | null>(null);
-  const paths = [...new Set(q.value?.nodes.flatMap((n) => (n.path ? [n.path] : [])) ?? [])].sort();
+  const paths = [...new Set(q.value?.nodes.flatMap((n) => (n.path ? [n.path] : [])) ?? [])].sort(
+    compareStrings,
+  );
   return (
     <article className="planning-card">
       <h4>Imported static graph</h4>

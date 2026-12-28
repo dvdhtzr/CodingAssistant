@@ -62,7 +62,7 @@ public sealed class InferenceScheduler
         lock (_sync)
         {
             // No queue jumping: take a free slot directly only when nobody is waiting.
-            if (_waiting == 0 && _slots.Wait(0))
+            if (_waiting == 0 && _slots.Wait(0, cancellation))
             {
                 _active++;
                 return new Slot(this);

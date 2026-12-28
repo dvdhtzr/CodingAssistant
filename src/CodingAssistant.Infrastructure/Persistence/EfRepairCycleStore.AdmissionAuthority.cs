@@ -93,7 +93,8 @@ internal sealed partial class EfRepairCycleStore
         var approval = lineage.Approval();
         var entries = lineage.Admissions();
         // Exact historical replay returns the same job, never refunds or reuses a budget slot.
-        foreach (var consumed in entries.Where(e => e.SessionId == input.SessionId))
+        var consumed = entries.FirstOrDefault(e => e.SessionId == input.SessionId);
+        if (consumed is not null)
         {
             var prior = await FindJobAsync(input.Context, input.Project, JobId.Parse(consumed.JobId), cancellation);
             var previous = Read(prior).Binding;

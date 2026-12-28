@@ -6,7 +6,8 @@ public sealed record EmbeddedKnowledgeChunk(KnowledgeChunk Chunk, string ModelDi
     IReadOnlyList<float> Vector, KnowledgeRankingMetadata? Metadata = null);
 
 public sealed record KnowledgeRankingMetadata(DocumentationLanguage Language, string Version,
-    DocumentationAuthority Authority);
+    DocumentationAuthority Authority, DocumentationFramework? Framework = null,
+    string? FrameworkVersion = null);
 
 public sealed record KnowledgeMatch(KnowledgeChunk Chunk, double Similarity);
 
@@ -27,7 +28,8 @@ public static class KnowledgeRanking
     public static IReadOnlyList<KnowledgeMatch> RankHybrid(ProjectId projectId, string modelDigest,
         IReadOnlyList<float> query, string queryText, IReadOnlyList<EmbeddedKnowledgeChunk> candidates,
         int limit = 4, int characterBudget = MaximumContextCharacters,
-        DocumentationLanguage? language = null, string? version = null, DocumentationAuthority? authority = null)
+        DocumentationLanguage? language = null, string? version = null, DocumentationAuthority? authority = null,
+        DocumentationFramework? framework = null, string? frameworkVersion = null)
     {
         _ = ProjectId.Parse(projectId.Value);
         _ = Sha256Hex.Parse(modelDigest);
@@ -46,6 +48,20 @@ public static class KnowledgeRanking
             _ = DocumentationVersion.Require(expectedLanguage, version);
         if (authority is { } expectedAuthority)
             _ = DocumentationTrust.Require(expectedAuthority);
+        if ((framework is null) != (frameworkVersion is null))
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
+
+        if (framework is { } expectedFrameworkValue)
+        {
+            _ = new ProjectFrameworkTarget(expectedFrameworkValue, frameworkVersion!).Require();
+            if (language is null || language != ProjectFrameworkTarget.LanguageFor(expectedFrameworkValue))
+            {
+                throw new DomainException(ErrorCode.InvalidInput);
+            }
+        }
+
         var vectorMatches = new List<KnowledgeMatch>(candidates.Count);
         var eligible = new HashSet<string>(StringComparer.Ordinal);
         var seen = new HashSet<(string SourceId, string SourceSha256, int Offset)>();
@@ -69,7 +85,11 @@ public static class KnowledgeRanking
                     candidate.Metadata.Language != expected ||
                     DocumentationVersion.Compare(expected, candidate.Metadata.Version, version) != 0)) ||
                 (authority is { } requiredAuthority &&
-                    (candidate.Metadata is null || candidate.Metadata.Authority != requiredAuthority)))
+                    (candidate.Metadata is null || candidate.Metadata.Authority != requiredAuthority)) ||
+                (framework is { } expectedFramework && (candidate.Metadata is null ||
+                    candidate.Metadata.Framework != expectedFramework ||
+                    candidate.Metadata.FrameworkVersion != frameworkVersion)) ||
+                (framework is null && candidate.Metadata?.Framework is not null))
             {
                 continue;
             }

@@ -129,7 +129,7 @@ export function OpenGitHubProject({
           </p>
         )}
         <div className="button-row">
-          <button className="primary" disabled={busy || !ready}>
+          <button type="submit" className="primary" disabled={busy || !ready}>
             {busy ? 'Downloading and reading…' : 'Open project'}
           </button>
           <button type="button" disabled={busy} onClick={onCancel}>

@@ -79,7 +79,7 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         var candidates = current.SelectMany(source =>
         {
             var chunks = KnowledgeChunker.Split(projectId, source.SourceId, source.Text);
-            var metadata = RankingMetadata(source);
+            var metadata = RankingMetadata(source, target.Language.LanguageVersion);
             return chunks.Zip(source.ReadIndex(), (chunk, entry) =>
                 new EmbeddedKnowledgeChunk(chunk, source.ModelDigest, entry.Vector, metadata));
         }).ToArray();
@@ -88,7 +88,9 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         var matches = KnowledgeRanking.RankHybrid(projectId, preview.ModelDigest, result.Vector, request.Query, candidates,
             request.Limit, scope?.CharacterBudget ?? KnowledgeRanking.MaximumContextCharacters,
             documentationOnly ? target.Language.Language : null,
-            documentationOnly ? target.Language.LanguageVersion : null);
+            documentationOnly ? target.Language.LanguageVersion : null, null,
+            documentationOnly ? target.Framework?.Framework : null,
+            documentationOnly ? target.Framework?.FrameworkVersion : null);
         var citations = matches.Select(match =>
         {
             var source = byId[match.Chunk.SourceId];
@@ -223,14 +225,17 @@ public sealed class KnowledgeRetrievalService(IKnowledgeRetrievalStore store, IK
         _ => KnowledgeCitationKind.ProjectReference,
     };
 
-    private static KnowledgeRankingMetadata? RankingMetadata(KnowledgeSourceVersion source)
+    private static KnowledgeRankingMetadata? RankingMetadata(KnowledgeSourceVersion source,
+        string languageVersion)
     {
         var documentation = Documentation(source);
         return documentation is null ||
             !Enum.TryParse<DocumentationLanguage>(documentation.Language, out var language) ||
             !Enum.TryParse<DocumentationAuthority>(documentation.Authority, out var authority)
             ? null
-            : new KnowledgeRankingMetadata(language, documentation.DocumentVersion, authority);
+            : new KnowledgeRankingMetadata(language,
+                documentation.Framework is null ? documentation.DocumentVersion : languageVersion, authority,
+                documentation.Framework, documentation.FrameworkVersion);
     }
 
     public static string RoleQueryRequestId(KnowledgeSearchPreview preview, string nonce)

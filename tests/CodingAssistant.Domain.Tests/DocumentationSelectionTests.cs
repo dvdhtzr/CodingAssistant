@@ -120,6 +120,23 @@ public sealed class DocumentationSelectionTests
     }
 
     [Fact]
+    public void Plain_javascript_selection_refuses_framework_specific_documentation()
+    {
+        var result = DocumentationSelection.Select(DocumentationLanguage.JavaScript, "ES2024",
+            KnowledgePurpose.Implementation,
+            [
+                Candidate("ecma", "ES2024", language: DocumentationLanguage.JavaScript),
+                Candidate("react", "ES2024", DocumentationAuthority.OfficialEcosystem,
+                    language: DocumentationLanguage.JavaScript, framework: DocumentationFramework.React,
+                    frameworkVersion: "19.3.1"),
+            ], 4);
+
+        Assert.Equal(["ecma"], result.Chosen.Select(choice => choice.Candidate.SourceId));
+        Assert.Equal(DocumentationSelection.OtherFramework,
+            Assert.Single(result.Skipped, skip => skip.SourceId == "react").Reason);
+    }
+
+    [Fact]
     public void A_Unity_framework_target_selects_only_CSharp_Unity_documentation()
     {
         var result = DocumentationSelection.Select(DocumentationLanguage.CSharp, "12",

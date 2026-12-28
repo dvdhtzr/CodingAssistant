@@ -49,7 +49,7 @@ jobs:
           --project src/CodingAssistant.Infrastructure --startup-project src/CodingAssistant.Infrastructure
       - name: Install the frontend packages
         working-directory: src/CodingAssistant.Web
-        run: npm ci --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check that the API types are current
         working-directory: src/CodingAssistant.Web
         run: npm run api-types -- --check --schemas "$RUNNER_TEMP/schemas"

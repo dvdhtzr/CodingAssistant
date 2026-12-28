@@ -11,8 +11,8 @@ public sealed class KnowledgeEvaluationCorpusCatalogTests
         var corpus = KnowledgeEvaluationCorpusCatalog.LoadFrozenLanguageExpertCorpus();
 
         Assert.Equal("rag-language-expert-v1", corpus.CorpusId);
-        Assert.Equal(7, corpus.Revision);
-        Assert.Equal(27, corpus.Cases.Count);
+        Assert.Equal(9, corpus.Revision);
+        Assert.Equal(29, corpus.Cases.Count);
         Assert.Equal(5, corpus.Cases.Select(subject => subject.Language).Distinct().Count());
         Assert.Equal(corpus.Cases.Count, corpus.Cases.Select(subject => subject.Query).Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(corpus.Cases.Where(subject => subject.RelevantChunkKeys.Count > 0)
@@ -30,12 +30,24 @@ public sealed class KnowledgeEvaluationCorpusCatalogTests
         Assert.Contains(KnowledgeEvaluationCaseKind.Missing, corpus.Cases.Select(subject => subject.Kind));
         Assert.Contains(KnowledgeEvaluationCaseKind.Unanswerable, corpus.Cases.Select(subject => subject.Kind));
         var reactCases = corpus.Cases.Where(subject => subject.Framework == DocumentationFramework.React).ToArray();
-        Assert.Equal(2, reactCases.Length);
+        Assert.Equal(3, reactCases.Length);
         Assert.All(reactCases, subject =>
         {
             Assert.Equal(DocumentationLanguage.JavaScript, subject.Language);
             Assert.Equal("19.3.1", subject.FrameworkVersion);
             Assert.Equal(DocumentationAuthority.OfficialEcosystem, subject.Authority);
+            Assert.Equal("react-best-practices", subject.ProfileId);
+        });
+        var typescriptCases = corpus.Cases.Where(subject => subject.Language == DocumentationLanguage.TypeScript)
+            .ToArray();
+        Assert.Equal(3, typescriptCases.Length);
+        Assert.All(typescriptCases, subject =>
+        {
+            Assert.Equal("5.9", subject.Version);
+            Assert.Null(subject.Framework);
+            Assert.Null(subject.FrameworkVersion);
+            Assert.Equal(DocumentationAuthority.OfficialGuide, subject.Authority);
+            Assert.Equal("typescript-handbook", subject.ProfileId);
         });
         var unityCases = corpus.Cases.Where(subject => subject.Framework == DocumentationFramework.Unity).ToArray();
         Assert.Equal(8, unityCases.Length);
@@ -50,6 +62,8 @@ public sealed class KnowledgeEvaluationCorpusCatalogTests
             KnowledgeEvaluationCaseKind.Unanswerable)), subject => Assert.NotEmpty(subject.RelevantChunkKeys));
         Assert.All(corpus.Cases.Where(subject => subject.Kind is KnowledgeEvaluationCaseKind.Missing or
             KnowledgeEvaluationCaseKind.Unanswerable), subject => Assert.Empty(subject.RelevantChunkKeys));
+        Assert.Equal(["react-best-practices", "typescript-handbook"],
+            KnowledgeEvaluationCorpusCatalog.Manifest().Profiles);
         Assert.All(corpus.Cases, subject =>
         {
             var profiles = subject.Framework is { } framework

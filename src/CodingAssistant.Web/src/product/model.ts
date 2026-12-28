@@ -69,6 +69,32 @@ function date(value: unknown): string {
   return text;
 }
 
+function languageTarget(value: unknown): ProductSchemas['ProjectLanguageTarget'] | null {
+  if (value == null) return null;
+  const target = object(value);
+  const language = safeInteger(target.language);
+  const stability = safeInteger(target.stability);
+  if (language > 4 || stability > 1) throw new Error('Invalid project language target');
+  return {
+    language,
+    languageVersion: string(target.languageVersion, 16),
+    runtimeFamily: string(target.runtimeFamily, 80),
+    stability,
+  };
+}
+
+function frameworkTarget(value: unknown): ProductSchemas['ProjectFrameworkTarget'] | null {
+  if (value == null) return null;
+  const target = object(value);
+  const framework = safeInteger(target.framework);
+  if (framework > 1) throw new Error('Invalid project framework target');
+  return { framework, frameworkVersion: string(target.frameworkVersion, 16) };
+}
+
+function nullableDigest(value: unknown): string | null {
+  return value == null ? null : string(value, 64);
+}
+
 function boundedInteger(value: unknown, max: number): number | undefined {
   const number =
     typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
@@ -132,6 +158,10 @@ export function projectView(raw: unknown, expected?: string): Project {
     objective: string(p.objective, 4000),
     createdUtc: date(p.createdUtc),
     revision: safeInteger(p.revision),
+    languageTarget: languageTarget(p.languageTarget),
+    languageTargetDigest: nullableDigest(p.languageTargetDigest),
+    frameworkTarget: frameworkTarget(p.frameworkTarget),
+    frameworkTargetDigest: nullableDigest(p.frameworkTargetDigest),
   };
 }
 

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Mapped Types - TypeScript Handbook</title>
+  <script>window.shouldNotBecomeDocumentation = true;</script>
+</head>
+<body>
+  <main>
+    <article>
+      <h1>Mapped Types</h1>
+      <p>Mapped types build a new type by transforming each property in an existing type.</p>
+      <h2>Mapping Modifiers</h2>
+      <p>Mapping modifiers can add or remove readonly and optional property modifiers.</p>
+      <pre><code>type OptionsFlags&lt;Type&gt; = {
+  [Property in keyof Type]: boolean;
+};</code></pre>
+    </article>
+  </main>
+</body>
+</html>

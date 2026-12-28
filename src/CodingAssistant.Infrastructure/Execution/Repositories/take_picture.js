@@ -17,7 +17,7 @@ async function answers() {
     } catch {}
   return null;
 }
-(async () => {
+void (async () => {
   const status = await answers();
   if (status === null) say({ status: null, title: '', image: null });
   const folder = fs.readdirSync('/ms-playwright').find((n) => n.startsWith('chromium_headless_shell-'));
@@ -58,5 +58,5 @@ async function answers() {
     image = null;
   }
   say({ status, title: String(title).slice(0, 200), image });
-})();
+})().catch(() => say({ status: null, title: '', image: null }));
 setTimeout(() => say({ status: null, title: '', image: null }), 100000).unref();

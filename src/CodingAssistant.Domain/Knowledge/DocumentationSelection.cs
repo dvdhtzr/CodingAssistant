@@ -95,6 +95,7 @@ public static class DocumentationSelection
             }
 
             eligible.Add(new DocumentationChoice(candidate,
+                candidate.Framework is not null ||
                 DocumentationVersion.Compare(language, candidate.Reference.DocumentVersion, target) == 0));
         }
 
@@ -123,8 +124,9 @@ public static class DocumentationSelection
             return OtherLanguage;
         }
 
-        if (framework is not null &&
-            (candidate.Framework != framework || candidate.FrameworkVersion != frameworkVersion))
+        if ((framework is null && candidate.Framework is not null) ||
+            (framework is not null &&
+                (candidate.Framework != framework || candidate.FrameworkVersion != frameworkVersion)))
         {
             return OtherFramework;
         }
@@ -147,8 +149,10 @@ public static class DocumentationSelection
             return Unstable;
         }
 
-        if (!DocumentationVersion.IsValid(language, candidate.Reference.DocumentVersion) ||
+        if (candidate.Framework is null &&
+            (!DocumentationVersion.IsValid(language, candidate.Reference.DocumentVersion) ||
             DocumentationVersion.Compare(language, candidate.Reference.DocumentVersion, target) > 0)
+            )
         {
             return NewerThanTarget;
         }

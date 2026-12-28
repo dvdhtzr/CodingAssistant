@@ -47,6 +47,9 @@ public sealed class KnowledgePacketTests
         Assert.Equal("3.13", json.GetProperty("documentVersion").GetString());
         Assert.Equal("https://docs.python.org/3.13/library/csv.html", json.GetProperty("source").GetString());
         Assert.Equal(Sha256Hex.Of("snapshot").Value, json.GetProperty("snapshotSha256").GetString());
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("profileId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("profileSha256").ValueKind);
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("registrySha256").ValueKind);
         Assert.Equal(JsonValueKind.Null, json.GetProperty("framework").ValueKind);
         Assert.Equal(JsonValueKind.Null, json.GetProperty("frameworkVersion").ValueKind);
         // The text field is written exactly as project knowledge writes it, so one reader handles both.
@@ -72,6 +75,24 @@ public sealed class KnowledgePacketTests
 
         Assert.Equal("React", json.GetProperty("framework").GetString());
         Assert.Equal("19.3.1", json.GetProperty("frameworkVersion").GetString());
+    }
+
+    [Fact]
+    public void An_official_fact_preserves_the_profile_and_registry_bindings()
+    {
+        var profile = Sha256Hex.Of("react profile").Value;
+        var registry = Sha256Hex.Of("reviewed registry").Value;
+        var citation = Citation("Use the approved React guidance.", new DocumentationCitation(
+            "OfficialEcosystem", "JavaScript", "19.3.1", "https://react.dev/reference/react/useEffect",
+            Sha256Hex.Of("react snapshot").Value, DocumentationFramework.React, "19.3.1",
+            "react-best-practices", profile, registry));
+
+        var json = JsonDocument.Parse(KnowledgePacket.Message(citation, 0)
+            [(KnowledgePacket.Header.Length + 1)..]).RootElement;
+
+        Assert.Equal("react-best-practices", json.GetProperty("profileId").GetString());
+        Assert.Equal(profile, json.GetProperty("profileSha256").GetString());
+        Assert.Equal(registry, json.GetProperty("registrySha256").GetString());
     }
 
     [Fact]

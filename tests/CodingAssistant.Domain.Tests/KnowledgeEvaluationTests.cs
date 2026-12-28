@@ -119,6 +119,25 @@ public sealed class KnowledgeEvaluationTests
     }
 
     [Fact]
+    public void TypeScript_evaluation_requires_exact_version_and_official_authority()
+    {
+        var subject = Case("typescript-api", DocumentationLanguage.TypeScript, "5.9",
+            DocumentationAuthority.OfficialGuide);
+        var matching = new KnowledgeEvaluationHit(subject.RelevantChunkKeys[0], subject.Language, subject.Version,
+            subject.Authority, 100);
+        var wrongVersion = matching with { Version = "5.8" };
+        var wrongAuthority = matching with { Authority = DocumentationAuthority.ApprovedThirdParty };
+
+        var exact = KnowledgeEvaluationScoring.Score(subject, [matching]);
+        Assert.Equal(1d, exact.RecallAtK);
+        Assert.Equal(1d, exact.VersionCorrectness);
+        Assert.Equal(1d, exact.AuthorityCorrectness);
+        Assert.Equal(1d, exact.CitationCoverage);
+        Assert.Equal(0d, KnowledgeEvaluationScoring.Score(subject, [wrongVersion]).VersionCorrectness);
+        Assert.Equal(0d, KnowledgeEvaluationScoring.Score(subject, [wrongAuthority]).AuthorityCorrectness);
+    }
+
+    [Fact]
     public void Report_requires_complete_corpus_scores_and_is_reproducible()
     {
         var corpus = new KnowledgeEvaluationCorpus("rag-language-expert-v1", 1,

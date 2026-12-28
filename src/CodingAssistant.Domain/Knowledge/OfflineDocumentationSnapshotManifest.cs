@@ -83,6 +83,7 @@ public sealed record OfflineDocumentationSnapshotManifest(
             !DocumentationPath.IsCanonical(profile, LanguageVersion, CanonicalUrl) ||
             DocumentVersion is not { Length: > 0 and <= DocumentationVersion.MaximumLength } ||
             DocumentVersion.Trim() != DocumentVersion || DocumentVersion.Any(char.IsControl) ||
+            (Framework is not null && DocumentVersion != FrameworkVersion) ||
             ContentLength is < 1 or > DocumentationProfile.LargestFetchBytes ||
             ContentLength > profile.MaximumFetchBytes || ContentType != profile.ContentType ||
             !DocumentationProfile.ContentTypes.Contains(ContentType, StringComparer.Ordinal) ||

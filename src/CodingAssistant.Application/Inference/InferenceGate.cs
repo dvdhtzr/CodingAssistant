@@ -297,7 +297,8 @@ public sealed class InferenceSession : IAsyncDisposable
         }
 
         Lease.Observe(observation);
-        if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted", payload))
+        if (!await _gate.FinishAsync(Lease, InferenceLeaseState.ResponseAccepted, "OllamaResponseAccepted", payload,
+            cancellation: _cancellation))
         {
             throw new DomainException(ErrorCode.InferenceLeaseInterrupted);
         }
@@ -380,7 +381,8 @@ public sealed class InferenceSession : IAsyncDisposable
                 var cancelled = _cancellation.IsCancellationRequested;
                 await _gate.FinishAsync(Lease,
                     cancelled ? InferenceLeaseState.Cancelled : InferenceLeaseState.Stopped,
-                    cancelled ? "OllamaRequestCancelled" : "OllamaRequestStopped");
+                    cancelled ? "OllamaRequestCancelled" : "OllamaRequestStopped",
+                    cancellation: _cancellation);
             }
         }
         catch (Exception exception)

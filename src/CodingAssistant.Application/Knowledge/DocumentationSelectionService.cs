@@ -115,8 +115,9 @@ public sealed class DocumentationSelectionService(IKnowledgeSourceStore sources,
 
             // The profile must still be the one that read it, and must still cover the address it
             // names. A profile edited since approval does not quietly re-describe an old passage.
+            var pathVersion = profile.Framework is null ? reference.DocumentVersion : profile.MinimumVersion;
             if (profile.ProfileVersion != reference.ProfileVersion ||
-                DocumentationPath.Canonical(profile, reference.DocumentVersion, reference.Locator) !=
+                DocumentationPath.Canonical(profile, pathVersion, reference.Locator) !=
                 reference.Locator)
             {
                 refused.Add(new DocumentationSkip(source.SourceId, Unreadable));

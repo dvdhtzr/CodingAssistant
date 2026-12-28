@@ -121,7 +121,11 @@ function Composer({
         maxLength={2400}
         disabled={disabled}
       />
-      <button className={primary ? 'primary' : undefined} disabled={disabled || !answer}>
+      <button
+        type="submit"
+        className={primary ? 'primary' : undefined}
+        disabled={disabled || !answer}
+      >
         {final ? 'Send last answer' : 'Send answer'}
       </button>
       {final && (

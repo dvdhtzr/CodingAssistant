@@ -147,7 +147,7 @@ internal sealed class DocumentationFetcher(bool enabled, TimeProvider clock, Htt
                 throw new DomainException(ErrorCode.DocumentationContentRejected);
             }
 
-            bytes.Write(buffer, 0, read);
+            await bytes.WriteAsync(buffer.AsMemory(0, read), cancellation);
         }
 
         if (bytes.Length == 0)

@@ -107,6 +107,7 @@ export function CreateProject({
         )}
         <div className="button-row">
           <button
+            type="submit"
             className="primary"
             disabled={busy || !objective.trim() || (!!attempt.current && !retry)}
           >
