@@ -29,6 +29,23 @@ If PowerShell refuses to run the script, allow it for that one process and leave
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Test-CodingAssistant.ps1 -Full
 ```
 
+## SonarQube Cloud
+
+The repository does not start hosted workflows automatically. To run an owner-started local
+analysis for the clean `main` checkout, install the scanner once, set the token only in the
+current PowerShell process, and run:
+
+```powershell
+dotnet tool install --global dotnet-sonarscanner
+$env:SONAR_TOKEN = '<token from SonarQube Cloud>'
+.\scripts\windows\Invoke-SonarQubeScan.ps1
+Remove-Item Env:SONAR_TOKEN
+```
+
+The script builds the solution inside the scanner, excludes `archive/**`, waits for the quality
+gate, and refuses to run away from a clean `main` checkout. Never commit the token or put it in a
+PowerShell script.
+
 ## Linux and macOS
 
 Run the commands under "Validate locally" in the [README](../README.md).
