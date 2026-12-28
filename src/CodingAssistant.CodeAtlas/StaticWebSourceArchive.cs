@@ -13,13 +13,14 @@ namespace CodingAssistant.CodeAtlas;
 /// </summary>
 public sealed class StaticWebSourceArchive
 {
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly Regex ArchivePath = new(
         @"\A(?:[A-Za-z0-9_-]+/){0,3}[A-Za-z0-9_-]+\.(?:html|css|js|json)\z",
-        RegexOptions.CultureInvariant);
+        RegexOptions.CultureInvariant, RegexTimeout);
     private static readonly Regex DeviceName = new(
         @"\A(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\z",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
     private readonly byte[] _bytes;
 
     private StaticWebSourceArchive(StaticWebVerificationScopePreview scope, byte[] bytes)

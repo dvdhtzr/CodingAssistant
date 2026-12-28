@@ -52,6 +52,9 @@ public static class KnowledgePacket
                 snapshotSha256 = documentation.SnapshotSha256,
                 framework = documentation.Framework?.ToString(),
                 frameworkVersion = documentation.FrameworkVersion,
+                profileId = documentation.ProfileId,
+                profileSha256 = documentation.ProfileSha256,
+                registrySha256 = documentation.RegistrySha256,
                 // Written as the project-knowledge shape writes it, so one reader handles both.
                 citation.Text,
             })

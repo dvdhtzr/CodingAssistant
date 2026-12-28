@@ -157,6 +157,35 @@ public sealed class KnowledgeTests
     }
 
     [Fact]
+    public void Hybrid_ranking_filters_framework_specific_documentation_by_exact_target()
+    {
+        var ecma = Embed("JavaScript language behavior", [1f, 0f], new string('a', 32)) with
+        {
+            Metadata = new KnowledgeRankingMetadata(DocumentationLanguage.JavaScript, "ES2024",
+                DocumentationAuthority.NormativeReference),
+        };
+        var react = Embed("React useEffect guidance", [1f, 0f], new string('b', 32)) with
+        {
+            Metadata = new KnowledgeRankingMetadata(DocumentationLanguage.JavaScript, "ES2024",
+                DocumentationAuthority.OfficialEcosystem, DocumentationFramework.React, "19.3.1"),
+        };
+
+        var plain = KnowledgeRanking.RankHybrid(Project, Digest, [1f, 0f], "guidance", [ecma, react],
+            framework: null, frameworkVersion: null);
+        Assert.Equal(ecma.Chunk, Assert.Single(plain).Chunk);
+
+        var exact = KnowledgeRanking.RankHybrid(Project, Digest, [1f, 0f], "guidance", [ecma, react],
+            language: DocumentationLanguage.JavaScript, version: "ES2024",
+            framework: DocumentationFramework.React, frameworkVersion: "19.3.1");
+        Assert.Equal(react.Chunk, Assert.Single(exact).Chunk);
+
+        var wrongVersion = KnowledgeRanking.RankHybrid(Project, Digest, [1f, 0f], "guidance", [react],
+            language: DocumentationLanguage.JavaScript, version: "ES2024",
+            framework: DocumentationFramework.React, frameworkVersion: "19.2.0");
+        Assert.Empty(wrongVersion);
+    }
+
+    [Fact]
     public void Hybrid_ranking_preserves_distinct_citation_chunks_and_stable_ties()
     {
         var first = Embed("The exact API signature is stable.", [1f, 0f], new string('a', 32));

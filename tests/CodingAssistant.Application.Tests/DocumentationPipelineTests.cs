@@ -143,6 +143,78 @@ public sealed class DocumentationPipelineTests
     }
 
     [Fact]
+    public void A_typescript_handbook_fixture_is_bound_to_the_declared_language_version()
+    {
+        var profile = DocumentationSourceRegistry.Find("typescript-handbook");
+        const string url = "https://www.typescriptlang.org/docs/handbook/2/mapped-types.html";
+        var excerpts = DocumentationPage.Excerpts(DocumentationFixtures.Page(
+            DocumentationFixtures.TypeScriptMappedTypes));
+
+        Assert.Contains(excerpts, excerpt => excerpt.Text.Contains("keyof Type", StringComparison.Ordinal));
+        Assert.All(excerpts, excerpt => Assert.Equal("Mapped Types - TypeScript Handbook",
+            excerpt.HeadingPath[0]));
+
+        var snapshots = DocumentationPage.Snapshots(profile, "5.9", url, "5.9", excerpts, Retrieved,
+            DocumentationCacheStatus.Cached, Now);
+        Assert.All(snapshots, snapshot =>
+        {
+            Assert.Equal(DocumentationLanguage.TypeScript, snapshot.Language);
+            Assert.Equal("5.9", snapshot.LanguageVersion);
+            Assert.Equal("5.9", snapshot.DocumentVersion);
+            Assert.Equal(DocumentationAuthority.OfficialGuide, snapshot.Authority);
+            Assert.Equal(url, snapshot.CanonicalUrl);
+            Assert.True(snapshot.Matches(DocumentationLanguage.TypeScript, "5.9"));
+            Assert.NotEqual(snapshot.Digest(profile, Now), (snapshot with
+            {
+                LanguageVersion = "5.8",
+                CanonicalUrl = "https://www.typescriptlang.org/docs/handbook/2/mapped-types.html"
+            }).Digest(profile, Now));
+        });
+
+        Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.TypeScript, "3.9"));
+        Assert.Throws<DomainException>(() => DocumentationPage.Snapshots(profile, "5.9",
+            "https://www.typescriptlang.org/reference/mapped-types.html", "5.9", excerpts, Retrieved,
+            DocumentationCacheStatus.Cached, Now));
+    }
+
+    [Fact]
+    public void A_react_fixture_keeps_framework_version_and_citation_provenance_separate_from_javascript()
+    {
+        var profile = DocumentationSourceRegistry.Find("react-best-practices");
+        const string url = "https://react.dev/reference/react/useEffect";
+        var excerpts = DocumentationPage.Excerpts(DocumentationFixtures.Page(
+            DocumentationFixtures.ReactUseEffect));
+        var snapshots = DocumentationPage.Snapshots(profile, "ES2024", url, "19.3.1", excerpts, Retrieved,
+            DocumentationCacheStatus.Cached, Now);
+
+        Assert.Contains(snapshots, snapshot => snapshot.HeadingPath.Contains("Specifying reactive dependencies",
+            StringComparer.Ordinal));
+        Assert.All(snapshots, snapshot =>
+        {
+            Assert.Equal(DocumentationLanguage.JavaScript, snapshot.Language);
+            Assert.Equal(DocumentationFramework.React, snapshot.Framework);
+            Assert.Equal("19.3.1", snapshot.FrameworkVersion);
+            Assert.Equal(DocumentationAuthority.OfficialEcosystem, snapshot.Authority);
+            Assert.Equal("19.3.1", snapshot.DocumentVersion);
+        });
+
+        var reference = DocumentationApproval.Reference(new KnowledgeProvenance(
+            KnowledgeOrigin.AuthoritativeDocumentation, KnowledgeClaim.Reference,
+            url, "19.3.1 @ " + snapshots[0].ContentSha256[..16] + " (react-best-practices v1)",
+            "React license terms", DateOnly.FromDateTime(Now.UtcDateTime),
+            DateOnly.FromDateTime(Now.UtcDateTime.AddDays(DocumentationApproval.ReviewDays)),
+            "Framework guidance", [KnowledgePurpose.Implementation],
+            [new KnowledgeEvidencePointer(7, Sha256Hex.Of("read event").Value)],
+            snapshots[0].Digest(profile, Now)));
+
+        Assert.Equal("react-best-practices", reference.ProfileId);
+        Assert.Equal("19.3.1", reference.DocumentVersion);
+        Assert.Equal(url, reference.Locator);
+        Assert.Throws<DomainException>(() => DocumentationPage.Snapshots(profile, "ES2024", url, "19.2.0",
+            excerpts, Retrieved, DocumentationCacheStatus.Cached, Now));
+    }
+
+    [Fact]
     public void A_cached_passage_is_the_same_documentation_as_a_fetched_one()
     {
         var profile = DocumentationSourceRegistry.Find("python-library-reference");

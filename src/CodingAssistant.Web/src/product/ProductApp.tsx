@@ -140,7 +140,7 @@ function SignIn({ onSignIn, error }: { onSignIn: (token: string | null) => void;
           required
         />
         <p className="muted">For Hosts without Windows session bootstrap. Kept in memory only.</p>
-        <button className="primary" disabled={!/^[a-f0-9]{64}$/.test(token)}>
+        <button type="submit" className="primary" disabled={!/^[a-f0-9]{64}$/.test(token)}>
           Connect
         </button>
       </form>

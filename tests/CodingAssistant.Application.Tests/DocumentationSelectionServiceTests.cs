@@ -85,6 +85,24 @@ public sealed class DocumentationSelectionServiceTests
     }
 
     [Fact]
+    public async Task A_typescript_selection_accepts_the_exact_handbook_version_and_refuses_an_older_target()
+    {
+        var approved = TypeScriptApproved();
+        var exact = await Service(approved).SelectAsync(_project.Id, DocumentationLanguage.TypeScript, "5.9",
+            KnowledgePurpose.Implementation, 4, Token);
+
+        var choice = Assert.Single(exact.Chosen);
+        Assert.True(choice.ExactVersion);
+        Assert.Equal("typescript-handbook", choice.ProfileId);
+        Assert.Equal("5.9", choice.DocumentVersion);
+
+        var older = await Service(approved).SelectAsync(_project.Id, DocumentationLanguage.TypeScript, "5.8",
+            KnowledgePurpose.Implementation, 4, Token);
+        Assert.Empty(older.Chosen);
+        Assert.Equal(DocumentationSelection.NewerThanTarget, Assert.Single(older.Skipped).Reason);
+    }
+
+    [Fact]
     public async Task Unity_selection_keeps_the_CSharp_language_layer_and_exact_editor_profile()
     {
         var selected = await Service(UnityApproved()).SelectAsync(_project.Id, DocumentationLanguage.CSharp,
@@ -125,7 +143,24 @@ public sealed class DocumentationSelectionServiceTests
         var profile = DocumentationSourceRegistry.Find("react-best-practices");
         const string url = "https://react.dev/learn/";
         var excerpt = DocumentationPage.Excerpts(DocumentationFixtures.Page(DocumentationFixtures.ArrayAt))[0];
-        var snapshot = DocumentationPage.Snapshots(profile, "ES2022", url, "ES2022", [excerpt], Now,
+        var snapshot = DocumentationPage.Snapshots(profile, "ES2022", url, "19.3.1", [excerpt], Now,
+            DocumentationCacheStatus.Fetched, Now)[0];
+        var staged = StagedDocumentation.Stage(HexId.New(), _project.Id, profile, snapshot, excerpt, 7,
+            Sha256Hex.Of("read event").Value, Now);
+        var draft = DocumentationApproval.Draft(staged, profile, [KnowledgePurpose.Implementation], Model,
+            Sha256Hex.Of("model").Value, Now);
+        return new KnowledgeSourceSummary(DocumentationApproval.SourceId(staged), 1, draft.Title,
+            Sha256Hex.Of(draft.Text).Value, Sha256Hex.Of("approval").Value, Model,
+            Sha256Hex.Of("model").Value, Now, Authorized: true, KnowledgeIndexState.Published.ToString(),
+            Sha256Hex.Of("index").Value, KnowledgeCuration.Serialize(draft.Provenance!));
+    }
+
+    private KnowledgeSourceSummary TypeScriptApproved()
+    {
+        var profile = DocumentationSourceRegistry.Find("typescript-handbook");
+        const string url = "https://www.typescriptlang.org/docs/handbook/2/mapped-types.html";
+        var excerpt = DocumentationPage.Excerpts(DocumentationFixtures.Page(DocumentationFixtures.TypeScriptMappedTypes))[0];
+        var snapshot = DocumentationPage.Snapshots(profile, "5.9", url, "5.9", [excerpt], Now,
             DocumentationCacheStatus.Fetched, Now)[0];
         var staged = StagedDocumentation.Stage(HexId.New(), _project.Id, profile, snapshot, excerpt, 7,
             Sha256Hex.Of("read event").Value, Now);
@@ -142,7 +177,7 @@ public sealed class DocumentationSelectionServiceTests
         var profile = DocumentationSourceRegistry.Find("unity-manual");
         const string url = "https://docs.unity3d.com/6000.7/Documentation/Manual/";
         var excerpt = DocumentationPage.Excerpts(DocumentationFixtures.Page(DocumentationFixtures.ArrayAt))[0];
-        var snapshot = DocumentationPage.Snapshots(profile, "12", url, "12", [excerpt], Now,
+        var snapshot = DocumentationPage.Snapshots(profile, "12", url, "6000.7.1f1", [excerpt], Now,
             DocumentationCacheStatus.Fetched, Now)[0];
         var staged = StagedDocumentation.Stage(HexId.New(), _project.Id, profile, snapshot, excerpt, 7,
             Sha256Hex.Of("read event").Value, Now);

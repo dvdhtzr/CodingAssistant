@@ -324,7 +324,7 @@ function OwnerProposal({
       >
         Add an option
       </button>
-      <button className="primary" disabled={disabled || !valid}>
+      <button type="submit" className="primary" disabled={disabled || !valid}>
         Save these options
       </button>
     </form>

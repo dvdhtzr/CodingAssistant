@@ -13,10 +13,11 @@ namespace CodingAssistant.Infrastructure.Storage;
 public static class WindowsOwnerTokenStore
 {
     private const string FileName = "owner-token.dpapi";
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
     private static readonly byte[] Entropy =
         Encoding.UTF8.GetBytes("CodingAssistant|owner-token|v2");
     private static readonly Regex TokenPattern = new(
-        @"\A[0-9a-f]{64}\z", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        @"\A[0-9a-f]{64}\z", RegexOptions.CultureInvariant | RegexOptions.Compiled, RegexTimeout);
 
     public static string GetOrCreate(string privateDataDirectory)
     {

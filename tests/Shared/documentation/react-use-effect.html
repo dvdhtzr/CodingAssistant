@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>useEffect - React</title>
+  <style>.navigation { display: none; }</style>
+</head>
+<body>
+  <main>
+    <article>
+      <h1>useEffect</h1>
+      <p>useEffect lets a component synchronize with an external system.</p>
+      <h2>Specifying reactive dependencies</h2>
+      <p>The dependency list must include every reactive value referenced by the effect code.</p>
+      <pre><code>useEffect(() =&gt; {
+  connect(roomId);
+}, [roomId]);</code></pre>
+    </article>
+  </main>
+</body>
+</html>

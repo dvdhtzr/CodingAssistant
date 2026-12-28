@@ -102,7 +102,7 @@ jobs:
         working-directory: src/CodingAssistant.Web
         shell: bash
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
           npm audit --omit=dev --audit-level=high
           npm audit --audit-level=high
           npm test
@@ -112,11 +112,11 @@ jobs:
       - name: Install Chromium browser for trusted fixtures (Linux)
         if: runner.os == 'Linux'
         working-directory: src/CodingAssistant.Web
-        run: npx playwright install --with-deps chromium
+        run: ./node_modules/.bin/playwright install --with-deps chromium
       - name: Install Chromium browser for trusted fixtures (Windows)
         if: runner.os == 'Windows'
         working-directory: src/CodingAssistant.Web
-        run: npx playwright install chromium
+        run: node_modules/.bin/playwright.cmd install chromium
       - name: Real Chromium Mission Control fixture tests
         working-directory: src/CodingAssistant.Web
         run: npm run test:browser

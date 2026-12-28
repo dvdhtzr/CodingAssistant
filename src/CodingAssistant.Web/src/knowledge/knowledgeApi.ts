@@ -97,6 +97,7 @@ export type EvaluationCorpusManifest = {
   languages: string[];
   caseKinds: string[];
   frameworks: string[];
+  profiles: string[];
 };
 export type EvaluationPairPlanSnapshot = {
   plan: {

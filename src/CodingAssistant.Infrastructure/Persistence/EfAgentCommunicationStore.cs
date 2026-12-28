@@ -31,10 +31,26 @@ internal sealed class EfAgentCommunicationStore(IDbContextFactory<AppDbContext> 
     private async Task<CommunicationReceipt> PublishCoreAsync(JobContext? job, CommunicationSubmission? submission,
         (HostStep Step, string Reason)? host, CancellationToken cancellation)
     {
-        var binding = host is null ? null : job!.Payload<CollaborationDecisionBinding>();
-        var proposal = submission?.Parse() ?? host!.Value.Step.Propose(binding!.Context, host.Value.Reason);
-        var sessionId = submission?.SessionId ?? binding!.SessionId;
-        var sessionRevision = submission?.SessionRevision ?? binding!.SessionRevision;
+        CommunicationProposal proposal;
+        string sessionId;
+        int sessionRevision;
+        if (submission is { } accepted)
+        {
+            proposal = accepted.Parse();
+            sessionId = accepted.SessionId;
+            sessionRevision = accepted.SessionRevision;
+        }
+        else if (host is { } chosenHost && job is { } hostJob)
+        {
+            var binding = hostJob.Payload<CollaborationDecisionBinding>();
+            proposal = chosenHost.Step.Propose(binding.Context, chosenHost.Reason);
+            sessionId = binding.SessionId;
+            sessionRevision = binding.SessionRevision;
+        }
+        else
+        {
+            throw new DomainException(ErrorCode.InvalidInput);
+        }
         var scope = proposal.Context;
         await using var context = await contexts.CreateDbContextAsync(cancellation);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellation);

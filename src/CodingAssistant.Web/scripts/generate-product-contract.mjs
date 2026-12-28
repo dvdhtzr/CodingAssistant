@@ -94,7 +94,8 @@ const OPTIONAL_PATHS = [
 ];
 const HTTP = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
 const quote = JSON.stringify;
-const keys = (obj) => Object.keys(obj ?? {}).sort();
+const compareKeys = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
+const keys = (obj) => Object.keys(obj ?? {}).sort(compareKeys);
 const fail = (message) => {
   throw new Error(message);
 };
@@ -254,12 +255,12 @@ function renderFactory(document) {
   function definitions() {
     const rendered = new Map();
     while (rendered.size < referenced.size) {
-      for (const name of [...referenced.keys()].sort()) {
+      for (const name of [...referenced.keys()].sort(compareKeys)) {
         if (!rendered.has(name)) rendered.set(name, render(referenced.get(name)));
       }
     }
     return [...rendered.keys()]
-      .sort()
+      .sort(compareKeys)
       .map((name) => '  readonly ' + quote(name) + ': ' + rendered.get(name) + ';')
       .join('\n');
   }
@@ -272,13 +273,13 @@ function parameterType(item, operation, expected, where, render, label) {
     if (p.$ref || !p.name || !p.in) fail(label + ': unsupported parameter declaration');
     if (p.in === where) params.set(p.name, p);
   }
-  if ([...params.keys()].sort().join('|') !== [...expected].sort().join('|'))
+  if ([...params.keys()].sort(compareKeys).join('|') !== [...expected].sort(compareKeys).join('|'))
     fail(label + ': unexpected ' + where + ' parameter set');
   if (!params.size) return 'never';
   return (
     '{ ' +
     [...params.keys()]
-      .sort()
+      .sort(compareKeys)
       .map((name) => {
         const p = params.get(name);
         if (where === 'path' && p.required !== true) fail(label + ': optional path parameter');

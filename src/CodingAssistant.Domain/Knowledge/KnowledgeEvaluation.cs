@@ -22,7 +22,7 @@ public enum KnowledgeEvaluationCaseKind
 /// <summary>One public retrieval question and its independently frozen relevant chunk identities.</summary>
 public sealed record KnowledgeEvaluationCase(string CaseId, DocumentationLanguage Language, string Version,
     DocumentationAuthority Authority, string Query, IReadOnlyList<string> RelevantChunkKeys,
-    DocumentationFramework? Framework = null, string? FrameworkVersion = null)
+    DocumentationFramework? Framework = null, string? FrameworkVersion = null, string? ProfileId = null)
 {
     /// <summary>Explicit corpus metadata; it is part of the corpus digest and cannot be inferred from the ID.</summary>
     public KnowledgeEvaluationCaseKind Kind { get; init; } = KnowledgeEvaluationCaseKind.ApiLookup;
@@ -94,6 +94,7 @@ public sealed record KnowledgeEvaluationCorpus(string CorpusId, int Revision,
             authority = subject.Authority.ToString(),
             framework = subject.Framework?.ToString(),
             subject.FrameworkVersion,
+            subject.ProfileId,
             kind = subject.Kind.ToString(),
             subject.Query,
             relevantChunkKeys = subject.RelevantChunkKeys.Order(StringComparer.Ordinal),

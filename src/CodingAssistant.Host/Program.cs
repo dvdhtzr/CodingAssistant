@@ -79,7 +79,7 @@ try
 }
 catch (DataDirectoryInUseException error)
 {
-    Console.Error.WriteLine(error.Message + " This copy will close and running work is not affected. " +
+    await Console.Error.WriteLineAsync(error.Message + " This copy will close and running work is not affected. " +
         "If the other copy uses the default settings, open " + options.BindUrl + ".");
     Environment.ExitCode = 1;
     return;

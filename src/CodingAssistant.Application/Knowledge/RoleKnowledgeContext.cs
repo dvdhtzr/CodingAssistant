@@ -97,6 +97,19 @@ public sealed record RoleKnowledgeContext(ProjectId ProjectId, RoleKnowledgeScop
                 c.Offset,
                 c.TextSha256,
                 c.Kind,
+                documentation = c.Documentation is { } documentation ? new
+                {
+                    documentation.Authority,
+                    documentation.Language,
+                    documentation.DocumentVersion,
+                    documentation.CanonicalUrl,
+                    documentation.SnapshotSha256,
+                    Framework = documentation.Framework?.ToString(),
+                    documentation.FrameworkVersion,
+                    documentation.ProfileId,
+                    documentation.ProfileSha256,
+                    documentation.RegistrySha256,
+                } : null,
             }),
         }).Value;
     }
@@ -223,6 +236,19 @@ public sealed record RoleKnowledgeEvidence(RoleKnowledgeContext Context, string 
                         citation.IndexSha256,
                         citation.Offset,
                         citation.TextSha256,
+                        documentation = citation.Documentation is { } documentation ? new
+                        {
+                            documentation.Authority,
+                            documentation.Language,
+                            documentation.DocumentVersion,
+                            documentation.CanonicalUrl,
+                            documentation.SnapshotSha256,
+                            Framework = documentation.Framework?.ToString(),
+                            documentation.FrameworkVersion,
+                            documentation.ProfileId,
+                            documentation.ProfileSha256,
+                            documentation.RegistrySha256,
+                        } : null,
                     }))));
         }
 

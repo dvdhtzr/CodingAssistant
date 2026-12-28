@@ -55,7 +55,7 @@ internal sealed class GitHubArchiveDownloader(HttpMessageHandler? handler = null
                     throw new DomainException(ErrorCode.AtlasArchiveSizeInvalid);
                 }
 
-                bytes.Write(buffer, 0, read);
+                await bytes.WriteAsync(buffer.AsMemory(0, read), cancellation);
             }
 
             return bytes.ToArray();

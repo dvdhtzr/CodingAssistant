@@ -28,6 +28,8 @@ import {
 } from './coordinationModel';
 import type { ProductSchemas as A } from './generated/advanced.generated';
 
+const compareStrings = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
+
 type Prepared = {
   label: string;
   phrase: string;
@@ -213,7 +215,7 @@ export function DelegatedWork({
   function previewGrant(lineage: boolean) {
     if (disabled || !repairReady || !prop || choices.length < 1 || choices.length > 3) return;
     const grantId = requestId(),
-      exactPaths = [...choices].sort();
+      exactPaths = [...choices].sort(compareStrings);
     void action.run(async (signal) => {
       if (lineage) {
         const body: A['LineageRepairRequest'] = {

@@ -22,7 +22,7 @@ public sealed class KnowledgeEvaluationServiceTests
             DateTimeOffset.UtcNow, CancellationToken.None);
 
         Assert.Same(report, reports.Saved);
-        Assert.Equal(27, report.Scores.Count);
+        Assert.Equal(29, report.Scores.Count);
         Assert.All(report.Scores, score => Assert.Equal(1d, score.RecallAtK));
         Assert.Equal(1d, report.Scores.Single(score => score.CaseId == "react-hooks").FrameworkCorrectness);
     }

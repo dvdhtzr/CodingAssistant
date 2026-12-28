@@ -21,9 +21,23 @@ const record = {
   objective: 'A project',
   createdUtc: '2026-12-12T00:00:00Z',
   revision: '1',
+  languageTarget: {
+    language: 4,
+    languageVersion: '5.9',
+    runtimeFamily: 'Node',
+    stability: 0,
+  },
+  languageTargetDigest: 'b'.repeat(64),
+  frameworkTarget: { framework: 0, frameworkVersion: '19.3.1' },
+  frameworkTargetDigest: 'c'.repeat(64),
 };
 test('project identity and integer normalization reject unsafe or cross-project wire values', () => {
-  assert.equal(projectView(record, id).revision, 1);
+  const parsed = projectView(record, id);
+  assert.equal(parsed.revision, 1);
+  assert.deepEqual(parsed.languageTarget, record.languageTarget);
+  assert.equal(parsed.languageTargetDigest, record.languageTargetDigest);
+  assert.deepEqual(parsed.frameworkTarget, record.frameworkTarget);
+  assert.equal(parsed.frameworkTargetDigest, record.frameworkTargetDigest);
   assert.throws(() => projectView(record, 'b'.repeat(32)));
   assert.throws(() => projectList([record, record]));
   for (const value of ['1e3', '-1', '9007199254740992', NaN, Infinity, 1.5, {}, null])

@@ -38,12 +38,14 @@ public sealed class KnowledgeEvaluationEndpointTests
         response.EnsureSuccessStatusCode();
         var manifest = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         Assert.Equal("rag-language-expert-v1", manifest.GetProperty("corpusId").GetString());
-        Assert.Equal(7, manifest.GetProperty("revision").GetInt32());
-        Assert.Equal(27, manifest.GetProperty("caseCount").GetInt32());
+        Assert.Equal(9, manifest.GetProperty("revision").GetInt32());
+        Assert.Equal(29, manifest.GetProperty("caseCount").GetInt32());
         Assert.Equal(5, manifest.GetProperty("languages").GetArrayLength());
         Assert.Equal(11, manifest.GetProperty("caseKinds").GetArrayLength());
         Assert.Equal("React@19.3.1", manifest.GetProperty("frameworks")[0].GetString());
         Assert.Equal("Unity@6000.7.1f1", manifest.GetProperty("frameworks")[1].GetString());
+        Assert.Equal("react-best-practices", manifest.GetProperty("profiles")[0].GetString());
+        Assert.Equal("typescript-handbook", manifest.GetProperty("profiles")[1].GetString());
     }
 
     [Fact]

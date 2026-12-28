@@ -70,8 +70,12 @@ public static class KnowledgeIndexProtocol
     public static ValidatedKnowledgeIndex Validate(KnowledgeSourceVersion source,
         IReadOnlyList<KnowledgeIndexEntry> entries)
     {
+        ArgumentNullException.ThrowIfNull(entries);
         var chunks = KnowledgeChunker.Split(source.ProjectId, source.SourceId, source.Text);
-        if (entries.Count != chunks.Count || entries.Select(e => e.LeaseId).Distinct(StringComparer.Ordinal).Count() != entries.Count)
+        if (entries.Count != chunks.Count || entries.Any(entry => entry is null ||
+            entry.TextSha256 is null || entry.RequestId is null || entry.LeaseId is null ||
+            entry.VectorSha256 is null || entry.Vector is null) ||
+            entries.Select(e => e.LeaseId).Distinct(StringComparer.Ordinal).Count() != entries.Count)
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }
@@ -112,6 +116,10 @@ public static class KnowledgeIndexProtocol
             return Array.AsReadOnly(entries);
         }
         catch (JsonException)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
+        catch (DomainException)
         {
             throw new DomainException(ErrorCode.SourceChanged);
         }

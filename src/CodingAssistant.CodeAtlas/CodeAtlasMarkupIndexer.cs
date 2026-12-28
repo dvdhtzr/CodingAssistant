@@ -11,9 +11,11 @@ namespace CodingAssistant.CodeAtlas;
 /// </summary>
 public static class CodeAtlasMarkupIndexer
 {
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
+
     private static readonly Regex Attributes = new(
         @"([A-Za-z][A-Za-z0-9-]*)\s*=\s*(?:""([^""]*)""|'([^']*)')",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, RegexTimeout);
     private static readonly HashSet<string> ScriptExtensions = new(
         [".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"],
         StringComparer.OrdinalIgnoreCase);

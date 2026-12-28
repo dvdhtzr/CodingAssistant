@@ -34,6 +34,7 @@ const writes = {
   'invocations/run': 'V9McpInvoke',
 } as const satisfies Record<string, keyof O>;
 type WriteId = (typeof writes)[keyof typeof writes];
+const compareStrings = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 export function scopedCapabilityTransport(
   client: ProductClient,
   project: string,
@@ -111,7 +112,7 @@ export function scopedCapabilityTransport(
         suffix === '/activity' &&
         url.searchParams.get('category') === 'Team' &&
         url.searchParams.get('limit') === '200' &&
-        [...url.searchParams.keys()].sort().join(',') === 'after,category,limit'
+        [...url.searchParams.keys()].sort(compareStrings).join(',') === 'after,category,limit'
       ) {
         const after = safeInteger(url.searchParams.get('after'));
         result = await client.contextRead('V9ProjectActivity', project, signal, {

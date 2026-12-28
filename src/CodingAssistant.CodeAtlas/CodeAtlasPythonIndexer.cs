@@ -11,9 +11,11 @@ namespace CodingAssistant.CodeAtlas;
 /// </summary>
 public static class CodeAtlasPythonIndexer
 {
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
+
     private static readonly Regex Declaration = new(
         @"^(?:(?:async)[ ]+)?(class|def)[ ]+([A-Za-z_][A-Za-z_0-9]*)\b",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, RegexTimeout);
 
     private sealed record Scope(int Indent, string Qualified, string Id,
         string Kind);
@@ -21,10 +23,10 @@ public static class CodeAtlasPythonIndexer
     // import is a source reference, NOT evidence of a successful import.
     private static readonly Regex PlainImport = new(
         @"^import +(?<module>[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*)(?: +as +[A-Za-z_][A-Za-z_0-9]*)?$",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, RegexTimeout);
     private static readonly Regex FromImport = new(
         @"^from +(?<module>\.*[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*) +import +[A-Za-z_][A-Za-z_0-9]*(?: +as +[A-Za-z_][A-Za-z_0-9]*)?$",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, RegexTimeout);
 
     // Exact, in-memory Python module file lookup only; neither namespace
     // package inference nor a guessed sys.path/installation is performed.

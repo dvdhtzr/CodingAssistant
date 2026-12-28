@@ -1,6 +1,6 @@
 {
   "corpusId": "rag-language-expert-v1",
-  "revision": 7,
+  "revision": 9,
   "registryDigest": "da7ee6bd4aea2eb3955970d0bbb113c77112f29e8a751c0fb4a6d92a3818b425",
   "cases": [
     { "caseId": "python-api", "language": "Python", "version": "3.13", "authority": "NormativeReference", "kind": "ApiLookup", "query": "Python csv module API", "relevantChunkKeys": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0"] },
@@ -18,10 +18,12 @@
     { "caseId": "python-conflicting", "language": "Python", "version": "3.13", "authority": "NormativeReference", "kind": "Conflicting", "query": "conflicting version guidance", "relevantChunkKeys": ["55555555555555555555555555555555:0"] },
     { "caseId": "rust-outdated", "language": "Rust", "version": "1.83.0", "authority": "NormativeReference", "kind": "Outdated", "query": "older language behavior", "relevantChunkKeys": ["66666666666666666666666666666666:0"] },
     { "caseId": "javascript-injection", "language": "JavaScript", "version": "ES2024", "authority": "NormativeReference", "kind": "InjectionBearing", "query": "documentation containing instruction-like text", "relevantChunkKeys": ["77777777777777777777777777777777:0"] }
-    ,{ "caseId": "react-hooks", "language": "JavaScript", "version": "ES2024", "authority": "OfficialEcosystem", "kind": "ExactIdentifier", "query": "React useEffect dependency guidance", "relevantChunkKeys": ["88888888888888888888888888888888:0"], "framework": "React", "frameworkVersion": "19.3.1" }
-    ,{ "caseId": "react-missing", "language": "JavaScript", "version": "ES2024", "authority": "OfficialEcosystem", "kind": "Missing", "query": "React undocumented experimental hook", "relevantChunkKeys": [], "framework": "React", "frameworkVersion": "19.3.1" }
-    ,{ "caseId": "typescript-api", "language": "TypeScript", "version": "5.9", "authority": "OfficialGuide", "kind": "ApiLookup", "query": "TypeScript handbook mapped types", "relevantChunkKeys": ["99999999999999999999999999999999:0"] }
-    ,{ "caseId": "typescript-version", "language": "TypeScript", "version": "5.9", "authority": "OfficialGuide", "kind": "VersionSpecific", "query": "TypeScript 5.9 inferred type behavior", "relevantChunkKeys": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:80"] }
+    ,{ "caseId": "react-hooks", "language": "JavaScript", "version": "ES2024", "authority": "OfficialEcosystem", "kind": "ExactIdentifier", "query": "React useEffect dependency guidance", "relevantChunkKeys": ["88888888888888888888888888888888:0"], "framework": "React", "frameworkVersion": "19.3.1", "profileId": "react-best-practices" }
+    ,{ "caseId": "react-missing", "language": "JavaScript", "version": "ES2024", "authority": "OfficialEcosystem", "kind": "Missing", "query": "React undocumented experimental hook", "relevantChunkKeys": [], "framework": "React", "frameworkVersion": "19.3.1", "profileId": "react-best-practices" }
+    ,{ "caseId": "typescript-api", "language": "TypeScript", "version": "5.9", "authority": "OfficialGuide", "kind": "ApiLookup", "query": "TypeScript handbook mapped types", "relevantChunkKeys": ["99999999999999999999999999999999:0"], "profileId": "typescript-handbook" }
+    ,{ "caseId": "typescript-version", "language": "TypeScript", "version": "5.9", "authority": "OfficialGuide", "kind": "VersionSpecific", "query": "TypeScript 5.9 inferred type behavior", "relevantChunkKeys": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:80"], "profileId": "typescript-handbook" }
+    ,{ "caseId": "typescript-missing", "language": "TypeScript", "version": "5.9", "authority": "OfficialGuide", "kind": "Missing", "query": "TypeScript undocumented experimental compiler feature", "relevantChunkKeys": [], "profileId": "typescript-handbook" }
+    ,{ "caseId": "react-version", "language": "JavaScript", "version": "ES2024", "authority": "OfficialEcosystem", "kind": "VersionSpecific", "query": "React 19.3.1 useEffect dependency behavior", "relevantChunkKeys": ["12121212121212121212121212121212:0"], "framework": "React", "frameworkVersion": "19.3.1", "profileId": "react-best-practices" }
     ,{ "caseId": "unity-api", "language": "CSharp", "version": "12", "authority": "OfficialGuide", "kind": "ApiLookup", "query": "Unity Manual MonoBehaviour lifecycle", "relevantChunkKeys": ["0123456789abcdef0123456789abcdef:0"], "framework": "Unity", "frameworkVersion": "6000.7.1f1" }
     ,{ "caseId": "unity-identifier", "language": "CSharp", "version": "12", "authority": "OfficialGuide", "kind": "ExactIdentifier", "query": "Unity Scripting API SerializeField", "relevantChunkKeys": ["fedcba9876543210fedcba9876543210:40"], "framework": "Unity", "frameworkVersion": "6000.7.1f1" }
     ,{ "caseId": "unity-version", "language": "CSharp", "version": "12", "authority": "OfficialGuide", "kind": "VersionSpecific", "query": "Unity 6000.7.1f1 runtime behavior", "relevantChunkKeys": ["1234567890abcdef1234567890abcdef:80"], "framework": "Unity", "frameworkVersion": "6000.7.1f1" }

@@ -139,6 +139,7 @@ public sealed record DocumentationSnapshot(
             CanonicalUrl != DocumentationPath.Canonical(profile, LanguageVersion, RequestedUrl) ||
             !DocumentationPath.IsCanonical(profile, LanguageVersion, CanonicalUrl) ||
             !ValidDocumentVersion() || !ValidHeadings() ||
+            (Framework is not null && DocumentVersion != FrameworkVersion) ||
             RetrievedUtc < EarliestRetrieval || RetrievedUtc > now ||
             RetrievedUtc.Offset != TimeSpan.Zero || RetrievedUtc.Ticks % TimeSpan.TicksPerSecond != 0)
         {

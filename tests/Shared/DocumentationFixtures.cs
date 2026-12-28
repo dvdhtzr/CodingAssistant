@@ -14,6 +14,12 @@ internal static class DocumentationFixtures
     /// <summary>An MDN-shaped page: breadcrumbs, a sidebar, a baseline note and a compatibility table.</summary>
     internal const string ArrayAt = "javascript-array-at";
 
+    /// <summary>A small TypeScript handbook-shaped page for the frozen offline pipeline tests.</summary>
+    internal const string TypeScriptMappedTypes = "typescript-mapped-types";
+
+    /// <summary>A small React reference-shaped page for the frozen offline pipeline tests.</summary>
+    internal const string ReactUseEffect = "react-use-effect";
+
     /// <summary>The page as written, with its line endings normalized so a CRLF checkout reads alike.</summary>
     internal static string Page(string name) =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "documentation", name + ".html"))

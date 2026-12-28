@@ -29,6 +29,8 @@ import {
   type Cycle,
 } from './repairReadback';
 
+const compareStrings = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
+
 function FindingTriage({
   disabled,
   submit,
@@ -70,7 +72,7 @@ function FindingTriage({
           disabled={disabled}
         />
       </label>
-      <button disabled={disabled || !classification || rationale.trim().length < 12}>
+      <button type="submit" disabled={disabled || !classification || rationale.trim().length < 12}>
         Record classification
       </button>
     </form>
@@ -121,7 +123,8 @@ async function readSuccessor(c: ProductClient, p: string, s: AbortSignal, cy: Cy
   distinct(paths);
   if (
     paths.length < 2 ||
-    JSON.stringify([...paths].sort()) !== JSON.stringify([...cy.paths].sort())
+    JSON.stringify([...paths].sort(compareStrings)) !==
+      JSON.stringify([...cy.paths].sort(compareStrings))
   )
     throw Error('Wrong successor path scope');
   const confirmation = text(r.confirmation, 98);
@@ -223,7 +226,8 @@ function SuccessorPanel({
         result.proposalId !== exact.proposalId ||
         result.model !== exact.model ||
         result.stagedProtocol !== 'static-web-staged-repair-v1' ||
-        JSON.stringify([...result.paths].sort()) !== JSON.stringify([...exact.paths].sort())
+        JSON.stringify([...result.paths].sort(compareStrings)) !==
+          JSON.stringify([...exact.paths].sort(compareStrings))
       )
         throw Error('Successor response differs from reviewed scope');
     }, readback);
