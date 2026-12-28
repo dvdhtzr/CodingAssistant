@@ -46,6 +46,18 @@ The script builds the solution inside the scanner, excludes `archive/**`, waits 
 gate, and refuses to run away from a clean `main` checkout. Never commit the token or put it in a
 PowerShell script.
 
+For the local Docker instance, use the repeatable helper instead:
+
+```powershell
+.\scripts\windows\Invoke-LocalSonarQubeScan.ps1
+```
+
+It starts or reuses `codingassistant-sonarqube`, waits for `http://localhost:9000` to report `UP`,
+and stores the first scanner token as a Windows-user-encrypted file under `%LOCALAPPDATA%`. On the
+first run it asks for the local administrator login and password, generates the scanner token
+through the local Web API, and never prints or stores the token in the repository. Use
+`-ResetToken` to generate a replacement token if the protected file is removed or invalid.
+
 ## Linux and macOS
 
 Run the commands under "Validate locally" in the [README](../README.md).
