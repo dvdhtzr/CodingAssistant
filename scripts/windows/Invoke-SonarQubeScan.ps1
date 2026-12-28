@@ -64,6 +64,7 @@ try {
         'begin',
         "/k:$ProjectKey",
         "/d:sonar.host.url=$SonarHostUrl",
+        "/d:sonar.token=$env:SONAR_TOKEN",
         '/d:sonar.scanner.scanAll=true',
         '/d:sonar.exclusions=archive/**',
         '/d:sonar.qualitygate.wait=true',
