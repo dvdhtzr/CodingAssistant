@@ -27,6 +27,21 @@ function Invoke-DockerChecked([string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "Docker failed (exit code $LASTEXITCODE)." }
 }
 
+function Test-LocalToken([string]$Candidate, [int]$ServerPort) {
+    try {
+        $result = Invoke-RestMethod -Uri "http://localhost:$ServerPort/api/authentication/validate" `
+            -Headers @{ Authorization = "Bearer $Candidate" } -TimeoutSec 15
+        return $result.valid -eq $true
+    }
+    catch { return $false }
+}
+
+function Save-ProtectedToken([string]$Value, [string]$Path) {
+    $secure = ConvertTo-SecureString $Value -AsPlainText -Force
+    $cipher = $secure | ConvertFrom-SecureString
+    [System.IO.File]::WriteAllText($Path, $cipher, [System.Text.Encoding]::ASCII)
+}
+
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw 'Docker is not installed or not on PATH.'
 }
@@ -95,8 +110,12 @@ if (-not (Test-Path -LiteralPath $tokenDirectory)) {
 $token = $null
 if (-not $ResetToken -and (Test-Path -LiteralPath $TokenFile)) {
     try {
-        $protected = Get-Content -LiteralPath $TokenFile -Raw | ConvertTo-SecureString
+        $protected = [System.IO.File]::ReadAllText($TokenFile) | ConvertTo-SecureString
         $token = (New-Object System.Net.NetworkCredential('', $protected)).Password
+        if (-not (Test-LocalToken $token $Port)) {
+            Write-Warning 'The protected scanner token is no longer valid. A replacement will be generated.'
+            $token = $null
+        }
     }
     catch {
         Write-Warning "Could not read the protected token file. A new token will be requested."
@@ -122,8 +141,8 @@ if ([string]::IsNullOrWhiteSpace($token)) {
         throw "Could not generate a local scanner token through SonarQube. Verify the administrator login/password. $($_.Exception.Message)"
     }
     if ([string]::IsNullOrWhiteSpace($token)) { throw 'SonarQube returned no scanner token.' }
-    $tokenSecure = ConvertTo-SecureString $token -AsPlainText -Force
-    $tokenSecure | ConvertFrom-SecureString | Set-Content -LiteralPath $TokenFile -Encoding ASCII
+    if (-not (Test-LocalToken $token $Port)) { throw 'SonarQube returned a token that failed authentication validation.' }
+    Save-ProtectedToken $token $TokenFile
     Write-Host "Scanner token saved encrypted for this Windows user at $TokenFile"
 }
 
