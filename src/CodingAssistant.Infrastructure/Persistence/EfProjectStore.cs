@@ -42,6 +42,33 @@ internal sealed class EfProjectStore(IDbContextFactory<AppDbContext> contexts) :
         }
     }
 
+    public async Task<Project> UpdateAsync(Project project, CancellationToken cancellation)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellation);
+        var current = await context.Projects.SingleOrDefaultAsync(p => p.Id == project.Id, cancellation)
+            ?? throw new DomainException(ErrorCode.NotFound);
+        if (current.Revision != project.Revision - 1)
+        {
+            throw new DomainException(ErrorCode.StaleRevision);
+        }
+
+        // Apply the detached aggregate's domain change to the tracked aggregate. This is important
+        // for optional owned targets: attaching a graph with a replaced owned instance can report a
+        // successful save while leaving the table-split owned columns unchanged.
+        if (project.LanguageTargetDigest != current.LanguageTargetDigest && project.LanguageTarget is not null)
+        {
+            current.SetLanguageTarget(project.LanguageTarget, current.Revision);
+        }
+
+        if (project.FrameworkTargetDigest != current.FrameworkTargetDigest && project.FrameworkTarget is not null)
+        {
+            current.SetFrameworkTarget(project.FrameworkTarget, current.Revision);
+        }
+
+        await context.SaveChangesAsync(cancellation);
+        return current;
+    }
+
     public async Task<IReadOnlyList<Project>> ListAsync(int limit, CancellationToken cancellation)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellation);

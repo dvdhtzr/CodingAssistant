@@ -34,9 +34,13 @@ public sealed class KnowledgePlanningService(ProjectService projects, IInterview
         var (preview, objective, interview) = await PrepareRequirementsAsync(projectId, request, cancellation);
         RequireConfirmation(request.Confirmation, preview);
         var searchRequest = RequirementsSearch(request, preview.Search.Confirmation);
+        var targetDigest = (await projects.GetAsync(projectId, cancellation)).LanguageTargetDigest;
         var search = await retrieval.SearchRoleAsync(projectId, preview.Scope, searchRequest, RequireCurrentAsync, cancellation);
         var context = new RoleKnowledgeContext(projectId, preview.Scope, searchRequest, preview.Search, search,
-            "role-knowledge:" + HexId.New());
+            "role-knowledge:" + HexId.New())
+        {
+            TargetDigest = targetDigest,
+        };
         _ = context.Digest();
         await RequireCurrentAsync(cancellation);
         var reply = await agent.DraftAsync(new ProductOwnerRequest(projectId, preview.Scope.Model, objective,
@@ -59,6 +63,10 @@ public sealed class KnowledgePlanningService(ProjectService projects, IInterview
 
         async Task RequireCurrentAsync(CancellationToken token)
         {
+            if ((await projects.GetAsync(projectId, token)).LanguageTargetDigest != targetDigest)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
             if (await PreviewRequirementsAsync(projectId, request, token) != preview)
             {
                 throw new DomainException(ErrorCode.SourceChanged);
@@ -79,9 +87,13 @@ public sealed class KnowledgePlanningService(ProjectService projects, IInterview
         var (preview, objective, state) = await PreparePlanAsync(projectId, request, cancellation);
         RequireConfirmation(request.Confirmation, preview);
         var searchRequest = PlanSearch(request, preview.Search.Confirmation);
+        var targetDigest = (await projects.GetAsync(projectId, cancellation)).LanguageTargetDigest;
         var search = await retrieval.SearchRoleAsync(projectId, preview.Scope, searchRequest, RequireCurrentAsync, cancellation);
         var context = new RoleKnowledgeContext(projectId, preview.Scope, searchRequest, preview.Search, search,
-            "role-knowledge:" + HexId.New());
+            "role-knowledge:" + HexId.New())
+        {
+            TargetDigest = targetDigest,
+        };
         _ = context.Digest();
         await RequireCurrentAsync(cancellation);
         var reply = await agent.PlanAsync(new TechnicalLeadRequest(projectId, preview.Scope.Model, objective,
@@ -108,6 +120,10 @@ public sealed class KnowledgePlanningService(ProjectService projects, IInterview
 
         async Task RequireCurrentAsync(CancellationToken token)
         {
+            if ((await projects.GetAsync(projectId, token)).LanguageTargetDigest != targetDigest)
+            {
+                throw new DomainException(ErrorCode.SourceChanged);
+            }
             if (await PreviewPlanAsync(projectId, request, token) != preview)
             {
                 throw new DomainException(ErrorCode.SourceChanged);

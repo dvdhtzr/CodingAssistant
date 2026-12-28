@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { getJson as standaloneRead, projectPath } from '../shared/api';
+import { ApiError, getJson as standaloneRead, projectPath } from '../shared/api';
 import type { WorkspaceBoundary } from '../shared/workspaceBoundary';
 import { DocumentationCuration } from './DocumentationCuration';
+import type { DocumentationProfileView } from './documentationApi';
 import { CurationFields, emptyProvenance, type Provenance } from './CurationFields';
 import {
   knowledgePath,
+  setProjectLanguageTarget,
+  setProjectFrameworkTarget,
   newId,
   post as standaloneWrite,
   requireConfirmation,
@@ -20,9 +23,25 @@ import {
   type Source,
   type SourcePreview,
   type Usage,
+  type EvaluationReport,
+  type EvaluationCorpusManifest,
+  type EvaluationPairPlanSnapshot,
+  type DocumentationSelection,
 } from './knowledgeApi';
 
 type Project = { id: string; title: string };
+type ProjectTarget = {
+  revision: number;
+  languageTarget: {
+    language: number;
+    languageVersion: string;
+    runtimeFamily: string;
+    stability: number;
+  } | null;
+  languageTargetDigest: string | null;
+  frameworkTarget: { framework: number; frameworkVersion: string } | null;
+  frameworkTargetDigest: string | null;
+};
 type Spec = { version: number; sha256: string; status: string };
 const roles: { label: string; purpose: number; operation: RoleOperation }[] = [
   { label: 'Product Owner', purpose: 0, operation: 'requirements/draft' },
@@ -43,7 +62,14 @@ type RolePreview = {
     modelDigest: string;
     embeddingModel: string;
     embeddingDigest: string;
+    sources: {
+      sourceId: string;
+      version: number;
+      approvalSha256: string;
+      indexSha256: string;
+    }[];
   };
+  documentationSelection?: DocumentationSelection;
 };
 type Activity = Usage & { sequence: number; actor: string; referenceType: string };
 type ActivityPage = { events: Activity[]; nextAfter: number };
@@ -76,6 +102,7 @@ type Prepared = {
   body: Record<string, unknown>;
   confirmation: string;
   detail: string;
+  documentationSelection?: DocumentationSelection;
 };
 
 export function Knowledge() {
@@ -165,9 +192,18 @@ export function ProjectKnowledge({
   const [role, setRole] = useState<RoleOperation>(initialRole ?? 'requirements/draft');
   const [groundFromDocumentation, setGroundFromDocumentation] = useState(false);
   const [targetVersion, setTargetVersion] = useState('');
+  const [projectTarget, setProjectTarget] = useState<ProjectTarget | null>(null);
+  const [targetRuntime, setTargetRuntime] = useState('CPython');
+  const [targetStability, setTargetStability] = useState(0);
+  const [framework, setFramework] = useState('');
+  const [frameworkVersion, setFrameworkVersion] = useState('');
+  const [targetSaving, setTargetSaving] = useState(false);
   // The languages the pinned profiles serve. Read from the Host rather than written here, so a
   // profile added or removed in the registry changes this page without an edit to it.
   const [languages, setLanguages] = useState<string[]>([]);
+  const [documentationProfiles, setDocumentationProfiles] = useState<DocumentationProfileView[]>(
+    [],
+  );
   const [language, setLanguage] = useState('');
   const [roleUsage, setRoleUsage] = useState<Activity[]>([]);
   const [after, setAfter] = useState(0);
@@ -177,13 +213,61 @@ export function ProjectKnowledge({
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState('');
+  const [failureCode, setFailureCode] = useState<string | null>(null);
   const [search, setSearch] = useState<SearchResult | null>(null);
   const [recommendation, setRecommendation] = useState<Decision | null>(null);
   const [usage, setUsage] = useState<Usage[]>([]);
   const [refresh, setRefresh] = useState(0);
+  const [evaluationId, setEvaluationId] = useState('');
+  const [evaluationReport, setEvaluationReport] = useState<EvaluationReport | null>(null);
+  const [evaluationError, setEvaluationError] = useState('');
+  const [evaluationCorpus, setEvaluationCorpus] = useState<EvaluationCorpusManifest | null>(null);
+  const [pairPlanId, setPairPlanId] = useState('');
+  const [pairPlan, setPairPlan] = useState<EvaluationPairPlanSnapshot | null>(null);
+  const [pairPlanError, setPairPlanError] = useState('');
   const active = useRef<AbortController | null>(null);
   const root = knowledgePath(project);
   const projectRoot = projectPath(project);
+
+  async function readEvaluationReport() {
+    const id = evaluationId.trim();
+    if (!/^[a-f0-9]{32}$/.test(id)) {
+      setEvaluationError('Enter the 32-character report ID from a persisted evaluation.');
+      setEvaluationReport(null);
+      return;
+    }
+    setEvaluationError('');
+    try {
+      const report = await getJson<EvaluationReport>(
+        '/api/knowledge/evaluations/' + id,
+        new AbortController().signal,
+      );
+      setEvaluationReport(report);
+    } catch {
+      setEvaluationReport(null);
+      setEvaluationError('Evaluation report unavailable or not found.');
+    }
+  }
+
+  async function readPairPlan() {
+    const id = pairPlanId.trim();
+    if (!/^[a-f0-9]{32}$/.test(id)) {
+      setPairPlanError('Enter the 32-character paired-plan ID.');
+      setPairPlan(null);
+      return;
+    }
+    setPairPlanError('');
+    try {
+      const snapshot = await getJson<EvaluationPairPlanSnapshot>(
+        '/api/knowledge/evaluation-plans/' + id,
+        new AbortController().signal,
+      );
+      setPairPlan(snapshot);
+    } catch {
+      setPairPlan(null);
+      setPairPlanError('Paired evaluation plan unavailable or not found.');
+    }
+  }
 
   useEffect(
     () => () => {
@@ -206,16 +290,40 @@ export function ProjectKnowledge({
       getJson<{ models: string[] }>('/api/models', abort.signal),
       getJson<{ specification: Spec | null }>(projectRoot + '/interview', abort.signal),
       getJson<{ decisions: Decision[] }>(projectRoot + '/architecture-decisions', abort.signal),
-      getJson<{ language: string }[]>(root + '/documentation/profiles', abort.signal).catch(
+      getJson<ProjectTarget>(projectRoot, abort.signal),
+      getJson<DocumentationProfileView[]>(root + '/documentation/profiles', abort.signal).catch(
         () => [],
       ),
+      standaloneRead<EvaluationCorpusManifest>(
+        '/api/knowledge/evaluation-corpus',
+        abort.signal,
+      ).catch(() => null),
     ])
-      .then(([items, inventory, interview, planning, profiles]) => {
+      .then(([items, inventory, interview, planning, projectRead, profiles, corpus]) => {
         if (abort.signal.aborted) return;
         const served = [...new Set(profiles.map((p) => p.language))];
+        setDocumentationProfiles(profiles);
         setLanguages(served);
         setLanguage((previous) => (served.includes(previous) ? previous : (served[0] ?? '')));
         setSources(items);
+        setEvaluationCorpus(corpus);
+        setProjectTarget(projectRead);
+        if (projectRead.languageTarget) {
+          setLanguage(
+            ['Python', 'CSharp', 'JavaScript', 'Rust', 'TypeScript'][
+              projectRead.languageTarget.language
+            ] ?? '',
+          );
+          setTargetVersion(projectRead.languageTarget.languageVersion);
+          setTargetRuntime(projectRead.languageTarget.runtimeFamily);
+          setTargetStability(projectRead.languageTarget.stability);
+        }
+        setFramework(
+          projectRead.frameworkTarget
+            ? (['React', 'Unity'][projectRead.frameworkTarget.framework] ?? '')
+            : '',
+        );
+        setFrameworkVersion(projectRead.frameworkTarget?.frameworkVersion ?? '');
         setModels(inventory.models);
         setSpec(interview.specification);
         setDecisions(planning.decisions);
@@ -275,8 +383,15 @@ export function ProjectKnowledge({
     body: Record<string, unknown>,
     phrase: string,
     detail: string,
+    documentationSelection?: DocumentationSelection,
   ) =>
-    setPrepared({ operation, body, confirmation: requireConfirmation(operation, phrase), detail });
+    setPrepared({
+      operation,
+      body,
+      confirmation: requireConfirmation(operation, phrase),
+      detail,
+      documentationSelection,
+    });
   const chosen = sources.filter(
     (s) => selected.includes(s.sourceId) && s.authorized && s.indexState === 'Published',
   );
@@ -527,6 +642,18 @@ export function ProjectKnowledge({
       const scope = value.grant ?? value.scope;
       if (!scope || !sha(scope.workSha256) || !sha(scope.modelDigest))
         throw new Error('Invalid work binding');
+      const pinned = (value.grant?.sources ?? []).map((pin) => {
+        const source = sources.find((item) => item.sourceId === pin.sourceId);
+        return (
+          (source?.title ?? pin.sourceId) +
+          ' v' +
+          pin.version +
+          ' approval ' +
+          pin.approvalSha256 +
+          ' index ' +
+          pin.indexSha256
+        );
+      });
       remember(
         role,
         body,
@@ -542,19 +669,22 @@ export function ProjectKnowledge({
           (value.grant?.embeddingModel ?? value.search?.model) +
           ' @ ' +
           (value.grant?.embeddingDigest ?? value.search?.modelDigest) +
-          ' · ' +
-          chosen
-            .map(
-              (s) =>
-                s.title +
-                ' v' +
-                s.version +
-                ' approval ' +
-                s.approvalSha256 +
-                ' index ' +
-                s.indexSha256,
-            )
-            .join('; '),
+          ' · sources ' +
+          (pinned.length
+            ? pinned.join('; ')
+            : chosen
+                .map(
+                  (s) =>
+                    s.title +
+                    ' v' +
+                    s.version +
+                    ' approval ' +
+                    s.approvalSha256 +
+                    ' index ' +
+                    s.indexSha256,
+                )
+                .join('; ')),
+        value.documentationSelection,
       );
     } catch {
       if (!c.signal.aborted)
@@ -596,6 +726,7 @@ export function ProjectKnowledge({
     if (!c) return;
     let unconfirmed = false;
     setSearch(null);
+    setFailureCode(null);
     setRecommendation(null);
     setUsage([]);
     try {
@@ -635,13 +766,17 @@ export function ProjectKnowledge({
         }
       }
       if (!c.signal.aborted && outcome.current) await outcome.current(c.signal);
-    } catch {
+    } catch (error) {
       unconfirmed = true;
       // A search that failed is not a search that found nothing.
       if (exact.operation === 'search') onRetrieval?.(null, false);
       if (!c.signal.aborted) {
+        const code = error instanceof ApiError ? error.errorCode : null;
+        setFailureCode(code);
         setMessage(
-          'Operation refused, interrupted or response unavailable. Refresh durable state before another request.',
+          code
+            ? 'Host refused the operation. The saved state was not changed.'
+            : 'Operation refused, interrupted or response unavailable. Refresh durable state before another request.',
         );
         setLoaded(false);
       }
@@ -670,12 +805,300 @@ export function ProjectKnowledge({
     }
   }
 
+  async function saveProjectTarget() {
+    if (!projectTarget || !language || !targetVersion.trim() || targetSaving) return;
+    setTargetSaving(true);
+    try {
+      const c = new AbortController();
+      await setProjectLanguageTarget(
+        project,
+        {
+          expectedRevision: projectTarget.revision,
+          target: {
+            language: ['Python', 'CSharp', 'JavaScript', 'Rust', 'TypeScript'].indexOf(language),
+            languageVersion: targetVersion.trim(),
+            runtimeFamily: targetRuntime.trim(),
+            stability: targetStability,
+          },
+        },
+        c.signal,
+      );
+      setMessage('Project language target saved. Existing previews are now stale.');
+      setRefresh((v) => v + 1);
+    } catch {
+      setMessage('Project language target was refused. Refresh the project and retry.');
+    } finally {
+      setTargetSaving(false);
+    }
+  }
+
+  const frameworkChoices =
+    language === 'JavaScript'
+      ? [{ name: 'React', value: 0, version: '19.3.1' }]
+      : language === 'CSharp'
+        ? [{ name: 'Unity', value: 1, version: '6000.7.1f1' }]
+        : [];
+  const selectedFramework = frameworkChoices.find((choice) => choice.name === framework);
+  const frameworkProfiles = documentationProfiles.filter(
+    (profile) => profile.framework === framework && profile.frameworkVersion === frameworkVersion,
+  );
+
+  async function saveFrameworkTarget() {
+    if (!projectTarget || !selectedFramework || !frameworkVersion.trim() || targetSaving) return;
+    setTargetSaving(true);
+    try {
+      const c = new AbortController();
+      await setProjectFrameworkTarget(
+        project,
+        {
+          expectedRevision: projectTarget.revision,
+          target: { framework: selectedFramework.value, frameworkVersion: frameworkVersion.trim() },
+        },
+        c.signal,
+      );
+      setMessage('Project framework target saved. Existing previews are now stale.');
+      setRefresh((v) => v + 1);
+    } catch {
+      setMessage('Project framework target was refused. Refresh the project and retry.');
+    } finally {
+      setTargetSaving(false);
+    }
+  }
+
   return (
     <div className="knowledge-panel">
       <p>
         Project-local documentation and requirements. Only explicitly approved sources and selected
         published indexes are used. Local Ollama only; no execution permission.
       </p>
+      <section className="knowledge-source">
+        <h2>Frozen evaluation corpus</h2>
+        <p>
+          Read-only identity of the approved offline evaluation corpus and its documentation
+          registry binding. This view starts no evaluation, fetches no documentation and grants no
+          authority.
+        </p>
+        {evaluationCorpus ? (
+          <div className="evaluation-readback">
+            <p>
+              Corpus <code>{evaluationCorpus.corpusId}</code> · revision {evaluationCorpus.revision}{' '}
+              · cases {evaluationCorpus.caseCount}
+            </p>
+            <p>Languages {evaluationCorpus.languages.join(', ')}</p>
+            <p>
+              Frameworks{' '}
+              {evaluationCorpus.frameworks.length ? evaluationCorpus.frameworks.join(', ') : 'none'}
+            </p>
+            <p>Case classes {evaluationCorpus.caseKinds.join(', ')}</p>
+            <p>
+              Corpus digest <code>{evaluationCorpus.corpusSha256}</code>
+            </p>
+            <p>
+              Registry digest <code>{evaluationCorpus.registrySha256}</code>
+            </p>
+          </div>
+        ) : (
+          <p role="status">Frozen corpus manifest unavailable.</p>
+        )}
+      </section>
+      <section className="knowledge-source">
+        <h2>Persisted retrieval evaluation</h2>
+        <p>
+          Read-only audit view of an existing host-generated report. This panel never starts an
+          evaluation, invokes a model, fetches documentation, or authorizes execution.
+        </p>
+        <label>
+          Report ID{' '}
+          <input
+            value={evaluationId}
+            maxLength={32}
+            onChange={(event) => setEvaluationId(event.target.value)}
+            placeholder="32-character report ID"
+          />
+        </label>
+        <button onClick={() => void readEvaluationReport()}>Read persisted report</button>
+        {evaluationError && <p role="alert">{evaluationError}</p>}
+        {evaluationReport && (
+          <div className="evaluation-readback">
+            <p>
+              Corpus <code>{evaluationReport.corpusId}</code> · revision{' '}
+              {evaluationReport.corpusRevision} · cases {evaluationReport.scores.length}
+            </p>
+            <p>
+              Report digest <code>{evaluationReport.reportSha256}</code>
+            </p>
+            <p>
+              Corpus digest <code>{evaluationReport.corpusSha256}</code>
+            </p>
+            <p>
+              Mean recall{' '}
+              {(
+                evaluationReport.scores.reduce((sum, score) => sum + score.recallAtK, 0) /
+                evaluationReport.scores.length
+              ).toFixed(3)}{' '}
+              · mean precision{' '}
+              {(
+                evaluationReport.scores.reduce((sum, score) => sum + score.precisionAtK, 0) /
+                evaluationReport.scores.length
+              ).toFixed(3)}{' '}
+              · framework match{' '}
+              {evaluationReport.scores.every(
+                (score) => typeof score.frameworkCorrectness === 'number',
+              )
+                ? (
+                    evaluationReport.scores.reduce(
+                      (sum, score) => sum + (score.frameworkCorrectness ?? 0),
+                      0,
+                    ) / evaluationReport.scores.length
+                  ).toFixed(3)
+                : 'unavailable'}
+            </p>
+          </div>
+        )}
+      </section>
+      <section className="knowledge-source">
+        <h2>Paired evaluation plan</h2>
+        <p>
+          Read-only owner audit of the exact grounded-versus-suppressed plan. Approval records
+          intent; this page never starts a trial.
+        </p>
+        <label>
+          Plan ID{' '}
+          <input
+            value={pairPlanId}
+            maxLength={32}
+            onChange={(event) => setPairPlanId(event.target.value)}
+            placeholder="32-character plan ID"
+          />
+        </label>
+        <button onClick={() => void readPairPlan()}>Read paired plan</button>
+        {pairPlanError && <p role="alert">{pairPlanError}</p>}
+        {pairPlan && (
+          <div className="evaluation-readback">
+            <p>
+              State <strong>{pairPlan.state}</strong> · cases {pairPlan.plan.caseIds.length} ·
+              budget {pairPlan.plan.characterBudget} characters
+            </p>
+            <p>
+              Plan digest <code>{pairPlan.planSha256}</code>
+            </p>
+            <p>
+              Corpus digest <code>{pairPlan.plan.corpusSha256}</code>
+            </p>
+            <p>
+              Exact owner phrase <code>{pairPlan.confirmation}</code>
+            </p>
+          </div>
+        )}
+      </section>
+      <section className="knowledge-source">
+        <h2>Project language target</h2>
+        <p>
+          Host-owned identity for version-aware retrieval. Changing it invalidates existing previews
+          and approvals.
+        </p>
+        <label>
+          Language{' '}
+          <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+            {languages.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Language version{' '}
+          <input value={targetVersion} onChange={(e) => setTargetVersion(e.target.value)} />
+        </label>
+        <label>
+          Runtime family{' '}
+          <input value={targetRuntime} onChange={(e) => setTargetRuntime(e.target.value)} />
+        </label>
+        <label>
+          Stability{' '}
+          <select
+            value={targetStability}
+            onChange={(e) => setTargetStability(Number(e.target.value))}
+          >
+            <option value={0}>Stable</option>
+            <option value={1}>Unstable</option>
+          </select>
+        </label>
+        <p>
+          Revision {projectTarget?.revision ?? '—'} · digest{' '}
+          <code>{projectTarget?.languageTargetDigest ?? 'not configured'}</code>
+        </p>
+        <button
+          disabled={!projectTarget || targetSaving || !language || !targetVersion.trim()}
+          onClick={() => void saveProjectTarget()}
+        >
+          {targetSaving ? 'Saving…' : 'Save project target'}
+        </button>
+        <div className="target-binding-readback">
+          <h3>Framework expertise target</h3>
+          <p>
+            Framework targets are host-owned and layered on the selected language target. The Host
+            validates the exact framework version before it can affect retrieval approvals.
+          </p>
+          <label>
+            Framework{' '}
+            <select
+              value={framework}
+              disabled={!projectTarget || targetSaving || frameworkChoices.length === 0}
+              onChange={(e) => {
+                const next = frameworkChoices.find((choice) => choice.name === e.target.value);
+                setFramework(e.target.value);
+                setFrameworkVersion(next?.version ?? '');
+              }}
+            >
+              <option value="">No framework layer</option>
+              {frameworkChoices.map((choice) => (
+                <option key={choice.name} value={choice.name}>
+                  {choice.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {selectedFramework && (
+            <label>
+              Framework version{' '}
+              <input
+                value={frameworkVersion}
+                spellCheck={false}
+                onChange={(e) => setFrameworkVersion(e.target.value)}
+              />
+            </label>
+          )}
+          <button
+            disabled={
+              !projectTarget || !selectedFramework || !frameworkVersion.trim() || targetSaving
+            }
+            onClick={() => void saveFrameworkTarget()}
+          >
+            {targetSaving ? 'Saving…' : 'Save framework target'}
+          </button>
+          <p>
+            {projectTarget?.frameworkTarget
+              ? `${['React', 'Unity'][projectTarget.frameworkTarget.framework] ?? 'Unknown framework'} ${projectTarget.frameworkTarget.frameworkVersion}`
+              : 'Not configured'}{' '}
+            · digest <code>{projectTarget?.frameworkTargetDigest ?? 'not configured'}</code>
+          </p>
+          {frameworkProfiles.length > 0 ? (
+            <ul>
+              {frameworkProfiles.map((profile) => (
+                <li key={profile.profileId}>
+                  {profile.profileId} · {profile.authority} · profile digest{' '}
+                  <code>{profile.profileSha256}</code> · registry digest{' '}
+                  <code>{profile.registrySha256}</code>
+                </li>
+              ))}
+            </ul>
+          ) : selectedFramework ? (
+            <p role="status">No approved profile is available for this framework version.</p>
+          ) : null}
+        </div>
+      </section>
       <div className="knowledge-actions">
         <button
           disabled={busy}
@@ -1020,6 +1443,47 @@ export function ProjectKnowledge({
         <fieldset className="knowledge-confirmation">
           <legend>Review exact operation</legend>
           <p>{prepared.detail}</p>
+          {prepared.documentationSelection && (
+            <section
+              className="documentation-selection-readback"
+              aria-label="Documentation selection"
+            >
+              <h3>Host-selected documentation</h3>
+              <p>
+                {prepared.documentationSelection.language} {prepared.documentationSelection.version}{' '}
+                · {prepared.documentationSelection.purpose} · event #{' '}
+                {prepared.documentationSelection.recordedEventSequence}
+              </p>
+              <p>
+                Framework:{' '}
+                {prepared.documentationSelection.framework
+                  ? `${prepared.documentationSelection.framework} ${prepared.documentationSelection.frameworkVersion}`
+                  : 'none'}
+                {prepared.documentationSelection.nearestOnly ? ' · nearest approved version' : ''}
+              </p>
+              {prepared.documentationSelection.chosen.length > 0 ? (
+                <ul>
+                  {prepared.documentationSelection.chosen.map((entry) => (
+                    <li key={entry.sourceId + ':' + entry.version}>
+                      {entry.title} · {entry.documentVersion} · {entry.authority} ·{' '}
+                      {entry.exactVersion ? 'exact version' : 'older approved version'} · profile{' '}
+                      {entry.profileId} · snapshot <code>{entry.snapshotSha256}</code>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No approved documentation was selected.</p>
+              )}
+              {prepared.documentationSelection.skipped.length > 0 && (
+                <p>
+                  Skipped sources:{' '}
+                  {prepared.documentationSelection.skipped
+                    .map((entry) => `${entry.sourceId} (${entry.reason})`)
+                    .join(', ')}
+                </p>
+              )}
+            </section>
+          )}
           <code>{prepared.confirmation}</code>
           <label>
             Owner confirmation{' '}
@@ -1041,6 +1505,18 @@ export function ProjectKnowledge({
       {search && (
         <section>
           <h2>Retrieved citations</h2>
+          {search.diagnostics && (
+            <p className="documentation-bounds">
+              Retrieval diagnostics: {search.diagnostics.rankingProtocol} · sources{' '}
+              {search.diagnostics.sourceCount} · candidates {search.diagnostics.candidateCount} ·
+              results {search.diagnostics.resultCount} · context{' '}
+              {search.diagnostics.contextCharacters} characters · target{' '}
+              {search.diagnostics.language ?? 'not filtered'}{' '}
+              {search.diagnostics.languageVersion ?? ''} · framework{' '}
+              {search.diagnostics.framework ?? 'not configured'}{' '}
+              {search.diagnostics.frameworkVersion ?? ''}
+            </p>
+          )}
           <p>
             Query lease: <code>{search.queryLeaseId}</code>
           </p>
@@ -1056,11 +1532,28 @@ export function ProjectKnowledge({
                   {c.sourceId}:{c.version}:{c.offset}
                 </code>
               </p>
+              {c.documentation && (
+                <p className="documentation-bounds">
+                  {c.documentation.authority} · {c.documentation.language}{' '}
+                  {c.documentation.documentVersion} · snapshot{' '}
+                  <code>{c.documentation.snapshotSha256}</code>
+                  {c.documentation.profileId ? ` · profile ${c.documentation.profileId}` : ''}
+                  {c.documentation.framework
+                    ? ` · ${c.documentation.framework} ${c.documentation.frameworkVersion ?? ''}`
+                    : ''}
+                </p>
+              )}
               <pre>{c.text}</pre>
               <code>{c.textSha256}</code>
             </article>
           ))}
         </section>
+      )}
+      {failureCode && (
+        <p className="documentation-bounds" role="status">
+          Retrieval/knowledge refusal code: <code>{failureCode}</code>. No raw provider detail is
+          displayed.
+        </p>
       )}
       <section>
         <h2>Architecture recommendations</h2>

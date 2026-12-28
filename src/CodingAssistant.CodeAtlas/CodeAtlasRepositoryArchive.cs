@@ -57,6 +57,9 @@ public static class CodeAtlasRepositoryArchive
          ".java", ".go", ".rs", ".cpp", ".cc", ".h", ".hpp",
          ".json", ".html", ".css", ".sql", ".xml", ".razor",
          ".cshtml", ".vue", ".fs", ".fsproj",
+         // Unity project data. These files are UTF-8 data for the read-only
+         // static profile; they are never imported as executable authority.
+         ".asmdef", ".unity", ".prefab", ".asset", ".meta",
          // Documentation and workflow descriptions. They are read so that a
          // README or a pipeline file can be reported; they are data, never
          // instructions, and nothing here acts on their text.
@@ -65,7 +68,7 @@ public static class CodeAtlasRepositoryArchive
     // Files that name a project's dependencies but share their type with
     // files nobody needs to read, so they are accepted by exact name.
     private static readonly HashSet<string> FileNames = new(
-        ["pyproject.toml", "requirements.txt", "go.mod", "Cargo.toml"],
+        ["pyproject.toml", "requirements.txt", "go.mod", "Cargo.toml", "ProjectVersion.txt"],
         StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> ExcludedDirectories = new(
         ["node_modules", ".git", ".svn", ".hg", "bin", "obj",
@@ -135,7 +138,9 @@ public static class CodeAtlasRepositoryArchive
             if (!SafePath(path))
                 throw new DomainException(ErrorCode.AtlasArchivePathInvalid);
             var parts = path.Split('/');
-            if (parts.SkipLast(1).Any(ExcludedDirectories.Contains))
+            var isUnityPackageMetadata = path.Equals("Packages/manifest.json", StringComparison.OrdinalIgnoreCase) ||
+                path.Equals("Packages/packages-lock.json", StringComparison.OrdinalIgnoreCase);
+            if (!isUnityPackageMetadata && parts.SkipLast(1).Any(ExcludedDirectories.Contains))
             {
                 inBuildDirectory++;
                 continue;

@@ -7,6 +7,7 @@ using CodingAssistant.Application.Agents;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Knowledge;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Projects;
 using CodingAssistant.Infrastructure.Execution;
@@ -202,7 +203,11 @@ public sealed class TestHost : WebApplicationFactory<Program>
         var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
         var contexts = Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using var context = await contexts.CreateDbContextAsync();
-        return await context.Projects.AsNoTracking().SingleAsync(p => p.Id == new ProjectId(id!));
+        var project = await context.Projects.SingleAsync(p => p.Id == new ProjectId(id!));
+        project.SetLanguageTarget(new ProjectLanguageTarget(DocumentationLanguage.Python, "3.13", "CPython",
+            DocumentationStability.Stable), project.Revision);
+        await context.SaveChangesAsync();
+        return project;
     }
 
     protected override void Dispose(bool disposing)

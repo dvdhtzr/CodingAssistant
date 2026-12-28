@@ -46,7 +46,8 @@ public interface IDocumentationStagingStore
 
 /// <summary>One selected documentation source as the owner and the packet see it.</summary>
 public sealed record DocumentationSelectionEntry(string SourceId, int Version, string ApprovalSha256, string Title,
-    string CanonicalUrl, string DocumentVersion, string Authority, string Stability, bool ExactVersion);
+    string CanonicalUrl, string DocumentVersion, string Authority, string Stability, bool ExactVersion,
+    string ProfileId, int ProfileVersion, string ProfileSha256, string SnapshotSha256);
 
 /// <summary>
 /// What one selection decided. <c>Empty</c> says the assignment proceeds with no documentation behind
@@ -54,4 +55,5 @@ public sealed record DocumentationSelectionEntry(string SourceId, int Version, s
 /// </summary>
 public sealed record DocumentationSelectionView(string Language, string Version, string Purpose,
     IReadOnlyList<DocumentationSelectionEntry> Chosen, IReadOnlyList<DocumentationSkip> Skipped,
-    bool Empty, bool NearestOnly, long RecordedEventSequence);
+    bool Empty, bool NearestOnly, long RecordedEventSequence, string? Framework = null,
+    string? FrameworkVersion = null);

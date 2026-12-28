@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using CodingAssistant.Application.Activity;
 using CodingAssistant.Application.Knowledge;
@@ -58,6 +59,44 @@ public sealed class DocumentationSelectionServiceTests
         Assert.Equal(DocumentationSelectionService.Unreadable, skipped.Reason);
         Assert.False(view.Empty);
         Assert.Single(_activity.Activity);
+
+        var payload = JsonDocument.Parse(Assert.Single(_activity.Activity).PayloadJson).RootElement;
+        var chosen = Assert.Single(payload.GetProperty("chosen").EnumerateArray());
+        var provenance = KnowledgeCuration.Read(readable.ProvenanceJson!);
+        Assert.Equal(readable.ApprovalSha256, chosen.GetProperty("ApprovalSha256").GetString());
+        Assert.Equal(provenance.SnapshotSha256, chosen.GetProperty("SnapshotSha256").GetString());
+        Assert.DoesNotContain("Reader objects", payload.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_framework_selection_keeps_only_the_exact_framework_profile()
+    {
+        var selected = await Service(ReactApproved()).SelectAsync(_project.Id, DocumentationLanguage.JavaScript,
+            "ES2022", KnowledgePurpose.Implementation, 4, Token, DocumentationFramework.React, "19.3.1");
+
+        var choice = Assert.Single(selected.Chosen);
+        Assert.Equal("https://react.dev/learn/", choice.CanonicalUrl);
+        Assert.False(selected.Empty);
+        Assert.Equal("React", selected.Framework);
+        Assert.Equal("19.3.1", selected.FrameworkVersion);
+        var payload = JsonDocument.Parse(Assert.Single(_activity.Activity).PayloadJson).RootElement;
+        Assert.Equal("React", payload.GetProperty("framework").GetString());
+        Assert.Equal("19.3.1", payload.GetProperty("frameworkVersion").GetString());
+    }
+
+    [Fact]
+    public async Task Unity_selection_keeps_the_CSharp_language_layer_and_exact_editor_profile()
+    {
+        var selected = await Service(UnityApproved()).SelectAsync(_project.Id, DocumentationLanguage.CSharp,
+            "12", KnowledgePurpose.Implementation, 4, Token, DocumentationFramework.Unity, "6000.7.1f1");
+
+        var choice = Assert.Single(selected.Chosen);
+        Assert.Equal("https://docs.unity3d.com/6000.7/Documentation/Manual/", choice.CanonicalUrl);
+        Assert.Equal("Unity", selected.Framework);
+        Assert.Equal("6000.7.1f1", selected.FrameworkVersion);
+        var payload = JsonDocument.Parse(Assert.Single(_activity.Activity).PayloadJson).RootElement;
+        Assert.Equal("Unity", payload.GetProperty("framework").GetString());
+        Assert.Equal("6000.7.1f1", payload.GetProperty("frameworkVersion").GetString());
     }
 
     private DocumentationSelectionService Service(params KnowledgeSourceSummary[] approved) =>
@@ -70,6 +109,40 @@ public sealed class DocumentationSelectionServiceTests
         var profile = DocumentationSourceRegistry.Find("python-library-reference");
         var excerpt = DocumentationPage.Excerpts(DocumentationFixtures.Page(html))[0];
         var snapshot = DocumentationPage.Snapshots(profile, "3.13", url, "3.13", [excerpt], Now,
+            DocumentationCacheStatus.Fetched, Now)[0];
+        var staged = StagedDocumentation.Stage(HexId.New(), _project.Id, profile, snapshot, excerpt, 7,
+            Sha256Hex.Of("read event").Value, Now);
+        var draft = DocumentationApproval.Draft(staged, profile, [KnowledgePurpose.Implementation], Model,
+            Sha256Hex.Of("model").Value, Now);
+        return new KnowledgeSourceSummary(DocumentationApproval.SourceId(staged), 1, draft.Title,
+            Sha256Hex.Of(draft.Text).Value, Sha256Hex.Of("approval").Value, Model,
+            Sha256Hex.Of("model").Value, Now, Authorized: true, KnowledgeIndexState.Published.ToString(),
+            Sha256Hex.Of("index").Value, KnowledgeCuration.Serialize(draft.Provenance!));
+    }
+
+    private KnowledgeSourceSummary ReactApproved()
+    {
+        var profile = DocumentationSourceRegistry.Find("react-best-practices");
+        const string url = "https://react.dev/learn/";
+        var excerpt = DocumentationPage.Excerpts(DocumentationFixtures.Page(DocumentationFixtures.ArrayAt))[0];
+        var snapshot = DocumentationPage.Snapshots(profile, "ES2022", url, "ES2022", [excerpt], Now,
+            DocumentationCacheStatus.Fetched, Now)[0];
+        var staged = StagedDocumentation.Stage(HexId.New(), _project.Id, profile, snapshot, excerpt, 7,
+            Sha256Hex.Of("read event").Value, Now);
+        var draft = DocumentationApproval.Draft(staged, profile, [KnowledgePurpose.Implementation], Model,
+            Sha256Hex.Of("model").Value, Now);
+        return new KnowledgeSourceSummary(DocumentationApproval.SourceId(staged), 1, draft.Title,
+            Sha256Hex.Of(draft.Text).Value, Sha256Hex.Of("approval").Value, Model,
+            Sha256Hex.Of("model").Value, Now, Authorized: true, KnowledgeIndexState.Published.ToString(),
+            Sha256Hex.Of("index").Value, KnowledgeCuration.Serialize(draft.Provenance!));
+    }
+
+    private KnowledgeSourceSummary UnityApproved()
+    {
+        var profile = DocumentationSourceRegistry.Find("unity-manual");
+        const string url = "https://docs.unity3d.com/6000.7/Documentation/Manual/";
+        var excerpt = DocumentationPage.Excerpts(DocumentationFixtures.Page(DocumentationFixtures.ArrayAt))[0];
+        var snapshot = DocumentationPage.Snapshots(profile, "12", url, "12", [excerpt], Now,
             DocumentationCacheStatus.Fetched, Now)[0];
         var staged = StagedDocumentation.Stage(HexId.New(), _project.Id, profile, snapshot, excerpt, 7,
             Sha256Hex.Of("read event").Value, Now);

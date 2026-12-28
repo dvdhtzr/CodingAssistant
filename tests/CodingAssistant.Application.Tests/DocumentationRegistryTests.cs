@@ -16,6 +16,7 @@ public sealed class DocumentationRegistryTests
             all.Select(p => p.ProfileId));
         Assert.Equal(all.Count, all.Select(p => p.ProfileId).Distinct(StringComparer.Ordinal).Count());
         Assert.Same(all, DocumentationSourceRegistry.All);
+        Assert.Matches("^[0-9a-f]{64}$", DocumentationSourceRegistry.Digest());
     }
 
     [Fact]
@@ -26,18 +27,35 @@ public sealed class DocumentationRegistryTests
             Assert.True(DocumentationTrust.IsAdmissible(profile.Authority));
             Assert.Equal(DocumentationStability.Stable, profile.Stability);
             Assert.Equal("text/html", profile.ContentType);
-            Assert.Contains(profile.Host, new[] { "docs.python.org", "developer.mozilla.org" });
+            Assert.Contains(profile.Host, new[] { "docs.python.org", "developer.mozilla.org", "learn.microsoft.com",
+                "ecma-international.org", "doc.rust-lang.org", "react.dev", "www.typescriptlang.org",
+                "docs.unity3d.com" });
         });
     }
 
     [Fact]
     public void The_registry_serves_the_two_languages_it_has_been_given_and_no_other()
     {
-        Assert.Equal([DocumentationLanguage.Python, DocumentationLanguage.JavaScript],
+        Assert.Equal([DocumentationLanguage.Python, DocumentationLanguage.CSharp, DocumentationLanguage.JavaScript,
+            DocumentationLanguage.Rust, DocumentationLanguage.TypeScript],
             DocumentationSourceRegistry.Languages());
         var python = DocumentationSourceRegistry.For(DocumentationLanguage.Python, "3.13");
         var javascript = DocumentationSourceRegistry.For(DocumentationLanguage.JavaScript, "ES2024");
-        Assert.Equal(DocumentationSourceRegistry.All.Count, python.Count + javascript.Count);
+        var react = DocumentationSourceRegistry.For(DocumentationLanguage.JavaScript, "ES2024",
+            DocumentationFramework.React, "19.3.1");
+        var csharp = DocumentationSourceRegistry.For(DocumentationLanguage.CSharp, "12");
+        var rust = DocumentationSourceRegistry.For(DocumentationLanguage.Rust, "1.83.0");
+        var typescript = DocumentationSourceRegistry.For(DocumentationLanguage.TypeScript, "5.9");
+        var unity = DocumentationSourceRegistry.For(DocumentationLanguage.CSharp, "12",
+            DocumentationFramework.Unity, "6000.7.1f1");
+        Assert.Equal(DocumentationSourceRegistry.All.Count,
+            python.Count + javascript.Count + csharp.Count + rust.Count + typescript.Count +
+            unity.Count - csharp.Count + 1);
+        Assert.DoesNotContain(javascript, profile => profile.ProfileId == "react-best-practices");
+        Assert.Contains(react, profile => profile.ProfileId == "react-best-practices");
+        Assert.Equal("react.dev", DocumentationSourceRegistry.Find("react-best-practices").Host);
+        Assert.DoesNotContain(DocumentationSourceRegistry.For(DocumentationLanguage.JavaScript, "ES2024",
+            DocumentationFramework.React, "19.2.0"), profile => profile.Framework == DocumentationFramework.React);
 
         // Strongest authority first, so that a packet can keep the order the owner approved.
         foreach (var supported in new[] { python, javascript })
@@ -50,13 +68,24 @@ public sealed class DocumentationRegistryTests
 
         // MDN is not the specification, and the registry says so: ECMA-262 is normative for the
         // language, so every JavaScript profile ranks below one of Python's references.
-        Assert.All(javascript, profile =>
+        Assert.All(javascript.Where(profile => profile.Authority == DocumentationAuthority.ApprovedThirdParty), profile =>
             Assert.Equal(DocumentationAuthority.ApprovedThirdParty, profile.Authority));
-        Assert.True(DocumentationTrust.Rank(javascript[0].Authority) >
-            DocumentationTrust.Rank(python[0].Authority));
+        Assert.Equal(DocumentationAuthority.NormativeReference, javascript[0].Authority);
+        Assert.True(DocumentationTrust.Rank(javascript.First(p => p.Host == "developer.mozilla.org").Authority) >
+            DocumentationTrust.Rank(javascript[0].Authority));
 
         Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.Python, "3.8"));
-        Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.Rust, "1.83.0"));
+        Assert.NotEmpty(rust);
+        Assert.Contains(typescript, profile => profile.ProfileId == "typescript-handbook");
+        Assert.Equal("www.typescriptlang.org", DocumentationSourceRegistry.Find("typescript-handbook").Host);
+        Assert.Equal(2, unity.Count - csharp.Count);
+        Assert.Contains(unity, profile => profile.ProfileId == "unity-manual");
+        Assert.Contains(unity, profile => profile.ProfileId == "unity-scripting-api");
+        Assert.Equal("docs.unity3d.com", DocumentationSourceRegistry.Find("unity-manual").Host);
+        Assert.DoesNotContain(DocumentationSourceRegistry.For(DocumentationLanguage.CSharp, "12",
+            DocumentationFramework.Unity, "6000.0.2f1"), profile => profile.Framework == DocumentationFramework.Unity);
+        Assert.DoesNotContain(DocumentationSourceRegistry.For(DocumentationLanguage.CSharp, "12",
+            DocumentationFramework.Unity, "6000.0.1f1"), profile => profile.Framework == DocumentationFramework.Unity);
         Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.Python, "latest"));
         Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.Python, null));
 
@@ -65,6 +94,10 @@ public sealed class DocumentationRegistryTests
         Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.JavaScript, "ES2014"));
         Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.JavaScript, "3.13"));
         Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.Python, "ES2024"));
+        Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.TypeScript, "ES2024"));
+        Assert.Empty(DocumentationSourceRegistry.For(DocumentationLanguage.TypeScript, "latest"));
+        Assert.DoesNotContain(DocumentationSourceRegistry.For(DocumentationLanguage.CSharp, "12",
+            DocumentationFramework.Unity, "latest"), profile => profile.Framework == DocumentationFramework.Unity);
     }
 
     [Fact]
@@ -128,5 +161,23 @@ public sealed class DocumentationRegistryTests
         Assert.Equal(url, DocumentationPath.Canonical(profile, "3.13.1", url));
         Assert.Throws<DomainException>(() => DocumentationPath.Canonical(profile, "3.13.1",
             "https://docs.python.org/3.13/tutorial/inputoutput.html"));
+    }
+
+    [Fact]
+    public void Unity_profiles_allow_only_the_reviewed_manual_and_scripting_api_paths()
+    {
+        var manual = DocumentationSourceRegistry.Find("unity-manual");
+        var scripting = DocumentationSourceRegistry.Find("unity-scripting-api");
+        const string manualUrl = "https://docs.unity3d.com/6000.7/Documentation/Manual/MonoBehaviour.html";
+        const string scriptingUrl =
+            "https://docs.unity3d.com/6000.7/Documentation/ScriptReference/MonoBehaviour.html";
+
+        Assert.Equal(manualUrl, DocumentationPath.Canonical(manual, "12", manualUrl));
+        Assert.Equal(scriptingUrl, DocumentationPath.Canonical(scripting, "12", scriptingUrl));
+        Assert.Throws<DomainException>(() => DocumentationPath.Canonical(manual, "12", scriptingUrl));
+        Assert.Throws<DomainException>(() => DocumentationPath.Canonical(manual, "12",
+            "https://docs.unity3d.com/ja/6000.7/Documentation/Manual/MonoBehaviour.html"));
+        Assert.Throws<DomainException>(() => DocumentationPath.Canonical(manual, "12",
+            "https://docs.unity3d.com/6000.7/Documentation/Manual/MonoBehaviour.html?lang=en"));
     }
 }

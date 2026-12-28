@@ -25,6 +25,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 {
     public DbSet<Project> Projects => Set<Project>();
 
+    public DbSet<KnowledgeEvaluationReportRow> KnowledgeEvaluationReports => Set<KnowledgeEvaluationReportRow>();
+
+    public DbSet<KnowledgeEvaluationPairPlanRow> KnowledgeEvaluationPairPlans => Set<KnowledgeEvaluationPairPlanRow>();
+
     internal DbSet<KnowledgeSourceVersion> KnowledgeSources => Set<KnowledgeSourceVersion>();
 
     internal DbSet<McpCapabilityGrant> McpCapabilityGrants => Set<McpCapabilityGrant>();

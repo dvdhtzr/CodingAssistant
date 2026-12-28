@@ -54,10 +54,12 @@ public sealed class DocumentationHostTests
     {
         var section = Security[Security.IndexOf(Section, StringComparison.Ordinal)..];
         // A third host added to the registry has to be argued for in the document, in the same change.
-        Assert.Equal(["developer.mozilla.org", "docs.python.org"],
+        Assert.Equal(["developer.mozilla.org", "doc.rust-lang.org", "docs.python.org", "docs.unity3d.com",
+            "ecma-international.org", "learn.microsoft.com", "react.dev", "www.typescriptlang.org"],
             DocumentationSourceRegistry.All.Select(profile => profile.Host).Distinct(StringComparer.Ordinal).Order());
-        Assert.All(DocumentationSourceRegistry.All, profile =>
-            Assert.Contains(profile.Language, new[] { DocumentationLanguage.Python, DocumentationLanguage.JavaScript }));
+        Assert.All(DocumentationSourceRegistry.All, profile => Assert.Contains(profile.Language,
+            new[] { DocumentationLanguage.Python, DocumentationLanguage.CSharp, DocumentationLanguage.JavaScript,
+                DocumentationLanguage.Rust, DocumentationLanguage.TypeScript }));
 
         // Each host serves one language, so a citation's host and its language can never disagree.
         Assert.All(DocumentationSourceRegistry.All.GroupBy(profile => profile.Host, StringComparer.Ordinal),
@@ -66,7 +68,8 @@ public sealed class DocumentationHostTests
         // And the document says in which rank MDN is pinned, because that is the claim that would be
         // easiest to quietly raise.
         Assert.Contains("approved third party, not as a specification", section, StringComparison.Ordinal);
-        Assert.All(DocumentationSourceRegistry.For(DocumentationLanguage.JavaScript, "ES2024"), profile =>
+        Assert.All(DocumentationSourceRegistry.For(DocumentationLanguage.JavaScript, "ES2024")
+            .Where(profile => profile.Host == "developer.mozilla.org"), profile =>
             Assert.Equal(DocumentationAuthority.ApprovedThirdParty, profile.Authority));
     }
 }

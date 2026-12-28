@@ -12,7 +12,7 @@ public sealed record KnowledgeJobSourcePin(string SourceId, int Version, string 
 /// Does not authorize source generation, independent review, repair, tools or execution by itself.</summary>
 public sealed record KnowledgeJobGrant(string ProjectId, string RequestId, AgentRole Role, string WorkSha256,
     string Model, string ModelDigest, string EmbeddingModel, string EmbeddingDigest, string Query,
-    IReadOnlyList<KnowledgeJobSourcePin> Sources)
+    IReadOnlyList<KnowledgeJobSourcePin> Sources, string TargetDigest, string? FrameworkTargetDigest = null)
 {
     public const int MaximumQueryCharacters = 2000;
     public const int MaximumSources = 16;
@@ -35,6 +35,11 @@ public sealed record KnowledgeJobGrant(string ProjectId, string RequestId, Agent
         _ = Sha256Hex.Parse(ModelDigest);
         _ = ModelName.Require(EmbeddingModel);
         _ = Sha256Hex.Parse(EmbeddingDigest);
+        _ = Sha256Hex.Parse(TargetDigest);
+        if (FrameworkTargetDigest is not null)
+        {
+            _ = Sha256Hex.Parse(FrameworkTargetDigest);
+        }
         var purpose = Purpose;
         if (string.IsNullOrWhiteSpace(Query) || Query.Length > MaximumQueryCharacters ||
             Sources is null || Sources.Count is < 1 or > MaximumSources ||
@@ -67,9 +72,20 @@ public sealed record KnowledgeJobGrant(string ProjectId, string RequestId, Agent
             ModelDigest,
             EmbeddingModel,
             EmbeddingDigest,
+            TargetDigest,
+            FrameworkTargetDigest,
             querySha256 = Sha256Hex.Of(Query).Value,
             Sources,
         }).Value;
+    }
+
+    public void RequireTarget(CodingAssistant.Domain.Projects.Project project)
+    {
+        if (project.LanguageTargetDigest is null || project.LanguageTargetDigest != TargetDigest ||
+            project.FrameworkTargetDigest != FrameworkTargetDigest)
+        {
+            throw new DomainException(ErrorCode.SourceChanged);
+        }
     }
 
     public string Confirmation() => "APPROVE ROLE KNOWLEDGE JOB " + Digest();

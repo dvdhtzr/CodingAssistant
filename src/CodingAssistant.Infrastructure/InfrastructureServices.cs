@@ -56,6 +56,8 @@ public static class InfrastructureServices
         services.AddSingleton<IRoleModelStore, EfRoleModelStore>();
         services.AddSingleton<IMcpFixtureGrantStore, EfMcpFixtureGrantStore>();
         services.AddSingleton<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
+        services.AddSingleton<IKnowledgeEvaluationStore, EfKnowledgeEvaluationStore>();
+        services.AddSingleton<IKnowledgeEvaluationPairPlanStore, EfKnowledgeEvaluationPairPlanStore>();
         services.AddSingleton<IKnowledgeIndexStore, EfKnowledgeIndexStore>();
         services.AddSingleton<IDocumentationStagingStore, EfDocumentationStagingStore>();
         services.AddSingleton<EfKnowledgeRetrievalStore>();

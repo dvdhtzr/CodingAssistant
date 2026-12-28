@@ -5,6 +5,7 @@ import {
   appendActivity,
   blankFeed,
   defaultTitle,
+  isKnowledgeActivity,
   primaryDestinations,
   projectList,
   projectView,
@@ -105,6 +106,8 @@ test('activity uses ordered durable cursor, bounds retention, discards raw paylo
     category: 'Engineering',
     label: 'Saved',
     origin: 'HostObservation',
+    referenceType: 'error-code',
+    referenceId: 'DOCUMENTATION_SELECTION_EMPTY',
     createdUtc: '2026-12-12T00:00:00Z',
     payload: { secret: 'do not retain' },
     toActor: 'SoftwareEngineer',
@@ -128,4 +131,55 @@ test('activity uses ordered durable cursor, bounds retention, discards raw paylo
   assert.equal(next.events[0].sequence, 5);
   assert.throws(() => appendActivity(next, { events: [event], nextAfter: 2 }));
   assert.throws(() => appendActivity(next, { events: [], nextAfter: 6 }));
+});
+
+test('knowledge activity retains only bounded retrieval metadata', () => {
+  const event = {
+    sequence: 1,
+    actor: 'Host',
+    kind: 'DocumentationSelectionRecorded',
+    category: 'System',
+    label: 'Selection',
+    origin: 'HostObservation',
+    createdUtc: '2026-12-27T17:00:00.000Z',
+    referenceType: 'error-code',
+    referenceId: 'DOCUMENTATION_SELECTION_EMPTY',
+    payload: {
+      language: 'JavaScript',
+      version: 'ES2022',
+      framework: 'React',
+      frameworkVersion: '19.3.1',
+      authority: 'NormativeReference',
+      provenance: 'ApprovedDocumentation',
+      cacheStatus: 'Fetched',
+      snapshotCount: 1,
+      snapshotSha256: 'a'.repeat(64),
+      chosen: [{ sourceId: 'safe' }],
+      skipped: [],
+      secret: 'RAW-SOURCE-TEXT',
+    },
+  };
+  const { feed } = appendActivity(blankFeed(), { events: [event], nextAfter: 1 });
+  assert.deepEqual(feed.events[0].knowledge, {
+    language: 'JavaScript',
+    version: 'ES2022',
+    framework: 'React',
+    frameworkVersion: '19.3.1',
+    authority: 'NormativeReference',
+    provenance: 'ApprovedDocumentation',
+    cacheStatus: 'Fetched',
+    snapshotCount: 1,
+    snapshotSha256: 'a'.repeat(64),
+    chosenCount: 1,
+    skippedCount: 0,
+    proceededWithoutKnowledge: false,
+    failureReason: 'DOCUMENTATION_SELECTION_EMPTY',
+  });
+  assert.equal(JSON.stringify(feed.events[0]).includes('RAW-SOURCE-TEXT'), false);
+});
+
+test('documentation activity is included with knowledge diagnostics', () => {
+  assert.equal(isKnowledgeActivity('KnowledgeRetrievalRefused'), true);
+  assert.equal(isKnowledgeActivity('DocumentationSelectionRecorded'), true);
+  assert.equal(isKnowledgeActivity('TaskStarted'), false);
 });

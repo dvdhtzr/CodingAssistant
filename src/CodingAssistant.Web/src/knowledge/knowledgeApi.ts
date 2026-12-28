@@ -22,6 +22,18 @@ export type Citation = Selection & {
   textSha256: string;
   text: string;
   similarity: number;
+  documentation?: {
+    authority: string;
+    language: string;
+    documentVersion: string;
+    canonicalUrl: string;
+    snapshotSha256: string;
+    framework?: string | null;
+    frameworkVersion?: string | null;
+    profileId?: string | null;
+    profileSha256?: string | null;
+    registrySha256?: string | null;
+  };
 };
 export type SearchResult = {
   querySha256: string;
@@ -29,6 +41,18 @@ export type SearchResult = {
   modelDigest: string;
   queryLeaseId: string;
   citations: Citation[];
+  diagnostics?: {
+    rankingProtocol: string;
+    language: string | null;
+    languageVersion: string | null;
+    framework: string | null;
+    frameworkVersion: string | null;
+    sourceCount: number;
+    candidateCount: number;
+    resultCount: number;
+    contextCharacters: number;
+    documentationFilterApplied: boolean;
+  };
 };
 export type Decision = {
   topic: string;
@@ -45,6 +69,49 @@ export type Usage = {
   sourceSha256: string;
   model: string;
   payload: Record<string, unknown>;
+};
+export type EvaluationReport = {
+  reportId: string;
+  corpusId: string;
+  corpusRevision: number;
+  corpusSha256: string;
+  reportSha256: string;
+  recordedAt: string;
+  scores: {
+    caseId: string;
+    recallAtK: number;
+    precisionAtK: number;
+    meanReciprocalRank: number;
+    versionCorrectness: number;
+    authorityCorrectness: number;
+    citationCoverage: number;
+    frameworkCorrectness?: number;
+  }[];
+};
+export type EvaluationCorpusManifest = {
+  corpusId: string;
+  revision: number;
+  corpusSha256: string;
+  registrySha256: string;
+  caseCount: number;
+  languages: string[];
+  caseKinds: string[];
+  frameworks: string[];
+};
+export type EvaluationPairPlanSnapshot = {
+  plan: {
+    planId: string;
+    corpusSha256: string;
+    corpusRevision: number;
+    modelDigest: string;
+    task: string;
+    characterBudget: number;
+    caseIds: string[];
+  };
+  state: 'Draft' | 'Approved';
+  approvedUtc: string | null;
+  planSha256: string;
+  confirmation: string;
 };
 export type SourcePreview = {
   preview: {
@@ -64,6 +131,32 @@ export type Preview = {
   architectModel?: string;
   architectModelDigest?: string;
   search?: { model: string; modelDigest: string; querySha256: string };
+};
+export type DocumentationSelection = {
+  language: string;
+  version: string;
+  purpose: string;
+  chosen: {
+    sourceId: string;
+    version: number;
+    approvalSha256: string;
+    title: string;
+    canonicalUrl: string;
+    documentVersion: string;
+    authority: string;
+    stability: string;
+    exactVersion: boolean;
+    profileId: string;
+    profileVersion: number;
+    profileSha256: string;
+    snapshotSha256: string;
+  }[];
+  skipped: { sourceId: string; reason: string }[];
+  empty: boolean;
+  nearestOnly: boolean;
+  recordedEventSequence: number;
+  framework: string | null;
+  frameworkVersion: string | null;
 };
 export type RoleOperation =
   | 'requirements/draft'
@@ -112,6 +205,80 @@ export const selectionOf = (s: Source): Selection => ({
 });
 export const newId = () => crypto.randomUUID().replaceAll('-', '');
 export const knowledgePath = (id: string) => projectPath(id) + '/knowledge';
+
+export async function setProjectLanguageTarget(
+  project: string,
+  body: object,
+  signal: AbortSignal,
+): Promise<void> {
+  const token = await sessionToken();
+  const response = await fetch(projectPath(project) + '/language-target', {
+    method: 'PUT',
+    credentials: 'omit',
+    cache: 'no-store',
+    signal,
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json',
+      'X-CodingAssistant-Client': 'knowledge-workspace',
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    let code: string | null = null;
+    try {
+      const value: unknown = await response.json();
+      if (
+        value !== null &&
+        typeof value === 'object' &&
+        'error' in value &&
+        typeof value.error === 'string' &&
+        /^[A-Z0-9_]{3,80}$/.test(value.error)
+      )
+        code = value.error;
+    } catch {
+      // Keep the bounded HTTP status when the host returned no error envelope.
+    }
+    throw new ApiError(response.status, code);
+  }
+}
+
+export async function setProjectFrameworkTarget(
+  project: string,
+  body: object,
+  signal: AbortSignal,
+): Promise<void> {
+  const token = await sessionToken();
+  const response = await fetch(projectPath(project) + '/framework-target', {
+    method: 'PUT',
+    credentials: 'omit',
+    cache: 'no-store',
+    signal,
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json',
+      'X-CodingAssistant-Client': 'knowledge-workspace',
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    let code: string | null = null;
+    try {
+      const value: unknown = await response.json();
+      if (
+        value !== null &&
+        typeof value === 'object' &&
+        'error' in value &&
+        typeof value.error === 'string' &&
+        /^[A-Z0-9_]{3,80}$/.test(value.error)
+      )
+        code = value.error;
+    } catch {
+      // Keep the bounded HTTP status when the host returned no error envelope.
+    }
+    throw new ApiError(response.status, code);
+  }
+}
 const paths: readonly Path[] = [
   'sources/approve',
   'sources/revoke',

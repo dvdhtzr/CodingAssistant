@@ -1,4 +1,6 @@
 using CodingAssistant.Domain.Knowledge;
+using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Domain.Projects;
 
 namespace CodingAssistant.Domain.Tests;
 
@@ -43,4 +45,14 @@ public sealed class ProjectLanguageTargetTests
         [new ProjectLanguageTarget(DocumentationLanguage.Python, "3.13", " CPython", DocumentationStability.Stable)],
         [new ProjectLanguageTarget(DocumentationLanguage.Python, "3.13", "CPython\n", DocumentationStability.Stable)],
     ];
+
+    [Fact]
+    public void Project_target_change_requires_current_revision_and_advances_it()
+    {
+        var project = Project.Create(HexId.New(), "Title", "Objective", DateTimeOffset.UtcNow);
+        project.SetLanguageTarget(Target(), 1);
+        Assert.Equal(2, project.Revision);
+        Assert.Equal(Target().Digest(), project.LanguageTargetDigest);
+        Assert.Throws<DomainException>(() => project.SetLanguageTarget(Target(), 1));
+    }
 }

@@ -156,6 +156,18 @@ public sealed class AtlasImportService(
         return await store.FileAsync(projectId, importId, path, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
     }
 
+    /// <summary>Every saved file of one project-scoped import, for bounded read-only profiles.</summary>
+    public async Task<IReadOnlyList<GuideFile>> FilesAsync(ProjectId projectId, string importId,
+        CancellationToken cancellation)
+    {
+        if (!HexId.IsValid(importId))
+            throw new DomainException(ErrorCode.InvalidId);
+
+        _ = await projects.GetAsync(projectId, cancellation);
+        _ = await store.FindAsync(projectId, importId, cancellation) ?? throw new DomainException(ErrorCode.NotFound);
+        return await store.FilesAsync(projectId, importId, cancellation);
+    }
+
     public async Task<AtlasImport> ImportAsync(ProjectId projectId, AtlasImportRequest request, CancellationToken cancellation)
     {
         _ = await projects.GetAsync(projectId, cancellation);

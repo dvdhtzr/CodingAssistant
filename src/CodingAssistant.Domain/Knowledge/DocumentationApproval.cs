@@ -9,7 +9,7 @@ namespace CodingAssistant.Domain.Knowledge;
 /// back from the provenance the Host wrote, never from a caller.
 /// </summary>
 public sealed record DocumentationReference(string ProfileId, int ProfileVersion, string DocumentVersion,
-    string ContentDigest, string Locator);
+    string ContentDigest, string Locator, string SnapshotSha256);
 
 /// <summary>
 /// Turns one staged passage into the draft the existing approval path takes. There is no second
@@ -45,7 +45,8 @@ public static class DocumentationApproval
             // The host read that produced this passage, by the sequence and digest the staging row was
             // built from. The curation record requires exactly one such pointer for this origin, so a
             // passage cannot be approved as documentation unless the read that produced it is recorded.
-            [new KnowledgeEvidencePointer(staged.ReadEventSequence, staged.ReadEventSha256)]);
+            [new KnowledgeEvidencePointer(staged.ReadEventSequence, staged.ReadEventSha256)],
+            SnapshotSha256: snapshot.Digest(profile, now));
 
         // Serializing it here means an invalid provenance is refused before anything is stored.
         _ = KnowledgeCuration.Serialize(provenance);
@@ -90,12 +91,14 @@ public static class DocumentationApproval
             : 0;
         if (version.Length == 0 || digest.Length != 16 ||
             !Sha256Hex.IsValid(digest + new string('0', Sha256Hex.Length - 16)) ||
-            profileVersion < 1 || profile.Length != 2 || profile[0].Length == 0)
+            profileVersion < 1 || profile.Length != 2 || profile[0].Length == 0 ||
+            !Sha256Hex.IsValid(provenance.SnapshotSha256))
         {
             throw new DomainException(ErrorCode.InvalidInput);
         }
 
-        return new DocumentationReference(profile[0], profileVersion, version, digest, provenance.Locator);
+        return new DocumentationReference(profile[0], profileVersion, version, digest, provenance.Locator,
+            provenance.SnapshotSha256!);
     }
 
     /// <summary>What was read, and exactly which text of it: the document's own version and the passage.</summary>

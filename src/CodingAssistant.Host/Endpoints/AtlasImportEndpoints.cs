@@ -49,6 +49,16 @@ public static class AtlasImportEndpoints
         })
             .WithName("V9AtlasImportFile").Produces<V9ImportedFile>();
 
+        api.MapGet(imports + "/{importId}/unity-static-profile", async (string projectId, string importId,
+            AtlasImportService atlas, CancellationToken cancellation) =>
+        {
+            var id = ProjectId.Parse(projectId);
+            var import = await atlas.GetAsync(id, importId, cancellation);
+            var files = await atlas.FilesAsync(id, importId, cancellation);
+            return Results.Ok(UnityProjectStaticProfile.Inspect(files, import.SourceRevision));
+        })
+            .WithName("V9UnityStaticProfile").Produces<UnityProjectStaticReport>();
+
         api.MapGet(imports + "/{importId}/path", async (string projectId, string importId, string from, string to, int? maxHops,
             AtlasImportService atlas, CancellationToken cancellation) =>
             Results.Ok(CodeAtlasPathFinder.Trace(

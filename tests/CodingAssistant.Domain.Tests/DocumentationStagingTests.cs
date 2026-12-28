@@ -54,6 +54,7 @@ public sealed class DocumentationStagingTests
         Assert.Equal(profile.License, provenance.License);
         Assert.Contains("3.13", provenance.Revision, StringComparison.Ordinal);
         Assert.Contains(Url, provenance.Limitations, StringComparison.Ordinal);
+        Assert.Equal(staged.Snapshot(profile, Now).Digest(profile, Now), provenance.SnapshotSha256);
         // The draft names the host read that produced the passage, and names only that: the curation
         // record requires exactly one pointer for this origin, and it is the staged row's own read.
         var pointer = Assert.Single(provenance.Evidence);

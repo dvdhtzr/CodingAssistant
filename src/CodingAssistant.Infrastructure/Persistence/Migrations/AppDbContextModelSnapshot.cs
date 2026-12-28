@@ -3568,6 +3568,16 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("created_utc");
 
+                    b.Property<string>("LanguageTargetDigest")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("language_target_digest");
+
+                    b.Property<string>("FrameworkTargetDigest")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("framework_target_digest");
+
                     b.Property<string>("Objective")
                         .IsRequired()
                         .HasMaxLength(4000)
@@ -4259,6 +4269,116 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_agent_communications_to_agent", "to_agent IN ('ProductOwner','SolutionArchitect','TechnicalLead','SoftwareEngineer','LeadSoftwareEngineer','QaEngineer')");
                         });
+                });
+
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.KnowledgeEvaluationPairPlanRow", b =>
+                {
+                    b.Property<string>("PlanId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("plan_id");
+
+                    b.Property<string>("ApprovedUtc")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("approved_utc");
+
+                    b.Property<string>("CaseIdsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("case_ids_json");
+
+                    b.Property<int>("CharacterBudget")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("character_budget");
+
+                    b.Property<int>("CorpusRevision")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("corpus_revision");
+
+                    b.Property<string>("CorpusSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("corpus_sha256");
+
+                    b.Property<string>("ModelDigest")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("model_digest");
+
+                    b.Property<string>("PlanSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("plan_sha256");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("state");
+
+                    b.Property<string>("Task")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("task");
+
+                    b.HasKey("PlanId");
+
+                    b.HasIndex("PlanSha256")
+                        .IsUnique()
+                        .HasDatabaseName("ux_knowledge_pair_plan_sha256");
+
+                    b.ToTable("knowledge_evaluation_pair_plans", (string)null);
+                });
+
+            modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.KnowledgeEvaluationReportRow", b =>
+                {
+                    b.Property<string>("ReportId")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("report_id");
+
+                    b.Property<string>("CorpusId")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("corpus_id");
+
+                    b.Property<int>("CorpusRevision")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("corpus_revision");
+
+                    b.Property<string>("CorpusSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("corpus_sha256");
+
+                    b.Property<string>("RecordedUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("recorded_utc");
+
+                    b.Property<string>("ReportSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("report_sha256");
+
+                    b.Property<string>("ScoresJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("scores_json");
+
+                    b.HasKey("ReportId");
+
+                    b.HasIndex("CorpusId", "CorpusRevision")
+                        .HasDatabaseName("ix_knowledge_evaluation_corpus");
+
+                    b.ToTable("knowledge_evaluation_reports", (string)null);
                 });
 
             modelBuilder.Entity("CodingAssistant.Infrastructure.Persistence.LineageCoordinationEpoch", b =>
@@ -5238,6 +5358,65 @@ namespace CodingAssistant.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CodingAssistant.Domain.Projects.Project", b =>
+                {
+                    b.OwnsOne("CodingAssistant.Domain.Knowledge.ProjectLanguageTarget", "LanguageTarget", b1 =>
+                        {
+                            b1.Property<string>("ProjectId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Language")
+                                .IsRequired()
+                                .HasColumnType("TEXT")
+                                .HasColumnName("language");
+
+                            b1.Property<string>("LanguageVersion")
+                                .IsRequired()
+                                .HasColumnType("TEXT")
+                                .HasColumnName("language_version");
+
+                            b1.Property<string>("RuntimeFamily")
+                                .IsRequired()
+                                .HasColumnType("TEXT")
+                                .HasColumnName("runtime_family");
+
+                            b1.Property<string>("Stability")
+                                .IsRequired()
+                                .HasColumnType("TEXT")
+                                .HasColumnName("stability");
+
+                            b1.HasKey("ProjectId");
+
+                            b1.ToTable("projects");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ProjectId");
+                        });
+
+                    b.OwnsOne("CodingAssistant.Domain.Knowledge.ProjectFrameworkTarget", "FrameworkTarget", b1 =>
+                        {
+                            b1.Property<string>("ProjectId")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Framework")
+                                .IsRequired()
+                                .HasColumnType("TEXT")
+                                .HasColumnName("framework");
+
+                            b1.Property<string>("FrameworkVersion")
+                                .IsRequired()
+                                .HasColumnType("TEXT")
+                                .HasColumnName("framework_version");
+
+                            b1.HasKey("ProjectId");
+                            b1.ToTable("projects");
+                            b1.WithOwner().HasForeignKey("ProjectId");
+                        });
+
+                    b.Navigation("LanguageTarget");
+                    b.Navigation("FrameworkTarget");
                 });
 
             modelBuilder.Entity("CodingAssistant.Domain.Review.IssueDisposition", b =>

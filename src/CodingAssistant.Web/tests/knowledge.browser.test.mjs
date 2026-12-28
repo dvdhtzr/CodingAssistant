@@ -98,6 +98,29 @@ test(
             { id: other, title: 'Project B' },
           ]);
         if (p === '/api/models') return json({ models: [model] });
+        if (p === '/api/knowledge/evaluation-corpus')
+          return json({
+            corpusId: 'rag-language-expert-v1',
+            revision: 6,
+            corpusSha256: hash,
+            registrySha256: digest,
+            caseCount: 27,
+            languages: ['CSharp', 'JavaScript', 'Python', 'Rust', 'TypeScript'],
+            caseKinds: ['ApiLookup'],
+            frameworks: ['React@19.3.1', 'Unity@6000.7.1f1'],
+          });
+        if (p === base || p === '/api/projects/' + other)
+          return json({
+            id: p === base ? project : other,
+            title: p === base ? 'Project A' : 'Project B',
+            objective: 'Knowledge fixture',
+            createdUtc: '2026-12-24T10:00:00+00:00',
+            revision: 1,
+            languageTarget: null,
+            languageTargetDigest: null,
+            frameworkTarget: null,
+            frameworkTargetDigest: null,
+          });
         if (p.endsWith('/interview'))
           return json({
             lastSequence: 3,

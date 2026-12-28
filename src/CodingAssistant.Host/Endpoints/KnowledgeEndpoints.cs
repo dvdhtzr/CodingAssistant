@@ -24,9 +24,51 @@ public static class KnowledgeEndpoints
     public sealed record V9KnowledgeConfirmation(string Confirmation);
     public sealed record V9CurationEvidence(long Sequence, string EventSha256, string Kind, string Actor,
         string? SourceSha256, string? ReferenceType, string? ReferenceId, DateTimeOffset CreatedUtc);
+    public sealed record EvaluationPairPlanBody(string PlanId, string CorpusSha256, int CorpusRevision,
+        string ModelDigest, string Task, int CharacterBudget, IReadOnlyList<string> CaseIds);
+    public sealed record EvaluationPairApprovalBody(string? Confirmation);
 
     public static RouteGroupBuilder MapKnowledgeEndpoints(this RouteGroupBuilder api)
     {
+        api.MapGet("/knowledge/evaluation-corpus", () => Results.Ok(KnowledgeEvaluationCorpusCatalog.Manifest()))
+            .WithName("V9KnowledgeEvaluationCorpusManifest").Produces<KnowledgeEvaluationCorpusManifest>();
+        api.MapGet("/knowledge/evaluations/{reportId}", async (string reportId,
+            IKnowledgeEvaluationStore reports, CancellationToken cancellation) =>
+        {
+            var report = await reports.FindAsync(reportId, cancellation);
+            return report is null ? Results.NotFound() : Results.Ok(report);
+        })
+            .WithName("V9KnowledgeEvaluationReport").Produces<KnowledgeEvaluationReport>();
+        api.MapPost("/knowledge/evaluation-plans/draft", async (EvaluationPairPlanBody body,
+            IKnowledgeEvaluationPairPlanStore plans, CancellationToken cancellation) =>
+        {
+            var plan = new KnowledgeEvaluationPairPlan(body.PlanId, body.CorpusSha256, body.CorpusRevision,
+                body.ModelDigest, body.Task, body.CharacterBudget, body.CaseIds);
+            return Results.Ok(await plans.SaveDraftAsync(plan, cancellation));
+        })
+            .WithName("V9KnowledgeEvaluationPairPlanDraft").Produces<KnowledgeEvaluationPairPlanSnapshot>();
+        api.MapPost("/knowledge/evaluation-plans/{planId}/approve", async (string planId,
+            EvaluationPairApprovalBody body, IKnowledgeEvaluationPairPlanStore plans, TimeProvider clock,
+            CancellationToken cancellation) => Results.Ok(await plans.ApproveAsync(planId, body.Confirmation,
+                clock.GetUtcNow(), cancellation)))
+            .WithName("V9KnowledgeEvaluationPairPlanApprove").Produces<KnowledgeEvaluationPairPlanSnapshot>();
+        api.MapGet("/knowledge/evaluation-plans/{planId}", async (string planId,
+            IKnowledgeEvaluationPairPlanStore plans, CancellationToken cancellation) =>
+        {
+            var snapshot = await plans.FindAsync(planId, cancellation);
+            return snapshot is null ? Results.NotFound() : Results.Ok(snapshot);
+        })
+            .WithName("V9KnowledgeEvaluationPairPlanReadback").Produces<KnowledgeEvaluationPairPlanSnapshot>();
+        api.MapGet("/knowledge/evaluation-plans/{planId}/readiness", async (string planId,
+            IKnowledgeEvaluationPairPlanStore plans, CancellationToken cancellation) =>
+        {
+            var snapshot = await plans.FindAsync(planId, cancellation);
+            if (snapshot is null)
+                return Results.NotFound();
+            return Results.Ok(KnowledgeEvaluationTrialReadiness.Assess(snapshot.Plan, snapshot.State == "Approved"));
+        })
+            .WithName("V9KnowledgeEvaluationPairPlanReadiness").Produces<KnowledgeEvaluationTrialReadiness>();
+
         var group = api.MapGroup("/projects/{projectId}/knowledge");
         MapSources(group);
         MapIndex(group);

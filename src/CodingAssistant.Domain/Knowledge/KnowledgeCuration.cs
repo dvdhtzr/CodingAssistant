@@ -42,7 +42,8 @@ public sealed record KnowledgeEvidencePointer(long Sequence, string EventSha256)
 /// activity by persistence, not merely asserted by the importer.</summary>
 public sealed record KnowledgeProvenance(KnowledgeOrigin Origin, KnowledgeClaim Claim, string Locator,
     string Revision, string License, DateOnly ReviewedOn, DateOnly ReviewBy, string Limitations,
-    IReadOnlyList<KnowledgePurpose> Purposes, IReadOnlyList<KnowledgeEvidencePointer> Evidence);
+    IReadOnlyList<KnowledgePurpose> Purposes, IReadOnlyList<KnowledgeEvidencePointer> Evidence,
+    string? SnapshotSha256 = null);
 
 public static class KnowledgeCuration
 {
@@ -87,6 +88,7 @@ public static class KnowledgeCuration
                 // Exactly one pointer: the host read that produced this passage. A passage cannot claim
                 // a documentation origin without it, so hand-written text belongs to another origin.
                 if (value.Claim != KnowledgeClaim.Reference || value.Evidence.Count != 1 ||
+                    !Sha256Hex.IsValid(value.SnapshotSha256) ||
                     !Uri.TryCreate(value.Locator, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
                     !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) ||
                     uri.IsLoopback || uri.HostNameType != UriHostNameType.Dns)
