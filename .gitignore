@@ -30,3 +30,4 @@ owner-token-*.tmp
 private-ledger/
 private-task-ledger/
 ca-m114-recovery-*/
+.sonarqube/
