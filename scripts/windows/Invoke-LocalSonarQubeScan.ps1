@@ -37,8 +37,12 @@ if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
     throw 'LOCALAPPDATA is not set; this Windows-only helper cannot protect the token file.'
 }
 
-$containerState = (& docker inspect --format '{{.State.Status}}' $ContainerName 2>$null | Select-Object -First 1).Trim()
-if ($LASTEXITCODE -ne 0) { $containerState = '' }
+$inspectOutput = & docker inspect --format '{{.State.Status}}' $ContainerName 2>$null
+$inspectExit = $LASTEXITCODE
+$containerState = if ($inspectExit -eq 0) {
+    ([string]($inspectOutput | Select-Object -First 1)).Trim()
+}
+else { '' }
 
 if (-not $containerState) {
     $volumePrefix = $ContainerName
