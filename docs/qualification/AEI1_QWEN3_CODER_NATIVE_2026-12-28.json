@@ -1,0 +1,21 @@
+{
+  "classification": "AO3_DISPOSABLE_ACTUAL_MODEL_PROBE",
+  "qualified": true,
+  "sourceCommit": "0cd3cb7f01025fea0c880dfcdb3d68cdcfe51f5d",
+  "model": "qwen3-coder:30b",
+  "modelDigest": "06c1097efce0431c2045fe7b2e5108366e43bee1b4603a7aded8f21689e90bca",
+  "ollamaVersion": "0.40.26",
+  "mode": "Native",
+  "sourceState": "Generated",
+  "sourceWrites": 2,
+  "sourceProofs": 2,
+  "nativeCompletions": 2,
+  "consultations": 2,
+  "protectedCaptures": 24,
+  "nativeCallReadback": true,
+  "nativeContinuationReadback": true,
+  "atlasResultReadback": true,
+  "executionEnabled": false,
+  "productionActivation": false,
+  "benchmarkTrialsConsumed": 0
+}
