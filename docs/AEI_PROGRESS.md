@@ -1,9 +1,10 @@
 # CodingAssistant — AEI living progress tracker
 
 **Roadmap:** [AEI_ROADMAP.md](AEI_ROADMAP.md), v1.0, owner-approved direction, 2026-12-15.  
-**Status:** AEI-0 is closed. AEI-1 has started: every package and the owner-local model qualification are
-built and passed; the trials themselves wait on the owner's exact authorization phrase. No trial has been
-run. Production execution remains disabled.
+**Status:** AEI-0 is closed. AEI-1's owner-local qualification and all 42 authorized actual-model trial
+slots have completed in 21 complete pairs. The baseline marker is not yet earned because the report still
+needs complete effort figures, independent recomputation and a locked target. Production execution remains
+disabled.
 
 **Model rebaseline:** At the owner's direction, the unrun revision-2 cohort was retired before any
 trial consumed it. Revision 3 now pins the Software Engineer trial model to installed local
@@ -12,7 +13,7 @@ trial consumed it. Revision 3 now pins the Software Engineer trial model to inst
 not valid for this cohort; a fresh exact authorization is required. The owner-local role roster now accepts six role-specific model
 settings, with the existing grouped settings retained as fallbacks.
 
-The exact phrase for the new cohort, which is not an authorization until the owner sends it, is:
+The exact phrase for the new cohort, authorized on 2026-12-29 before the host readback, was:
 
 `APPROVE BENCHMARK TRIALS 0f54129e537117b6153ec937ec52cd1f073cf0e16290c3d3fcea2706c7a26dc2`
 
@@ -21,12 +22,14 @@ Owner-local qualification now passes for `qwen3-coder:30b`: the isolated Native 
 proofs and complete protected readback, with execution disabled. The earlier probe was invalid as a
 qualification because its instruction did not require the native lookup; the qualification fixture now
 requires that exact call. The follow-up `qwen3:30b` probe remains rejected and is not the selected model.
-No benchmark trial has consumed either model, and the authorization phrase above has not been granted.
+The authorized run used only `qwen3-coder:30b`; no other model consumed a benchmark slot. The sanitized
+run record is [AEI1_TRIALS_2026-12-28.json](qualification/AEI1_TRIALS_2026-12-28.json).
 
 ## AEI-1 — started on 2026-12-24
 
-**Marker:** not earned. `AEI1_BENCHMARK_BASELINE_PASS` is a rule in code and it refuses, on one count
-now: no trial has been run. A test asserts that refusal, by name.
+**Marker:** not earned. `AEI1_BENCHMARK_BASELINE_PASS` is a rule in code and currently refuses because
+tokens/repair attempts are unavailable for some trials, no independent recomputation exists and no target
+is locked against this report. The 42 authorized trials themselves completed: 21 pairs, zero not-run slots.
 
 Until 2026-12-25 it refused on two, the second being the transfer case L1's criteria, which had no
 accepted evaluator. That was not a thing trials could fix: the rule reads every criterion of every case
@@ -40,8 +43,8 @@ and held for AEI-7.
 | AEI-1.1 — manifest, scorer, evidence bindings, model-free controls | Built on 2026-12-24 |
 | AEI-1.2 — versioned fixtures and sealed expectations | Built on 2026-12-24, in JavaScript |
 | AEI-1.3 — paired cohort plan and effort accounting | Built on 2026-12-24 |
-| AEI-1.4 — owner-host preflight and actual baseline trials | Preflight and gathering built on 2026-12-24; the trials need the owner's phrase |
-| AEI-1.5 — baseline report and preregistration | Shape built on 2026-12-24; the report needs 1.4's trials |
+| AEI-1.4 — owner-host preflight and actual baseline trials | Complete for Revision 3 on 2026-12-29: 42/42 slots, 21/21 pairs |
+| AEI-1.5 — baseline report and preregistration | Report exists; independent recomputation, complete effort figures and target lock remain |
 
 ### What AEI-1.1 is
 
@@ -184,7 +187,8 @@ record something. A complete, reproduced, preregistered baseline with every figu
 `AEI1_BENCHMARK_BASELINE_PASS` — a test asserts that, because a rule that cannot be satisfied is not a
 standard, it is a wall.
 
-Against the repository as it stands the marker returns one: no trial has been run.
+Against the repository as it stands the marker returns the remaining report/reproduction/target refusals;
+it no longer returns the no-trials or no-preflight refusal.
 
 ### What AEI-1.3 is
 
@@ -305,13 +309,16 @@ owner's word, and nothing is a default. A composed preflight takes its caps from
 cannot record a wider cap than the cohort declared — and `Readiness` checks them anyway, because a
 preflight can arrive from somewhere other than this composer.
 
-### What AEI-1.4 still does not have
+### What AEI-1.4 now has
 
-The trials. That is what the phrase is for, and nothing else is in the way.
+The owner authorized the exact cohort and the harness completed all forty-two slots in frozen order. The
+private resumable ledger contains six runs for each of the seven cases, with no blocked or omitted slot.
+The sanitized report records `generatedSourceExecuted: false` and `executionEnabled: false`.
 
 ### What AEI-1.5's shape is
 
-The report, the lock and the marker, all model-free, so the only thing AEI-1.5 waits on is trials.
+The report now exists from the actual-model ledger. AEI-1.5 still needs a second independent composition
+of the same readback, complete effort measurement, and a preregistered target bound to this report.
 
 `BenchmarkReport.Compose` recomputes every outcome through the trusted scorer rather than taking one
 from a caller, so a report cannot state a result the scorer would not. Beneath the paired readback it
@@ -339,16 +346,10 @@ a criterion with no accepted evaluator, a figure the harness does not measure, a
 recomputed, or a target not locked against that very report. Each keeps the marker unearned and each is
 named in the answer.
 
-Evaluated against the repository as it stands, it returns one: no trial has been run. A test asserts
-exactly that one, so this tracker cannot say the milestone is nearer than the rule does. Tokens and
-repair attempts are carried, every criterion in the cohort has a judge, and a clean paired baseline with
-every figure recorded, reproduced and locked against a target would earn it.
-
-What is left is the trials. The owner phrase is the only missing authority: `Aei1TrialRunnerTests` reads
-the exact frozen order, starts each eligible slot through the product's own pipeline, records a resumable
-ledger under the private local application-data directory, and writes a sanitized report. No trial may
-start until the phrase names this cohort, order and model, and no generated application execution is
-enabled by the runner.
+Evaluated against the repository as it stands, it returns the three remaining refusals recorded in the
+sanitized report: incomplete effort figures, no independent recomputation and no locked target. The
+trial runner's successful preflight is now included in the marker evaluation. No generated application
+execution was enabled by the runner.
 
 ### The controls that are in force
 
@@ -419,15 +420,16 @@ reviewed again, so AEI-1 has to read each file before it builds on it.
 The dated checkpoints AEI-0.1 to AEI-0.6 are in the
 [earlier version of this page](https://github.com/dvdhtzr/CodingAssistant/blob/9bccfa59a061ea895a2b57894390780cb1096348/docs/AEI_PROGRESS.md).
 
-**Next action:** AEI-1.1 of the [AEI-1 specification](AEI1_IMPLEMENTATION_SPEC.md), the model-free fixture manifest and scorer, when the
-owner says to start. Running models or generated code for the benchmark needs its own approval.
+**Next action:** AEI-1.5 of the [AEI-1 specification](AEI1_IMPLEMENTATION_SPEC.md): independently recompute
+the sanitized baseline, close the effort-capture gap or record it as unavailable, and preregister the
+owner-approved target. AEI-2 remains blocked until the AEI-1 marker is earned.
 
 ## Milestone status
 
 | ID | Name | Status |
 |---|---|---|
 | AEI-0 | Baseline and architectural audit | CLOSED on 2026-12-23 — `AEI0_BASELINE_AND_MAPPING_PASS` for `9bccfa59` |
-| AEI-1 | Benchmark framework | STARTED — every package built by 2026-12-24 except the trials, which need the owner's phrase |
+| AEI-1 | Benchmark framework | TRIALS COMPLETE — 42/42 actual slots and 21/21 pairs; AEI-1.5 closeout remains |
 | AEI-2 | Extensible Agent Skills | PLANNED |
 | AEI-3 | Intelligent context management | PLANNED |
 | AEI-4 | Governed commands, workflows and hooks | PLANNED |

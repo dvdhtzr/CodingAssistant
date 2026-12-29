@@ -19,7 +19,11 @@ A review of the whole codebase produced six milestones. All six are finished. Th
 
 The owner approved the direction of the [AEI roadmap](AEI_ROADMAP.md) on 2026-12-15. It is the detailed plan for the work after milestone F. Its first milestone, AEI-0, is closed on `9bccfa59`.
 
-AEI-1, the benchmark, started on 2026-12-24. Every package is built — the scorer and evidence bindings, frozen fixtures and sealed expectations, paired cohort plan, owner-host preflight, and report shape — and no trial has been run. Revision 3 pins the trial model to installed local `qwen3-coder:30b`, and its isolated owner-local Native qualification passed with protected consultations and source-only readback. The trials now need only the owner's authorization over the exact cohort, running order and model, granted before the host is read; nothing in the code can produce it.
+AEI-1, the benchmark, started on 2026-12-24. Revision 3 pins the trial model to installed local
+`qwen3-coder:30b`, and its isolated owner-local Native qualification passed with protected consultations
+and source-only readback. The owner authorized the exact cohort on 2026-12-29; all 42 actual-model slots
+completed as 21 pairs with generated execution disabled. AEI-1.5 still needs independent recomputation,
+complete effort figures and a locked target before the marker can be earned.
 
 AEI-2 and the milestones after it have not started. [AEI_PROGRESS.md](AEI_PROGRESS.md) is the authority on where each one stands; this page only says what comes next.
 

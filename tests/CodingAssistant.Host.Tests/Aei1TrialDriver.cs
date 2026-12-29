@@ -6,11 +6,13 @@ using CodingAssistant.Application.Atlas;
 using CodingAssistant.Application.Benchmark;
 using CodingAssistant.Application.Changes;
 using CodingAssistant.Application.Jobs;
+using CodingAssistant.Application.Observatory;
 using CodingAssistant.Application.Reviews;
 using CodingAssistant.Domain.Atlas;
 using CodingAssistant.Domain.Benchmark;
 using CodingAssistant.Domain.Changes;
 using CodingAssistant.Domain.Engineering;
+using CodingAssistant.Domain.Observatory;
 using CodingAssistant.Domain.Primitives;
 using CodingAssistant.Domain.Reviews;
 using CodingAssistant.Infrastructure.Persistence;
@@ -323,6 +325,7 @@ internal sealed class Aei1TrialDriver(TestHost host, Aei1Schedule schedule, stri
         }, cancellation));
         var id = project.GetProperty("id").GetString()!;
         var projectId = ProjectId.Parse(id);
+        await EnableCaptureAsync(id, projectId, cancellation);
         var started = Aei1.StartingArtifact(subject);
 
         var timer = Stopwatch.GetTimestamp();
@@ -393,6 +396,7 @@ internal sealed class Aei1TrialDriver(TestHost host, Aei1Schedule schedule, stri
         }, cancellation));
         var id = project.GetProperty("id").GetString()!;
         var projectId = ProjectId.Parse(id);
+        await EnableCaptureAsync(id, projectId, cancellation);
         var started = Aei1.StartingArtifact(subject);
 
         var timer = Stopwatch.GetTimestamp();
@@ -455,6 +459,7 @@ internal sealed class Aei1TrialDriver(TestHost host, Aei1Schedule schedule, stri
         }, cancellation));
         var id = project.GetProperty("id").GetString()!;
         var url = $"/api/projects/{id}";
+        await EnableCaptureAsync(id, ProjectId.Parse(id), cancellation);
 
         var timer = Stopwatch.GetTimestamp();
         await Json(await client.PostAsJsonAsync(url + "/interview/turns", new { expectedSequence = 0 }, cancellation));
@@ -465,8 +470,8 @@ internal sealed class Aei1TrialDriver(TestHost host, Aei1Schedule schedule, stri
         var version = specification.GetProperty("version").GetInt32();
         var sha = specification.GetProperty("sha256").GetString()!;
         await Json(await client.PostAsJsonAsync(url + "/interview/approval", new { version, sha256 = sha }, cancellation));
-        await RecommendAndApproveAsync(client, url, version, sha, "technology-stack");
-        await RecommendAndApproveAsync(client, url, version, sha, "architecture-style");
+        await RecommendAndApproveTrialAsync(client, url, version, sha, "technology-stack", cancellation);
+        await RecommendAndApproveTrialAsync(client, url, version, sha, "architecture-style", cancellation);
         var plan = await PlanAsync(client, url, version, sha);
 
         using var started = await client.PostAsJsonAsync(url + "/engineering-runs", new
@@ -501,6 +506,52 @@ internal sealed class Aei1TrialDriver(TestHost host, Aei1Schedule schedule, stri
             effort.InferenceCalls, effort.ElapsedSeconds, null, effort.PromptTokens, effort.CompletionTokens,
             effort.RepairAttempts);
         return new Aei1TrialOutcome(slot, run.Require(schedule.Cohort), null);
+    }
+
+    private async Task EnableCaptureAsync(string id, ProjectId projectId, CancellationToken cancellation)
+    {
+        var store = new EfObservatoryCaptureStore(
+            host.Services.GetRequiredService<IDbContextFactory<AppDbContext>>(), TimeProvider.System);
+        var initial = await store.ReadPolicyAsync(projectId, cancellation);
+        using var consent = host.CreateAuthenticatedClient();
+        consent.BaseAddress = new Uri("http://127.0.0.1:12345");
+        consent.DefaultRequestHeaders.Add("Origin", consent.BaseAddress!.GetLeftPart(UriPartial.Authority));
+        consent.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
+        consent.DefaultRequestHeaders.Add("X-CodingAssistant-Client", "observatory-recording");
+        using var response = await consent.PutAsJsonAsync($"/api/projects/{id}/observatory/recording", new
+        {
+            expectedRevision = initial.Revision,
+            level = RecordingLevel.FullProtocol.ToString(),
+            confirmation = initial.ConfirmationFor(RecordingLevel.FullProtocol),
+        }, cancellation);
+        response.EnsureSuccessStatusCode();
+    }
+
+    private static async Task<JsonElement> RecommendAndApproveTrialAsync(HttpClient client, string url,
+        int version, string sha, string topic, CancellationToken cancellation)
+    {
+        var proposal = await Json(await client.PostAsJsonAsync(url + "/architecture-decisions/recommend",
+            new { schemaVersion = 1, specificationVersion = version, specificationSha256 = sha, topic, expectedRevision = 0 },
+            cancellation));
+        var hash = proposal.GetProperty("proposalSha256").GetString()
+            ?? throw new InvalidOperationException("The architecture proposal has no digest.");
+        var selected = proposal.GetProperty("recommendedOptionId").GetString()
+            ?? throw new InvalidOperationException("The architecture proposal has no recommended option.");
+        if (!proposal.GetProperty("options").EnumerateArray().Any(option =>
+                option.GetProperty("id").GetString() == selected))
+        {
+            throw new InvalidOperationException("The architecture proposal recommended an option it did not declare.");
+        }
+
+        return await Json(await client.PostAsJsonAsync($"{url}/architecture-decisions/{topic}/review", new
+        {
+            schemaVersion = 1,
+            expectedRevision = 1,
+            proposalSha256 = hash,
+            action = "Approve",
+            selectedOptionId = selected,
+            confirmation = "APPROVE " + hash,
+        }, cancellation));
     }
 
     /// <summary>

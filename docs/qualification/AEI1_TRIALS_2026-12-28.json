@@ -1,0 +1,24 @@
+{
+  "cohortSha256": "0f54129e537117b6153ec937ec52cd1f073cf0e16290c3d3fcea2706c7a26dc2",
+  "revision": 3,
+  "runtimeDigest": "e16b5a9635571a379530c97f7badc3bef058afd5e99d0958461fd9b215b09bba",
+  "mayBegin": true,
+  "blocked": [],
+  "hostUnread": [],
+  "trialsRun": 42,
+  "trialsNotRun": 0,
+  "generatedSourceExecuted": false,
+  "executionEnabled": false,
+  "markerEarned": false,
+  "unavailableFigures": [
+    "tokens",
+    "repair attempts"
+  ],
+  "pairsComplete": 21,
+  "pairsIncomplete": 0,
+  "markerUnmet": [
+    "a required figure was not recorded for every trial",
+    "no independent recomputation agrees with this report",
+    "no target was locked against this baseline"
+  ]
+}

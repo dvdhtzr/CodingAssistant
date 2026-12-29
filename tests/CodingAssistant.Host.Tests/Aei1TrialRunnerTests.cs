@@ -1,11 +1,15 @@
 using System.Globalization;
 using System.Text.Json;
+using CodingAssistant.Agents.Ollama;
 using CodingAssistant.Application.Benchmark;
 using CodingAssistant.Application.Engineering;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain.Benchmark;
 using CodingAssistant.Domain.Primitives;
+using CodingAssistant.Infrastructure;
+using CodingAssistant.Infrastructure.Ollama;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace CodingAssistant.Host.Tests;
 
@@ -41,14 +45,40 @@ public sealed class Aei1TrialRunnerTests
         // the schedule is read twice: once for the order, which the runtime does not move, and again
         // once the reading has given the runtime its digest.
         var provisional = Aei1Schedule.Read(Sha256Hex.Of("unread runtime").Value);
-        using var host = TestHost.Open(qualificationServices: services =>
+        var catalog = new OllamaModelCatalog();
+        using var host = new TestHost
         {
-            // The benchmark model is the Software Engineer binding. Keep this explicit so changing
-            // CA_AEI1_MODEL cannot accidentally preflight one model while the trial host runs another.
-            var defaults = (ModelDefaults)services.Last(d => d.ServiceType == typeof(ModelDefaults)).ImplementationInstance!;
-            defaults.Coder = model;
-            defaults.SoftwareEngineer = model;
-        });
+            ObservatoryEnabled = true,
+            ProtectedCaptureEnabled = true,
+            QualificationNormalLogging = true,
+            QualificationServices = services =>
+            {
+                // The benchmark model is the model for every role the product may call. Keep this
+                // explicit so changing CA_AEI1_MODEL cannot accidentally preflight one model while
+                // the trial host runs another.
+                var defaults = (ModelDefaults)services.Last(d => d.ServiceType == typeof(ModelDefaults)).ImplementationInstance!;
+                defaults.Interview = model;
+                defaults.Coder = model;
+                defaults.Reviewer = model;
+                defaults.Qa = model;
+                defaults.ProductOwner = model;
+                defaults.SolutionArchitect = model;
+                defaults.TechnicalLead = model;
+                defaults.SoftwareEngineer = model;
+                defaults.LeadSoftwareEngineer = model;
+                defaults.QaEngineer = model;
+
+                // TestHost normally supplies scripted chat and a fixed catalog. Trials must use the
+                // already-qualified loopback transport and the real installed-model readback.
+                services.AddSingleton<IModelCatalog>(catalog);
+                services.AddSingleton<ILocalOllamaVersion>(catalog);
+                services.AddSingleton<IChatClientFactory>(provider => new OllamaChatClientFactory(
+                    provider.GetRequiredService<ILoggerFactory>(),
+                    options: new OllamaTransportOptions { RequestTimeout = TimeSpan.FromMinutes(45) }));
+            },
+        };
+        _ = host.Services; // Start the disposable host and initialize its prepared v2 database first.
+        await InfrastructureServices.InitializeObservatoryKeyAsync(host.DataDirectory, Token);
         var readback = await new BenchmarkHostService(host.Services.GetRequiredService<IModelCatalog>(),
             host.Services.GetService<ILocalOllamaVersion>())
             .ReadAsync(model, new BenchmarkHostStatement(Environment.GetEnvironmentVariable("CA_AEI1_CPU"),
@@ -57,7 +87,7 @@ public sealed class Aei1TrialRunnerTests
         var readUtc = DateTimeOffset.UtcNow;
 
         var preflight = BenchmarkPreflightComposer.Compose(HexId.New(), BenchmarkEvidenceKind.ActualModel,
-            readback, provisional.Cohort, provisional.Plan, roundCaptureQualified: false,
+            readback, provisional.Cohort, provisional.Plan, roundCaptureQualified: true,
             generatedExecutionEnabled: false, holdoutUntouched: true, readUtc);
         var authorization = new BenchmarkAuthorization(HexId.New(), provisional.Cohort.Digest(),
             BenchmarkPreflight.Order(provisional.Plan), provisional.Cohort.ModelDigest, granted);
@@ -120,7 +150,10 @@ public sealed class Aei1TrialRunnerTests
 
         var composed = BenchmarkReport.Compose(schedule.Cohort, schedule.Plan, [.. ledger.Finished], [],
             BenchmarkEvidenceKind.ActualModel, HexId.New());
-        var state = BenchmarkMarker.Evaluate(schedule.Cohort, composed, reproduction: null, preregistration: null);
+        var state = BenchmarkMarker.Evaluate(schedule.Cohort, composed, reproduction: null, preregistration: null,
+            readiness);
+        facts["trialsRun"] = ledger.Finished.Count;
+        facts["trialsNotRun"] = notRun.Count;
         facts["unavailableFigures"] = composed.UnavailableFigures;
         facts["pairsComplete"] = composed.Rollup.PairsComplete;
         facts["pairsIncomplete"] = composed.Rollup.PairsIncomplete;

@@ -58,21 +58,20 @@ This page says where the project stands. Keep it to one page: replace what is ou
 
 Since then `main` has taken the console redesign (`b03fb7fb`), the keyboard and screen-reader pass that came with it, and the contrast work that measured the palette and raised the edges carrying meaning (`6c13cb88`, `3d63a6fa`). None of that is an AEI milestone; it is owner-directed work on the shell.
 
-**AEI-1 is under way, and stops short of its trials.** AEI-0 is closed on the same commit. AEI-1, the
-benchmark, started on 2026-12-24: the scorer, frozen fixtures and sealed expectations, paired cohort plan,
-owner-host preflight and report shape are all built, and no trial has been run. Revision 3 pins the trial
-model to installed local `qwen3-coder:30b`; its isolated owner-local Native qualification passed with
-protected consultations and source-only readback. The fresh cohort authorization remains ungranted. See
-[AEI progress](AEI_PROGRESS.md), which is the authority on all of it.
+**AEI-1 trials are complete; AEI-1.5 closeout remains.** AEI-0 is closed on the same commit. Revision 3
+pins the trial model to installed local `qwen3-coder:30b`; its isolated owner-local Native qualification
+passed with protected consultations and source-only readback. The owner authorized the exact cohort and
+the harness completed 42/42 actual-model slots in 21/21 pairs. The sanitized report is in
+[AEI1_TRIALS_2026-12-28.json](qualification/AEI1_TRIALS_2026-12-28.json). The baseline marker remains
+unearned because some effort figures are unavailable and independent recomputation/target lock remain.
+See [AEI progress](AEI_PROGRESS.md), which is the authority on all of it.
 
 Nothing merges into `main` without the owner's explicit approval.
 
 ## What waits for the owner
 
-- The benchmark trials of AEI-1. Qualification is complete and the harness is waiting. A passing preflight
-  authorizes nothing; the trials still need the owner's authorization over the exact cohort, running order
-  and model. The fresh phrase is in [AEI progress](AEI_PROGRESS.md), and an authorization naming anything
-  else is refused.
+- AEI-1.5 benchmark closeout: independently recompute the sanitized baseline, address or explicitly retain
+  the unavailable token/repair figures, and lock the owner-approved target against this exact report.
 - Running generated code in Docker: the first three steps are built. One exact generated version [ran once](qualification/SIMPLE_WEB_TEST_LISTS.md) with the owner's yes (2026-12-23). Switching it on for all simple web projects still needs the owner's own yes.
 - The unfinished Windows runner work, which is not in `main` and exists only on the owner's machine.
 - Acceptance steps that the archived records leave open: AET-11 and the Engineering Floor hands-on review (EF6). The Windows acceptance did not cover them.
