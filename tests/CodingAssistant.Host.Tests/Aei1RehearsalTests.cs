@@ -29,7 +29,7 @@ public sealed class Aei1RehearsalTests
         // nobody froze.
         Assert.Equal(42, schedule.Plan.Trials.Count);
         Assert.Equal(schedule.Cohort.Digest(), schedule.Plan.CohortSha256);
-        Assert.Equal(2, schedule.Cohort.Revision);
+        Assert.Equal(3, schedule.Cohort.Revision);
         Assert.All(schedule.Cohort.Cases, entry => Assert.All(schedule.Cohort.Arms, arm =>
             Assert.Equal(schedule.Cohort.Repeats,
                 schedule.Plan.Trials.Count(trial => trial.CaseId == entry.CaseId && trial.Arm == arm))));
@@ -229,7 +229,7 @@ public sealed class Aei1RehearsalTests
         Assert.Equal(slot.Arm, run.Arm);
         Assert.Equal(slot.Order, run.Order);
         Assert.Equal(schedule.Cohort.Digest(), run.CohortSha256);
-        Assert.Equal(2, run.Revision);
+        Assert.Equal(3, run.Revision);
         _ = HexId.Require(run.ProjectId);
         _ = Sha256Hex.Parse(run.ArtifactSha256);
 

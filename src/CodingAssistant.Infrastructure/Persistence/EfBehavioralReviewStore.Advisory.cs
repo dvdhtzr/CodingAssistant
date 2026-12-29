@@ -3,6 +3,7 @@ using CodingAssistant.Application.Execution;
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Jobs;
 using CodingAssistant.Domain.Primitives;
@@ -21,7 +22,7 @@ internal sealed partial class EfBehavioralReviewStore
     public Task<(JobId Id, bool Created)> AdmitAdvisoryAsync(ProjectId project, string mappingId, string model, string digest,
         CancellationToken cancellation) => WithMappingAsync(project, mappingId, async (db, mapping) =>
         {
-            if (model != defaults.Qa || !ModelName.IsValidLocal(model) || !Sha256Hex.IsValid(digest))
+            if (model != defaults.ForRole(AgentRole.QaEngineer) || !ModelName.IsValidLocal(model) || !Sha256Hex.IsValid(digest))
             {
                 throw new DomainException(ErrorCode.LocalModelUnavailable);
             }

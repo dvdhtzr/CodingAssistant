@@ -94,7 +94,7 @@ public sealed class QualifiedActualModelTests
             };
             // Scripted planning establishes an approved fixture; it never supplies SE output.
             host.Chat.PlanReply = ScriptedChat.TwoTaskPlan.Replace("Write the note script.",
-                "Inspect the saved page using one permitted read-only Atlas lookup before writing the note script. Search for a notes symbol or page element. Use the actual returned evidence, then produce the complete changeset.",
+                "Before producing the complete changeset, you MUST call one permitted native read-only Atlas function. Use atlas_find_symbols to search the saved source for a notes symbol or page element, wait for the actual returned evidence, then produce the complete changeset.",
                 StringComparison.Ordinal);
             using var configured = host.Alongside(builder =>
             {

@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Inference;
 using CodingAssistant.Application.Jobs;
 using CodingAssistant.Domain;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
 
@@ -92,7 +93,7 @@ public sealed class BehavioralAdvisoryService(IBehavioralAdvisoryStore store, Mo
     public async Task<BehavioralAdvisoryAdmission> StartAsync(ProjectId project, string mappingId, CancellationToken cancellation)
     {
         _ = Sha256Hex.Parse(mappingId);
-        var model = ModelName.Require(defaults.Qa);
+        var model = ModelName.Require(defaults.ForRole(AgentRole.QaEngineer));
         if (!(await catalog.ListAsync(cancellation)).Contains(model, StringComparer.Ordinal))
         {
             throw new DomainException(ErrorCode.ModelNotInstalled);

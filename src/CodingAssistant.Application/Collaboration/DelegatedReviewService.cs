@@ -38,7 +38,7 @@ public sealed class DelegatedReviewService(IDelegatedReviewStore store, ILeadRev
     {
         var id = JobId.Parse(decisionId);
         var origin = await store.CaptureAsync(project, HexId.Require(sessionId), id, cancellation);
-        var model = Domain.Inference.ModelName.Require(origin.Reviewer == AgentRole.QaEngineer ? defaults.Qa : defaults.Reviewer);
+        var model = Domain.Inference.ModelName.Require(defaults.ForRole(origin.Reviewer));
         if (!(await catalog.ListAsync(cancellation)).Contains(model, StringComparer.Ordinal))
         {
             throw new DomainException(ErrorCode.ModelNotInstalled);

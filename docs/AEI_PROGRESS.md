@@ -1,9 +1,27 @@
 # CodingAssistant — AEI living progress tracker
 
 **Roadmap:** [AEI_ROADMAP.md](AEI_ROADMAP.md), v1.0, owner-approved direction, 2026-12-15.  
-**Status:** AEI-0 is closed. AEI-1 has started: every package is built except the trials themselves,
-which wait on the owner's phrase and on something to run them with. No trial has been run. Production
-execution remains disabled.
+**Status:** AEI-0 is closed. AEI-1 has started: every package and the owner-local model qualification are
+built and passed; the trials themselves wait on the owner's exact authorization phrase. No trial has been
+run. Production execution remains disabled.
+
+**Model rebaseline:** At the owner's direction, the unrun revision-2 cohort was retired before any
+trial consumed it. Revision 3 now pins the Software Engineer trial model to installed local
+`qwen3-coder:30b` at digest
+`06c1097efce0431c2045fe7b2e5108366e43bee1b4603a7aded8f21689e90bca`. The revision-2 authorization is
+not valid for this cohort; a fresh exact authorization is required. The owner-local role roster now accepts six role-specific model
+settings, with the existing grouped settings retained as fallbacks.
+
+The exact phrase for the new cohort, which is not an authorization until the owner sends it, is:
+
+`APPROVE BENCHMARK TRIALS 0f54129e537117b6153ec937ec52cd1f073cf0e16290c3d3fcea2706c7a26dc2`
+
+Owner-local qualification now passes for `qwen3-coder:30b`: the isolated Native probe against Ollama
+0.40.26 produced two native Atlas consultations, two native completions, two source writes, two source
+proofs and complete protected readback, with execution disabled. The earlier probe was invalid as a
+qualification because its instruction did not require the native lookup; the qualification fixture now
+requires that exact call. The follow-up `qwen3:30b` probe remains rejected and is not the selected model.
+No benchmark trial has consumed either model, and the authorization phrase above has not been granted.
 
 ## AEI-1 — started on 2026-12-24
 
@@ -247,13 +265,14 @@ nothing in the code can produce it. The authorization is a record over an exact 
 order and an exact model, confirmed by:
 
 ```
-APPROVE BENCHMARK TRIALS c2803dec3b88e82bd8c4d7ce22dfb36a21851c04476d24dc80776fdd78d8789b
+APPROVE BENCHMARK TRIALS 0f54129e537117b6153ec937ec52cd1f073cf0e16290c3d3fcea2706c7a26dc2
 ```
 
-That digest is revision 2's. Revision 1's phrase ended `1cc9832c…` and authorizes nothing now: taking L1
-out of the cohort changed the digest, which is exactly what re-freezing is supposed to do to an
-authorization written against the old one. A test reads this phrase back from the cohort on disk, so if
-the cohort is re-frozen again this page fails rather than leaving a line that would authorize nothing.
+That digest is revision 3's. Revision 2's phrase ended `c2803dec…` and authorizes nothing now: changing
+the pinned model changed the digest, which is exactly what re-freezing is supposed to do to an authorization
+written against the old one. Revision 1's phrase ended `1cc9832c…` and authorizes nothing as well. A test
+reads the current cohort digest from disk, so if the cohort is re-frozen again this page fails rather than
+leaving a line that would authorize nothing.
 
 An authorization for another cohort, another order or another model authorizes nothing here, and one
 granted after the host was read is refused: `BenchmarkPreflight` requires `GrantedUtc <= ReadUtc`, so the
@@ -325,12 +344,11 @@ exactly that one, so this tracker cannot say the milestone is nearer than the ru
 repair attempts are carried, every criterion in the cohort has a judge, and a clean paired baseline with
 every figure recorded, reproduced and locked against a target would earn it.
 
-What is left is the trials. Two things are needed for them and neither is written here: the owner's
-phrase, and something that runs the plan. Nothing does today — `BenchmarkRun`, `BenchmarkEvidence`,
-`BenchmarkScoring` and `BenchmarkReport` record and score a trial, and `BenchmarkHostService` reads the
-host, but no endpoint, no store and no page drives the forty-two trials or keeps one once run. Whether
-that is code or a documented procedure the owner runs by hand is not settled; AEI-1.4 is not finished
-until it is.
+What is left is the trials. The owner phrase is the only missing authority: `Aei1TrialRunnerTests` reads
+the exact frozen order, starts each eligible slot through the product's own pipeline, records a resumable
+ledger under the private local application-data directory, and writes a sanitized report. No trial may
+start until the phrase names this cohort, order and model, and no generated application execution is
+enabled by the runner.
 
 ### The controls that are in force
 

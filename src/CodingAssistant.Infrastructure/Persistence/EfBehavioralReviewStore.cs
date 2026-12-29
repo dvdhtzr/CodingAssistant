@@ -185,7 +185,7 @@ internal sealed partial class EfBehavioralReviewStore(IDbContextFactory<AppDbCon
             try
             {
                 var input = await RecaptureAsync(db, inspector, project, job, cancellation);
-                if (binding.Model != defaults.Qa)
+                if (binding.Model != defaults.ForRole(AgentRole.QaEngineer))
                 {
                     throw new DomainException(ErrorCode.LocalModelUnavailable);
                 }

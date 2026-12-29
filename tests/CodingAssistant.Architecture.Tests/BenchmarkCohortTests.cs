@@ -27,9 +27,10 @@ public sealed class BenchmarkCohortTests
     {
         var cohort = Cohort();
 
-        // Revision 2: the transfer case L1 and its family are out, see benchmarks/aei1/README.md.
+        // Revision 3 retains the revision-2 cases and re-pins the trial model; the transfer case L1
+        // and its family remain out, see benchmarks/aei1/README.md.
         Assert.Equal("aei1-javascript", cohort.ManifestId);
-        Assert.Equal(2, cohort.Revision);
+        Assert.Equal(3, cohort.Revision);
         Assert.Equal(7, cohort.Cases.Count);
         Assert.DoesNotContain("L1", cohort.Cases.Select(entry => entry.CaseId), StringComparer.Ordinal);
         Assert.Equal(3, cohort.Cases.Select(entry => entry.Family).Distinct(StringComparer.Ordinal).Count());
@@ -186,7 +187,7 @@ public sealed class BenchmarkCohortTests
         var json = Text("cohort.json").Replace("\r\n", "\n", StringComparison.Ordinal);
         var refused = new[]
         {
-            json.Replace("\"revision\": 2", "\"revision\": 2, \"extra\": true", StringComparison.Ordinal),
+            json.Replace("\"revision\": 3", "\"revision\": 3, \"extra\": true", StringComparison.Ordinal),
             json.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 2", StringComparison.Ordinal),
             json.Replace("\"repeats\": 3", "\"repeats\": 3, \"repeats\": 4", StringComparison.Ordinal),
             json.Replace("\"DocumentationGrounded\"", "3", StringComparison.Ordinal),

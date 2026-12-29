@@ -63,7 +63,7 @@ public sealed class BehavioralReviewService(IBehavioralReviewStore store, ModelD
         _ = HexId.Require(request.RunId);
         _ = Sha256Hex.Parse(request.SourceSha256);
         _ = Sha256Hex.Parse(request.LineageSha256);
-        var model = ModelName.Require(defaults.Qa);
+        var model = ModelName.Require(defaults.ForRole(AgentRole.QaEngineer));
         if (!(await catalog.ListAsync(cancellation)).Contains(model, StringComparer.Ordinal))
         {
             throw new DomainException(ErrorCode.ModelNotInstalled);
@@ -130,7 +130,7 @@ public sealed partial class BehavioralReviewHandler(IBehavioralReviewStore store
         async Task RequireCurrent(CancellationToken token)
         {
             _ = await store.RequireAsync(project, job.Id, job.BindingSha256, token);
-            if (defaults.Qa != binding.Model || !(await catalog.ListAsync(token)).Contains(binding.Model, StringComparer.Ordinal) ||
+            if (defaults.ForRole(AgentRole.QaEngineer) != binding.Model || !(await catalog.ListAsync(token)).Contains(binding.Model, StringComparer.Ordinal) ||
                 await catalog.DigestAsync(binding.Model, token) != binding.ModelDigest)
             {
                 throw new DomainException(ErrorCode.LocalModelUnavailable);

@@ -1,6 +1,7 @@
 using CodingAssistant.Application.Coordination;
 using CodingAssistant.Domain;
 using CodingAssistant.Domain.Activity;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Coordination;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Domain.Primitives;
@@ -38,6 +39,36 @@ public sealed class ModelDefaults
 
     /// <summary>Owner-configured local model for independent static QA.</summary>
     public string Qa { get; set; } = "qwen3.6:35b-a3b";
+
+    /// <summary>Optional per-role override for the Product Owner; falls back to <see cref="Interview"/>.</summary>
+    public string? ProductOwner { get; set; }
+
+    /// <summary>Optional per-role override for the Solution Architect; falls back to <see cref="Interview"/>.</summary>
+    public string? SolutionArchitect { get; set; }
+
+    /// <summary>Optional per-role override for the Technical Lead; falls back to <see cref="Interview"/>.</summary>
+    public string? TechnicalLead { get; set; }
+
+    /// <summary>Optional per-role override for the Software Engineer; falls back to <see cref="Coder"/>.</summary>
+    public string? SoftwareEngineer { get; set; }
+
+    /// <summary>Optional per-role override for the Lead Software Engineer; falls back to <see cref="Reviewer"/>.</summary>
+    public string? LeadSoftwareEngineer { get; set; }
+
+    /// <summary>Optional per-role override for the QA Engineer; falls back to <see cref="Qa"/>.</summary>
+    public string? QaEngineer { get; set; }
+
+    /// <summary>Returns the effective owner-local model for one role. No installation or substitution occurs.</summary>
+    public string ForRole(AgentRole role) => role switch
+    {
+        AgentRole.ProductOwner => ProductOwner ?? Interview,
+        AgentRole.SolutionArchitect => SolutionArchitect ?? Interview,
+        AgentRole.TechnicalLead => TechnicalLead ?? Interview,
+        AgentRole.SoftwareEngineer => SoftwareEngineer ?? Coder,
+        AgentRole.LeadSoftwareEngineer => LeadSoftwareEngineer ?? Reviewer,
+        AgentRole.QaEngineer => QaEngineer ?? Qa,
+        _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown agent role."),
+    };
 }
 
 /// <summary>

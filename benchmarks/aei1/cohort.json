@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "manifestId": "aei1-javascript",
-  "revision": 2,
-  "modelDigest": "9ec8897f747e246e970bc5cfdda85d22f1123dc2e3d34978a010a75968716849",
+  "revision": 3,
+  "modelDigest": "06c1097efce0431c2045fe7b2e5108366e43bee1b4603a7aded8f21689e90bca",
   "repeats": 3,
   "inferenceCallCeiling": 40,
   "elapsedSecondsCeiling": 1800,

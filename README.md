@@ -34,7 +34,13 @@ ollama pull qwen3.5:9b
 ollama pull qwen2.5-coder:14b
 ```
 
-To use other installed models, set `CodingAssistant__Models__Interview`, `CodingAssistant__Models__Coder`, `CodingAssistant__Models__Reviewer` or `CodingAssistant__Models__Qa` before starting.
+To use other installed models, set the grouped defaults `CodingAssistant__Models__Interview`,
+`CodingAssistant__Models__Coder`, `CodingAssistant__Models__Reviewer` or `CodingAssistant__Models__Qa`
+before starting. For independent role swaps, the role-specific settings take precedence:
+`CodingAssistant__Models__ProductOwner`, `CodingAssistant__Models__SolutionArchitect`,
+`CodingAssistant__Models__TechnicalLead`, `CodingAssistant__Models__SoftwareEngineer`,
+`CodingAssistant__Models__LeadSoftwareEngineer` and `CodingAssistant__Models__QaEngineer`.
+Every selected model must already be installed in local Ollama; the host never pulls or substitutes one.
 
 **Signing in on Windows.** Open the address above. The browser signs in by itself.
 

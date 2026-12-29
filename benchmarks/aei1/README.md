@@ -1,8 +1,10 @@
 # AEI-1 cohort
 
-`cohort.json` is the frozen cohort and `plan.json` its frozen running order. Revision 2, from
+`cohort.json` is the frozen cohort and `plan.json` its frozen running order. Revision 3, from
 2026-12-25, is seven cases in three families: two applications built from nothing, three changes to a
-frozen application, and two reviews. Forty-two trials — seven cases, three repeats, two arms.
+frozen application, and two reviews. Forty-two trials — seven cases, three repeats, two arms. The
+trial model is `qwen3-coder:30b`, pinned to digest
+`06c1097efce0431c2045fe7b2e5108366e43bee1b4603a7aded8f21689e90bca`.
 
 ## Why L1 is not in it
 

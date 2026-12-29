@@ -85,7 +85,7 @@ public sealed class LeadReviewService(ILeadReviewStore store, JobRunner jobs, IM
         _ = HexId.Require(request.RunId);
         _ = Sha256Hex.Parse(request.SourceSha256);
         // New independent reviews use the owner-local configured roster, never a request/model override.
-        var model = Domain.Inference.ModelName.Require(role == AgentRole.QaEngineer ? defaults.Qa : defaults.Reviewer);
+        var model = Domain.Inference.ModelName.Require(defaults.ForRole(role));
         if (!(await catalog.ListAsync(cancellation)).Contains(model, StringComparer.Ordinal))
         {
             throw new DomainException(ErrorCode.ModelNotInstalled);

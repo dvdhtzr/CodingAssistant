@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "cohortSha256": "c2803dec3b88e82bd8c4d7ce22dfb36a21851c04476d24dc80776fdd78d8789b",
-  "revision": 2,
-  "note": "The running order is frozen here; the plan's own digest is not, because a plan's identity includes the runtime digest and that is not known until the AEI-1.4 preflight on the owner's host. A runtime or model change invalidates the pairing and needs a newly declared cohort. Revision 2 is the cohort without the transfer case L1, which was taken out on 2026-12-25 because it is out of the AEI-1 baseline and its two criteria have no accepted evaluator.",
+  "cohortSha256": "0f54129e537117b6153ec937ec52cd1f073cf0e16290c3d3fcea2706c7a26dc2",
+  "revision": 3,
+  "note": "The running order is frozen here; the plan's own digest is not, because a plan's identity includes the runtime digest and that is not known until the AEI-1.4 preflight on the owner's host. Revision 3 retains the revision 2 cases and order but re-freezes the cohort to the owner-selected qwen3-coder:30b model digest. A runtime or model change invalidates this pairing and needs a newly declared cohort. L1 remains out of the AEI-1 baseline.",
   "parameters": {
     "temperatureMilli": 0,
     "topPMilli": 900,

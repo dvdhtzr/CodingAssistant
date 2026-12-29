@@ -115,7 +115,7 @@ public sealed class RoleModelServiceTests
         Assert.Equal("qwen2.5-coder:14b", selections[AgentRole.SolutionArchitect].Model);
         Assert.Equal("qwen2.5-coder:14b", selections[AgentRole.TechnicalLead].Model);
         Assert.Equal("coder:7b", selections[AgentRole.SoftwareEngineer].Model);
-        Assert.Equal("coder:7b", selections[AgentRole.QaEngineer].Model);
+        Assert.Equal("qwen3.6:35b-a3b", selections[AgentRole.QaEngineer].Model);
         Assert.Equal("reviewer:30b", selections[AgentRole.LeadSoftwareEngineer].Model);
         Assert.All(selections.Values, s => Assert.False(s.Overridden));
     }
@@ -171,5 +171,25 @@ public sealed class RoleModelServiceTests
         var error = await Assert.ThrowsAsync<DomainException>(() => Service().ReadAsync(ProjectId.New(), Token));
 
         Assert.Equal(ErrorCode.NotFound, error.Error);
+    }
+
+    [Fact]
+    public void Role_specific_model_overrides_take_precedence_without_breaking_grouped_fallbacks()
+    {
+        var defaults = new ModelDefaults
+        {
+            Interview = "planning:9b",
+            Coder = "coding:14b",
+            Reviewer = "review:30b",
+            Qa = "qa:35b",
+            TechnicalLead = "lead:30b",
+            SoftwareEngineer = "engineer:30b",
+        };
+
+        Assert.Equal("planning:9b", defaults.ForRole(AgentRole.ProductOwner));
+        Assert.Equal("lead:30b", defaults.ForRole(AgentRole.TechnicalLead));
+        Assert.Equal("engineer:30b", defaults.ForRole(AgentRole.SoftwareEngineer));
+        Assert.Equal("review:30b", defaults.ForRole(AgentRole.LeadSoftwareEngineer));
+        Assert.Equal("qa:35b", defaults.ForRole(AgentRole.QaEngineer));
     }
 }

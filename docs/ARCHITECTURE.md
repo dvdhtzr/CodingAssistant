@@ -205,7 +205,7 @@ When a lower module needs something from a higher one, declare an interface in t
 - **Authentication.** The middleware is ported as-is. An architecture test asserts that every `/api` route except the browser-session bootstrap requires it.
 
 ### 6.9 Configuration, logging, time
-- **Configuration.** `CodingAssistantOptions` (bound and validated at startup) holds the data directory, port, inference capacity, per-role default models and the execution-enable flags. Model names are never constants in code.
+- **Configuration.** `CodingAssistantOptions` (bound and validated at startup) holds the data directory, port, inference capacity, per-role default models and the execution-enable flags. The grouped `Models:Interview`, `Coder`, `Reviewer` and `Qa` settings remain compatibility fallbacks; the six role-specific `Models:<AgentRole>` settings take precedence when present. Model names are never constants in code.
 - **Logging.** `ILogger` everywhere, under a written redaction policy: codes, IDs, exception types and stack traces are allowed; prompts, model output, source, tokens and secrets are never logged. Logs are written locally only.
 - **Time.** `TimeProvider` is injected everywhere, and tests use a fake clock.
 

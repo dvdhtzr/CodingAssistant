@@ -97,12 +97,9 @@ public sealed class KnowledgeJobService(IEngineeringKnowledgeStore engineering, 
     private async Task<(KnowledgeJobPreview Preview, LeadReviewBinding Work)> PrepareReviewAsync(ProjectId projectId,
         AgentRole role, KnowledgeReviewRequest request, CancellationToken cancellation)
     {
-        var model = ModelName.Require(role switch
-        {
-            AgentRole.LeadSoftwareEngineer => defaults.Reviewer,
-            AgentRole.QaEngineer => defaults.Qa,
-            _ => throw new DomainException(ErrorCode.AgentCapabilityDenied),
-        });
+        var model = ModelName.Require(role is AgentRole.LeadSoftwareEngineer or AgentRole.QaEngineer
+            ? defaults.ForRole(role)
+            : throw new DomainException(ErrorCode.AgentCapabilityDenied));
         var digest = await DigestAsync(model, cancellation);
         var work = await reviews.PreviewAsync(projectId, request.RunId, request.SourceSha256, model, digest, cancellation);
         return (await knowledge.PreviewAsync(projectId, role, work.Digest(role), model, digest, request.Knowledge,

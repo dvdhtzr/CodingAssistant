@@ -1,4 +1,5 @@
 using CodingAssistant.Application.Inference;
+using CodingAssistant.Domain.Agents;
 using CodingAssistant.Domain.Inference;
 using CodingAssistant.Infrastructure.Execution;
 
@@ -140,8 +141,9 @@ public sealed class CodingAssistantOptions
             problems.Add("CodingAssistant:ModelTimeoutMinutes must be between 1 and 55.");
         }
 
-        foreach (var (role, model) in new[] { ("Interview", Models.Interview), ("Coder", Models.Coder), ("Reviewer", Models.Reviewer), ("Qa", Models.Qa) })
+        foreach (var role in Enum.GetValues<AgentRole>())
         {
+            var model = Models.ForRole(role);
             if (!ModelName.IsValidLocal(model))
             {
                 problems.Add($"CodingAssistant:Models:{role} is not a valid local model name.");

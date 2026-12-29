@@ -28,10 +28,7 @@ public sealed class RoleModelService(
             return Enum.GetValues<AgentRole>().Select(role => new RoleModelSelection(role,
                 role switch
                 {
-                    AgentRole.SoftwareEngineer => defaults.Coder,
-                    AgentRole.QaEngineer => defaults.Qa,
-                    AgentRole.LeadSoftwareEngineer => defaults.Reviewer,
-                    _ => defaults.Interview,
+                    _ => defaults.ForRole(role),
                 }, false, "Fixed owner-local roster")).ToArray();
         }
 
@@ -111,14 +108,13 @@ public sealed class RoleModelService(
         CancellationToken cancellation)
     {
         var (interview, inherited) = await inheritance.GetAsync(projectId, cancellation);
-        return (interview, inherited ?? interview ?? defaults.Interview);
+        return (interview, inherited ?? interview ?? defaults.ForRole(AgentRole.ProductOwner));
     }
 
     private string DefaultFor(AgentRole role, string inherited) => role switch
     {
-        AgentRole.LeadSoftwareEngineer => defaults.Reviewer,
-        AgentRole.SoftwareEngineer or AgentRole.QaEngineer => defaults.Coder,
-        _ => inherited,
+        AgentRole.SolutionArchitect or AgentRole.TechnicalLead => inherited,
+        _ => defaults.ForRole(role),
     };
 
     private static string DefaultSource(AgentRole role) => role switch

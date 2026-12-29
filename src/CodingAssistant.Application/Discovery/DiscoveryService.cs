@@ -67,9 +67,10 @@ public sealed class DiscoveryService(
     {
         var project = await projects.GetAsync(projectId, cancellation);
         var interview = await interviews.LoadAsync(projectId, cancellation);
-        var model = interview.PrepareTurn(request.ExpectedSequence, request.Message, request.Model, defaults.Interview);
+        var productOwnerModel = defaults.ForRole(AgentRole.ProductOwner);
+        var model = interview.PrepareTurn(request.ExpectedSequence, request.Message, request.Model, productOwnerModel);
 
-        if (!defaults.AllowFixtureProjectChoices && model != defaults.Interview)
+        if (!defaults.AllowFixtureProjectChoices && model != productOwnerModel)
         {
             throw new DomainException(ErrorCode.InvalidState);
         }
@@ -139,7 +140,7 @@ public sealed class DiscoveryService(
         var project = await projects.GetAsync(projectId, cancellation);
         var interview = await interviews.LoadAsync(projectId, cancellation);
         var model = interview.PrepareDraft(request.ExpectedSequence, request.Model);
-        if (!defaults.AllowFixtureProjectChoices && model != defaults.Interview)
+        if (!defaults.AllowFixtureProjectChoices && model != defaults.ForRole(AgentRole.ProductOwner))
         {
             throw new DomainException(ErrorCode.InvalidState);
         }

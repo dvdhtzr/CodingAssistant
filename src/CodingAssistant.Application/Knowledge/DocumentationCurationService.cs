@@ -149,7 +149,8 @@ public sealed class DocumentationCurationService(IDocumentationFetcher fetcher, 
 
             // The version the document is recorded as is the one in its own address, which the host
             // controls. A version a page states in its text cannot change what the snapshot says.
-            var snapshots = DocumentationPage.Snapshots(profile, version, page.CanonicalUrl, version, excerpts,
+            var documentVersion = profile.FrameworkVersion ?? version;
+            var snapshots = DocumentationPage.Snapshots(profile, version, page.CanonicalUrl, documentVersion, excerpts,
                 page.RetrievedUtc, DocumentationCacheStatus.Fetched, now);
             passages.AddRange(excerpts.Select((excerpt, index) => (snapshots[index], excerpt)));
         }

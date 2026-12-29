@@ -41,7 +41,14 @@ public sealed class Aei1TrialRunnerTests
         // the schedule is read twice: once for the order, which the runtime does not move, and again
         // once the reading has given the runtime its digest.
         var provisional = Aei1Schedule.Read(Sha256Hex.Of("unread runtime").Value);
-        using var host = TestHost.Open();
+        using var host = TestHost.Open(qualificationServices: services =>
+        {
+            // The benchmark model is the Software Engineer binding. Keep this explicit so changing
+            // CA_AEI1_MODEL cannot accidentally preflight one model while the trial host runs another.
+            var defaults = (ModelDefaults)services.Last(d => d.ServiceType == typeof(ModelDefaults)).ImplementationInstance!;
+            defaults.Coder = model;
+            defaults.SoftwareEngineer = model;
+        });
         var readback = await new BenchmarkHostService(host.Services.GetRequiredService<IModelCatalog>(),
             host.Services.GetService<ILocalOllamaVersion>())
             .ReadAsync(model, new BenchmarkHostStatement(Environment.GetEnvironmentVariable("CA_AEI1_CPU"),
